@@ -55,8 +55,23 @@ function sdText(id,text){$(id).textContent=text;}
 // di sini (setelah sdText) agar ikut dalam slice app.js yang dipakai tes
 // seedance-controls / video-mentions; tanpa skrip panel (tes vm) mount
 // berhenti di guard window dan tombol mengikuti sdCanGenerate saja.
-let videoGatePanel=null,videoGateBlocked=false;
-function sdApplyLiveButton(){const b=$('sd-live');if(b)b.disabled=!sdCanGenerate(sdLiveConfiguration)||videoGateBlocked;}
+let videoGatePanel=null,videoGateBlocked=false,sdSubmitting=false;
+function sdFormatCny(n){const v=Number(n);if(!Number.isFinite(v))return null;const f=Math.abs(v*100-Math.round(v*100))>0.0001?v.toFixed(3):v.toFixed(2);return '¥'+f.replace('.',',');}
+function sdVerifiedEstimateCny(){
+ const m=sdCatalog?.models?.find(x=>x.id===$('sd-model')?.value);
+ if(!m||!m.priceVerified||!Number.isFinite(m.unitPriceCny))return null;
+ const d=Math.min(30,Math.max(1,Math.floor(Number($('sd-duration')?.value)||0)));
+ if(!d)return null;
+ return Number((m.unitPriceCny*d).toFixed(3));
+}
+function sdApplyLiveButton(){
+ const b=$('sd-live');if(!b)return;
+ const isPaidTest=Boolean(sdLiveConfiguration?.paidTestSession);
+ const est=isPaidTest?sdVerifiedEstimateCny():null;
+ b.textContent=est!=null?`Hasilkan Video · Estimasi ${sdFormatCny(est)}`:'Hasilkan Video';
+ const unverifiedBlock=isPaidTest&&est===null;
+ b.disabled=sdSubmitting||unverifiedBlock||!sdCanGenerate(sdLiveConfiguration)||videoGateBlocked;
+}
 function mountVideoGatePanel(){
  if(videoGatePanel||typeof window==='undefined'||!window.dramasakuVideoGatePanel||!$('engine-gate-video'))return;
  videoGatePanel=window.dramasakuVideoGatePanel.create({
@@ -365,6 +380,11 @@ function videoLiveHelp(live){
  if(live.autoActivation&&!live.availableModels.includes($('sd-model').value))return 'Model ini tidak tersedia pada katalog key terpilih. Pilih model yang tersedia.';
  // Tanpa batas harian (perintah Mas 3 Des 2026 08:54 WIB): yang membatasi
  // hanyalah saldo. Tidak ada lagi pesan "batas generate harian tercapai".
+ if(live?.paidTestSession&&live?.wallet?.state==='manual_test_cap'){
+  const w=live.wallet;
+  if(w.unverifiedDebitCount>0)return `Debit belum terverifikasi (${w.unverifiedDebitCount} job) · cadangan ${sdFormatCny(w.heldCny)} ditahan. Jangan lanjut ke job berikutnya sampai debit jelas.`;
+  return `Sesi tes opt-in aktif · Batas tes manual sisa ${sdFormatCny(w.availableCny)} dari ${sdFormatCny(w.manualCapCny)} CNY (bukan saldo aktual Hubmodel). Konfirmasi model & biaya diminta sebelum setiap Generate.`;
+ }
  return 'Engine siap. Hubmodel menentukan saldo dan kuota saat permintaan dikirim. Konfirmasi biaya diperlukan setiap kali Generate.';
 }
 function showEngineState(live){
@@ -517,11 +537,12 @@ $('sd-audio-upload').addEventListener('change',()=>sdUploadAttachments($('sd-aud
 $('sd-video-upload').addEventListener('change',()=>sdUploadAttachments($('sd-video-upload')));
 $('sd-resolution').addEventListener('change',()=>{if(sdCatalog?.models.find(m=>m.id===$('sd-model').value)?.variants)sdRevise();});
 $('sd-upload-btn').addEventListener('click',()=>sdUploadAttachments($('sd-upload')));
-$('sd-duration').addEventListener('input',()=>{sdText('sd-duration-value',$('sd-duration').value+' detik');sdRenderAssets();});
+$('sd-duration').addEventListener('input',()=>{sdText('sd-duration-value',$('sd-duration').value+' detik');sdRenderAssets();sdApplyLiveButton();});
 $('sd-preview').addEventListener('click',async()=>{try{await api('/api/video/preview',{method:'POST',body:sdInput()});sdText('sd-plan-status','Pengaturan sesuai untuk draf lokal. Tidak ada request provider.');}catch(e){sdText('sd-plan-status',e.message);}});
 $('sd-generate').addEventListener('click',async()=>{try{await api('/api/video/drafts',{method:'POST',body:sdInput()});await sdRefresh();sdText('sd-plan-status','Draf video tersimpan lengkap.');if(typeof internalReload==='function')await internalReload();}catch(e){sdText('sd-plan-status',studioError(e));}});
 $('sd-live').addEventListener('click',async()=>{
- const button=$('sd-live');button.disabled=true;let submitError=null;
+ if(sdSubmitting)return;
+ const button=$('sd-live');sdSubmitting=true;button.disabled=true;let submitError=null;
  try{
   if(sdUploading){submitError='Tunggu lampiran selesai diperiksa.';return;}
   await Promise.all(sdChosen.map(ref=>sdReferenceWrites.get(ref.assetId)));
@@ -537,15 +558,28 @@ $('sd-live').addEventListener('click',async()=>{
   const input=sdInput();
   const plan=await api('/api/video/preview',{method:'POST',body:input});
   if(plan.missingReferences.length){submitError='Pasangkan setiap lampiran dengan URL publik aset yang sama sebelum generate.';return;}
-  window.dramasakuCredits?.quoted('sd-live',plan.estimate??plan.quote,plan.estimate!=null);
-  if(!confirm('Hasilkan satu video'+(plan.estimate!=null?' · tahan Rp'+plan.estimate.toLocaleString('id-ID'):plan.quote?' · tahan hingga Rp'+plan.quote.toLocaleString('id-ID'):'')+'?'))return;
-  const res=await api(sdLiveBase()+'/submit',{method:'POST',body:{input,actionId:videoAction(plan.requestHash),expectedQuote:plan.estimate??plan.quote,expectedRequestHash:plan.requestHash,consent:'I_ACCEPT_PROVIDER_CHARGES'}});
+  let confirmText;
+  if(live.paidTestSession){
+   if(!plan.priceVerified||plan.costCny==null){submitError='Tarif resmi rute ini belum terverifikasi; Generate dibatalkan.';return;}
+   const w=plan.wallet||live.wallet;
+   if(w&&w.availableCny<plan.costCny){submitError=`Dana batas tes manual tidak cukup (butuh ${sdFormatCny(plan.costCny)}, sisa ${sdFormatCny(w.availableCny)}).`;return;}
+   confirmText=`Hasilkan satu video?\nModel: ${plan.model}\nDurasi: ${plan.input.duration} detik\nEstimasi biaya (tarif asli Hubmodel): ${sdFormatCny(plan.costCny)}\nBatas tes manual: sisa ${sdFormatCny(w?.availableCny)} dari ${sdFormatCny(w?.manualCapCny)} CNY (bukan saldo aktual Hubmodel).`;
+  }else{
+   window.dramasakuCredits?.quoted('sd-live',plan.estimate??plan.quote,plan.estimate!=null);
+   confirmText='Hasilkan satu video'+(plan.estimate!=null?' · tahan Rp'+plan.estimate.toLocaleString('id-ID'):plan.quote?' · tahan hingga Rp'+plan.quote.toLocaleString('id-ID'):'')+'?';
+  }
+  if(!confirm(confirmText))return;
+  const submitBody=live.paidTestSession
+   ?{input,actionId:videoAction(plan.requestHash),expectedCostCny:plan.costCny,expectedRequestHash:plan.requestHash,consent:'I_ACCEPT_PROVIDER_CHARGES'}
+   :{input,actionId:videoAction(plan.requestHash),expectedQuote:plan.estimate??plan.quote,expectedRequestHash:plan.requestHash,consent:'I_ACCEPT_PROVIDER_CHARGES'};
+  const res=await api(sdLiveBase()+'/submit',{method:'POST',body:submitBody});
   sessionStorage.removeItem('dramasaku.video.action');
   sdPollCount=0;sdPollFailures=0;
   sdText('sd-live-status',res.job.status==='submission_unknown'?'Pengiriman belum pasti. Cek Task Logs sebelum mengulang.':'Video sedang dibuat. Hasil akan muncul otomatis di kanan.');
+  await window.dramasakuCredits?.refreshWallet?.();
   await sdRenderLiveJobs();
  }catch(e){submitError=`Belum dapat membuat video: ${sdLiveError(e.message)}`;}
- finally{await sdRenderLiveJobs().catch(()=>{button.disabled=true;});if(submitError)sdText('sd-live-status',submitError);}
+ finally{sdSubmitting=false;await sdRenderLiveJobs().catch(()=>{button.disabled=true;});if(submitError)sdText('sd-live-status',submitError);}
 });
 $('sd-import-button').addEventListener('click',async()=>{
  const button=$('sd-import-button'),providerTaskId=$('sd-import-task').value.trim(),keyId=$('sd-import-account').value;

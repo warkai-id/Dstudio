@@ -46,7 +46,7 @@ const clipKeyFor=(ownerId,projectId,plan)=>createHash('sha256').update(JSON.stri
 //   enabled, capabilityVerified, managed — konfigurasi engine.
 //   control() — objek control live; jobs() — array job live.
 export function createVideoGate({
-  prepare,keyPool,creditLedger=null,estimateFor,checkDispatch,
+  prepare,keyPool,creditLedger=null,testBudget=null,estimateFor,checkDispatch,
   enabled,capabilityVerified,managed,control,jobs,
 }={}){
   if(typeof prepare!=='function'||!keyPool||typeof estimateFor!=='function'
@@ -54,16 +54,16 @@ export function createVideoGate({
     ||typeof jobs!=='function')
     throw bad('VIDEO_GATE_CONFIG_INVALID',500);
 
-  // request: {input, consent, expectedRequestHash, expectedQuote, actionId,
+  // request: {input, consent, expectedRequestHash, expectedQuote, expectedCostCny, actionId,
   //   projectId, source, ownerId, plan?}
-  // Kembali {ok:true, plan, provider, route, quote, estimate, clipKey,
+  // Kembali {ok:true, plan, provider, route, quote, estimate, costEstimate, clipKey,
   //   intentHash} bila lolos; {ok:true, duplicate:<job mentah>} bila
   //   request yang sama sudah punya job terbuka (idempotent — submit()
   //   mengembalikan pub(job) itu).
   // Melempar bad(kode) pada cek pertama yang gagal (kode + status sama
   // persis seperti gate inline hari ini).
   async function check(request={}){
-    const {input,consent,expectedRequestHash,expectedQuote,actionId,
+    const {input,consent,expectedRequestHash,expectedQuote,expectedCostCny,actionId,
       projectId=null,source='local_generation',ownerId='local-admin'}=request;
     const live=jobs(),ctrl=control();
     // 1. Sumber request dikenal (Buat Video / Gerak / Alur Produksi).
@@ -108,11 +108,19 @@ export function createVideoGate({
     const clipKey=clipKeyFor(ownerId,projectId,plan);
     const estimate=estimateFor(provider,plan.model,plan.input.duration);
     const quote=estimate??route.quote;
-    // 13. Quote tidak berubah sejak preview.
-    if(expectedQuote!==undefined&&expectedQuote!==quote)
+    let costEstimate=null;
+    if(testBudget){
+      if(!testBudget.isAllowedModel(plan.model))throw bad('VIDEO_MODEL_NOT_AVAILABLE',409);
+      costEstimate=testBudget.estimate(plan.model,plan.input.duration);
+      if(!costEstimate)throw bad('VIDEO_PRICE_UNVERIFIED',409);
+      if(expectedCostCny!==undefined&&Number(expectedCostCny)!==costEstimate.costCny)
+        throw bad('VIDEO_QUOTE_CHANGED',409);
+    }else if(expectedQuote!==undefined&&expectedQuote!==quote){
+      // 13. Quote tidak berubah sejak preview.
       throw bad('VIDEO_QUOTE_CHANGED',409);
+    }
     // 14. Route aktif + mode manual/auto cocok.
-    if(managed&&(!route.enabled||(ctrl.mode==='manual'&&provider!==ctrl.manual)))
+    if(managed&&!testBudget&&(!route.enabled||(ctrl.mode==='manual'&&provider!==ctrl.manual)))
       throw bad('VIDEO_ROUTE_DISABLED',409);
     // 15. Hanya Hubmodel.
     if(provider!=='hubmodel')throw bad('VIDEO_ROUTE_DISABLED',409);
@@ -129,22 +137,32 @@ export function createVideoGate({
       // 18b. Slot akun (< 2 job terbuka).
       if(live.filter(j=>ownerOf(j)===ownerId&&openJob(j)).length>=2)
         throw bad('VIDEO_ACCOUNT_FULL',429);
-      // 18c. Kredit route ≥ estimasi.
-      if(!quote||route.credit<quote)throw bad('VIDEO_BUDGET_REQUIRED',409);
-      // 18d. Komitmen klip ≤ plafon Rp50.000.
-      const committed=live.filter(j=>j.clipKey===clipKey&&!j.released)
-        .reduce((sum,j)=>sum+j.quote,0);
-      if(committed+quote>clipLimit)throw bad('VIDEO_CLIP_BUDGET',409);
+      if(testBudget){
+        if(testBudget.hasUnverifiedDebit()){
+          const reason=testBudget.walletStatus().nextJobBlockReason||'PAID_TEST_DEBIT_UNVERIFIED';
+          throw bad(reason,409);
+        }
+        // 18c-test. Dana batas tes manual CNY cukup (tanpa batas jumlah klip buatan).
+        if(!testBudget.canAfford(costEstimate.costMcny))
+          throw bad('PAID_TEST_BUDGET_INSUFFICIENT',409);
+      }else{
+        // 18c. Kredit route ≥ estimasi.
+        if(!quote||route.credit<quote)throw bad('VIDEO_BUDGET_REQUIRED',409);
+        // 18d. Komitmen klip ≤ plafon Rp50.000.
+        const committed=live.filter(j=>j.clipKey===clipKey&&!j.released)
+          .reduce((sum,j)=>sum+j.quote,0);
+        if(committed+quote>clipLimit)throw bad('VIDEO_CLIP_BUDGET',409);
+      }
     }
     // 19. Saldo operator ≥ estimasi — BACA SAJA (hold sebenarnya tetap di
     //     submit(); di sini tanpa hold, tanpa baris usage). Dilewati bila
     //     ledger tidak ada / tidak punya balance() (stub tes unmanaged) —
     //     sama seperti hari ini (hold() dilewati bila creditLedger null).
-    if(creditLedger&&typeof creditLedger.balance==='function'){
+    if(!testBudget&&creditLedger&&typeof creditLedger.balance==='function'){
       if(creditLedger.balance(ownerId).available<quote)
         throw bad('CREDIT_INSUFFICIENT',409);
     }
-    return {ok:true,plan,provider,route,quote,estimate,clipKey,intentHash};
+    return {ok:true,plan,provider,route,quote,estimate,costEstimate,clipKey,intentHash};
   }
   return {check};
 }

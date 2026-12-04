@@ -307,9 +307,12 @@ export function channelAdapter(provider, secret, fetchImpl) {
       const body = Array.isArray(d.data) ? d : (d.data ?? d),
         state = String(body.status ?? d.status ?? "").toLowerCase();
       const progress = providerProgress(body.progress);
-      if (["completed", "succeeded", "success"].includes(state))
+      if (["completed", "succeeded", "success"].includes(state)) {
+        const rawCost = body.actual_cost ?? body.cost ?? body.usage?.cost ?? d.actual_cost ?? d.cost ?? null;
+        const parsedCost = rawCost !== null && rawCost !== "" ? Number(rawCost) : null;
         return {
           state: "succeeded",
+          providerCostCny: Number.isFinite(parsedCost) && parsedCost >= 0 ? parsedCost : null,
           videoUrl:
             provider === "hubmodel"
               ? (body.url ?? d.url ?? body.data?.[0]?.url ?? d.data?.[0]?.url)
@@ -318,6 +321,7 @@ export function channelAdapter(provider, secret, fetchImpl) {
                 body.data?.video_url ??
                 body.output?.video_url),
         };
+      }
       if (["failed", "failure", "cancelled", "expired"].includes(state))
         return { state: "failed", errorCode: feedbackCode(body) };
       if (

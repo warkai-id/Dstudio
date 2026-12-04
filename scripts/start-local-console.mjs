@@ -37,7 +37,11 @@ console.log(`Open: http://127.0.0.1:${port}`);
 console.log('Masuk dengan password tim. Password awal 654321 berlaku sampai diganti di Pengaturan.');
 console.log('Never share the token or API keys in chat, screenshots, or GitHub.');
 if(process.platform==='win32')console.warn('Windows: review NTFS permissions on .local-private (this console only binds to localhost).');
-console.log('Hubmodel: katalog tersedia; Generate terkunci sampai dompet dan tarif resmi terverifikasi.');
+if(options.paidTestSession?.enabled&&options.videoEnabled){
+ console.log(`Hubmodel: SESI TES BERBAYAR OPT-IN AKTIF · Batas tes manual ¥${options.paidTestSession.manualCapCny} CNY (bukan saldo aktual Hubmodel; Seedance S / Route 3 saja).`);
+}else{
+ console.log('Hubmodel: katalog tersedia; Generate terkunci sampai dompet dan tarif resmi terverifikasi.');
+}
 console.log('Payload referensi video: '+payloadShape);
 console.log('Dashboard Admin internal: Hubmodel saja; tanpa alokasi atau top-up internal.');
 if(options.publicOrigin)console.log('Public origin: '+options.publicOrigin+' (password tim harus sudah diganti melalui localhost)');

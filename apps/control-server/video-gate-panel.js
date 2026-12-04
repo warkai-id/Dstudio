@@ -71,8 +71,14 @@
   else if(!model)push('key','fail',txt('Pilih model video.','Choose a video model.'),{focus:'model',label:txt('Perbaiki','Fix')});
   else if(!(status.catalogModels||status.availableModels||[]).includes(model))push('key','fail',msg('VIDEO_MODEL_NOT_AVAILABLE'),fixView('credentials'));
   else push('key','pass','');
+  const isPaidTest=Boolean(status?.paidTestSession&&status?.wallet?.state==='manual_test_cap');
+  const fmtCny=(n)=>{const v=Number(n);if(!Number.isFinite(v))return '—';const f=Math.abs(v*100-Math.round(v*100))>0.0001?v.toFixed(3):v.toFixed(2);return '¥'+f.replace('.',',');};
   // 3. Route & slot — route aktif + mode cocok + slot tersedia (< 2 job).
   if(status?.paidBlockReason==='HUBMODEL_WALLET_UNVERIFIED')push('route','pending',txt('Hubmodel · menunggu kontrak resmi.','Hubmodel · awaiting verified contract.'),fixView('team-dashboard'));
+  else if(isPaidTest){
+   if(openCount>=2)push('route','fail',msg('VIDEO_ACCOUNT_FULL'),fixView('history'));
+   else push('route','pass',txt('Sesi tes opt-in Hubmodel aktif.','Opt-in Hubmodel test session active.'));
+  }
   else if(!control||!status)push('route','pending',txt('Memuat route…','Loading route…'));
   else if(!route||!route.enabled)push('route','fail',msg('VIDEO_ROUTE_DISABLED'),fixView('provider-credit'));
   else if(control.mode==='manual'&&control.manual&&control.manual!=='hubmodel')push('route','fail',msg('VIDEO_ROUTE_DISABLED'),fixView('provider-credit'));
@@ -96,9 +102,22 @@
   else if((preview.missingReferences||[]).length)push('references','fail',msg('VIDEO_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE'),fixView('assets'));
   else push('references','pass','');
   // 6. Harga & saldo — estimasi ≤ plafon; kredit route ≥ estimasi;
-  //    saldo operator ≥ estimasi (dua kantong).
+  //    saldo operator ≥ estimasi (dua kantong) atau batas tes manual CNY.
   if(status?.paidBlockReason==='HUBMODEL_WALLET_UNVERIFIED')push('price','fail',txt('Saldo dan tarif CNY belum terverifikasi.','CNY wallet and pricing are unverified.'),fixView('team-dashboard'));
   else if(!preview)push('price','pending',txt('Menunggu estimasi…','Waiting for estimate…'));
+  else if(isPaidTest){
+   const wallet=preview.wallet||status.wallet;
+   if(wallet?.nextJobBlocked)push('price','fail',
+     txt('Debit belum terverifikasi — cadangan ditahan; jangan lanjut ke job berikutnya sampai jelas.',
+         'Unverified debit — reservation held; do not proceed to next job until resolved.'),
+     fixView('team-dashboard'));
+   else if(!preview.priceVerified||preview.costCny==null)push('price','fail',txt('Tarif resmi model belum terverifikasi.','Official model rate is unverified.'),fixView('team-dashboard'));
+   else if(wallet.availableCny<preview.costCny)push('price','fail',
+     txt(`Dana batas tes manual tidak cukup (butuh ${fmtCny(preview.costCny)}, sisa ${fmtCny(wallet.availableCny)}).`,
+         `Manual test cap insufficient (need ${fmtCny(preview.costCny)}, left ${fmtCny(wallet.availableCny)}).`),
+     fixView('team-dashboard'));
+   else push('price','pass',txt(`Estimasi ${fmtCny(preview.costCny)} · batas tes manual sisa ${fmtCny(wallet.availableCny)}`,`Estimate ${fmtCny(preview.costCny)} · manual test cap left ${fmtCny(wallet.availableCny)}`));
+  }
   else{
    const quote=preview.estimate??preview.quote;
    if(quote==null)push('price','fail',msg('VIDEO_BUDGET_REQUIRED'),fixView('provider-credit'));
@@ -130,6 +149,7 @@
   const maxDialog=duration<=15?6:8;
   const dialogLines=countDialogLines(prompt);
   const quote1=preview?.estimate??preview?.quote;
+  const testWallet=preview?.wallet||status?.wallet;
   const gate1=[
    {id:'brief',state:(prompt.trim()&&model&&duration>0&&input?.ratio&&input?.resolution)?'pass':'fail',
     detail:(prompt.trim()&&model&&duration>0&&input?.ratio&&input?.resolution)?'':txt('Isi prompt dan pilih model/durasi/rasio/resolusi.','Fill the prompt and choose model/duration/ratio/resolution.')},
@@ -139,12 +159,15 @@
     detail:prompt.length.toLocaleString('id-ID')+' / 20.000'},
    {id:'dialog',state:dialogLines<=maxDialog?'pass':'fail',
     detail:dialogLines===0?txt('tanpa dialog','no dialogue'):dialogLines+' baris · maks '+maxDialog},
-   {id:'cost',state:quote1==null?'pending':(quote1<=50000?'pass':'fail'),
-    detail:quote1==null?txt('Menunggu estimasi…','Waiting for estimate…'):rp(quote1)+' / Rp50.000'},
+   isPaidTest
+    ?{id:'cost',state:preview?.costCny==null?'pending':(testWallet&&preview.costCny<=testWallet.availableCny?'pass':'fail'),
+      detail:preview?.costCny==null?txt('Menunggu estimasi…','Waiting for estimate…'):`${fmtCny(preview.costCny)} / ${fmtCny(testWallet?.availableCny)} (batas tes manual)`}
+    :{id:'cost',state:quote1==null?'pending':(quote1<=50000?'pass':'fail'),
+      detail:quote1==null?txt('Menunggu estimasi…','Waiting for estimate…'):rp(quote1)+' / Rp50.000'},
   ];
   const failed=checks.filter(c=>c.id!=='consent'&&(c.state==='fail'||c.state==='pending'));
   return {checks,gate1,failed:failed.map(c=>c.id),blocked:failed.length>0,
-   estimate:preview?.estimate??null,quote:preview?.estimate??preview?.quote??null,
+   estimate:preview?.estimate??null,quote:preview?.estimate??preview?.quote??null,costCny:preview?.costCny??null,
    requestHash:preview?.requestHash??null,missingReferences:preview?.missingReferences||[]};
  }
 
