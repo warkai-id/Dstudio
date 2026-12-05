@@ -50,3 +50,12 @@ Cadangkan seluruh isi `/data` secara konsisten (hentikan container singkat atau 
    - `GET /api/health` → `ok: true`, `paidCallsEnabled: false`
    - Login admin tetap bekerja dengan `/data/team-password.json` yang ada
    - Riwayat/aset sebelumnya tetap terbaca tanpa duplikasi.
+
+## Kontrol Generate Berbayar di Admin
+Dashboard Admin menampilkan sakelar dan alasan dari server. Pada build staging ini
+aktivasi ditolak sampai kontrak saldo CNY, tarif, debit per Task ID, dan jalur media
+Hubmodel terverifikasi serta tes berbayar disetujui. Tidak ada konfigurasi lokal
+yang dianggap sebagai bukti tersebut dan percobaan menyalakan tidak tersimpan.
+Gunakan **Kunci API → Periksa Koneksi** untuk katalog dan **Buat Video → Uji Mode Lokal**
+untuk validasi prompt serta referensi tanpa request provider. Hasilnya bukan klip
+AI dan tidak membuktikan debit atau kesiapan produksi.
