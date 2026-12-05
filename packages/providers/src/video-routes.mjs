@@ -263,6 +263,68 @@ export function compileVideo(input, resolveAsset, options = {}) {
   };
 }
 
+const LIVE_TASK_STATES = new Set([
+  "queued",
+  "submitted",
+  "pending",
+  "not_start",
+  "running",
+  "processing",
+  "in_progress",
+  "succeeded",
+  "completed",
+  "success",
+]);
+
+function findAnyTaskId(value, depth = 0) {
+  if (!value || typeof value !== "object" || depth > 4) return null;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findAnyTaskId(item, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  for (const key of ["task_id", "taskId", "id"]) {
+    const v = value[key];
+    if ((typeof v === "string" && v.trim()) || (typeof v === "number" && Number.isFinite(v))) {
+      return String(v);
+    }
+  }
+  for (const [k, v] of Object.entries(value)) {
+    if (k === "error") continue;
+    const found = findAnyTaskId(v, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
+function isDefinitiveHubmodelPromptLimitRejection(provider, status, data, prompt) {
+  if (provider !== "hubmodel" || status !== 400) return false;
+  if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+  if (findAnyTaskId(data)) return false;
+  const topStatus = String(data.status ?? data.data?.status ?? "").toLowerCase();
+  if (LIVE_TASK_STATES.has(topStatus)) return false;
+  const err = data.error;
+  if (!err || typeof err !== "object" || Array.isArray(err)) return false;
+  if (err.type !== "invalid_request_error" || err.code !== "upstream_error") return false;
+  if (typeof err.message !== "string") return false;
+  if (
+    !/(prompt|提示词).*(too.?long|length|limit|exceed|max|超过|过长|长度)|(exceed|limit|max).*(prompt|提示词)/i.test(
+      err.message,
+    )
+  ) {
+    return false;
+  }
+  const sentLen = [...String(prompt ?? "")].length;
+  if (sentLen <= 0) return false;
+  const nums = (err.message.match(/\b\d{1,3}(?:,\d{3})+\b|\b\d+\b/g) || [])
+    .map((s) => Number(s.replace(/,/g, "")))
+    .filter((n) => Number.isSafeInteger(n) && n > 0);
+  if (!nums.includes(sentLen)) return false;
+  return nums.some((n) => n < sentLen);
+}
+
 export function channelAdapter(provider, secret, fetchImpl) {
   const origin = origins[provider];
   if (!profiles.some((model) => model.provider === provider))
@@ -294,10 +356,10 @@ export function channelAdapter(provider, secret, fetchImpl) {
         }),
         data = await responseJson(res);
       const id = data.task_id || data.id || data.data?.task_id || data.data?.id;
-      if ((res.status === 400 || res.status === 422) && !id) {
+      if (isDefinitiveHubmodelPromptLimitRejection(provider, res.status, data, plan.payload?.prompt)) {
         const e = videoError("VIDEO_PROVIDER_REJECTED", res.status);
         e.definitelyNotAccepted = true;
-        e.feedback = feedbackCode(data, res.status);
+        e.feedback = "VIDEO_PROMPT_TOO_LONG";
         throw e;
       }
       if (!res.ok || !id) {

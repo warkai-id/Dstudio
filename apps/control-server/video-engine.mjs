@@ -195,19 +195,28 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
   await save();
   sending.add(j.id);
   return async()=>{
+  let shouldReleaseLedger=false;
   try{
    const a=channelAdapter(provider,reserved.secret,channelFetch);
    const r=await a.submit(plan);j.providerTaskId=r.providerTaskId;j.status='submitted';j.errorCode=null;
   }catch(e){
    const status=Number.isInteger(e.status)&&e.status>=400&&e.status<=599?e.status:null;
    if(e.definitelyNotAccepted===true&&!j.providerTaskId){
-    j.status='failed';j.errorCode=e.feedback||'VIDEO_PROVIDER_REJECTED';j.feedback=e.feedback??null;j.httpStatus=status;
-    if(!j.released){releaseWaiting(j);creditLedger?.release(j.id);}
+    j.status='failed';j.errorCode=e.feedback||'VIDEO_PROMPT_TOO_LONG';j.feedback=e.feedback??null;j.httpStatus=status;
+    if(!j.released)releaseWaiting(j);
+    if(creditLedger){j.ledgerReleasePending=true;shouldReleaseLedger=true;}
    }else{
     j.errorCode='VIDEO_SUBMISSION_UNKNOWN';j.feedback=e.feedback??null;j.httpStatus=status;
    }
   }finally{sending.delete(j.id);}
+  // Persist terminal decision BEFORE releasing ledger so crash between steps recovers idempotently.
   j.updatedAt=new Date().toISOString();await save();
+  if(shouldReleaseLedger&&j.ledgerReleasePending&&creditLedger){
+   creditLedger.release(j.id);
+   j.ledgerReleasePending=false;
+   j.updatedAt=new Date().toISOString();
+   await save();
+  }
   };
  }
  const engine=Object.freeze({
@@ -227,6 +236,13 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
     jobs=d.jobs.map(j=>j.status==='succeeded'?{...j,status:'download_pending',errorCode:null}:j);
     if(recovered||managed)await save();
    }catch(e){if(e.code!=='ENOENT')throw e;await save();}
+   let recoveredReleases=false;
+   for(const j of jobs.filter(j=>j.status==='failed'&&j.released===true&&j.ledgerReleasePending===true&&!j.providerTaskId)){
+    creditLedger?.release(j.id);
+    j.ledgerReleasePending=false;
+    recoveredReleases=true;
+   }
+   if(recoveredReleases)await save();
    for(const j of jobs.filter(j=>j.status==='ready'&&!j.assetId&&!j.assetError&&Date.now()-Date.parse(j.updatedAt)<72*3600000))await archive(j);
    initialized=true;
   },

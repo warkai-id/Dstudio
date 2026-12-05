@@ -199,11 +199,14 @@ test('Stage 3 (Test 2): definitive HTTP 400 releases internal hold once; ambiguo
   let mode = 'reject_400';
   let postCount = 0;
   const mockFetch = async (url, opts) => {
-    if (String(url).endsWith('/v1/models')) return Response.json({ data: [{ id: MODEL_S }] });
+    if (String(url).endsWith('/v1/models')) return Response.json({ data: [{ id: MODEL_S }, { id: ROUTE3 }] });
     if (opts.method === 'POST') {
       postCount++;
-      if (mode === 'reject_400') {
-        return Response.json({ error: { message: 'prompt length exceeds 8000 limit' } }, { status: 400 });
+      if (mode === 'reject_400_prompt_limit') {
+        return Response.json(
+          { error: { type: 'invalid_request_error', code: 'upstream_error', message: 'Prompt length 11054 exceeds maximum limit 8000 characters' } },
+          { status: 400 },
+        );
       }
       return Response.json({ error: { message: 'upstream gateway timeout' } }, { status: 502 });
     }
@@ -225,8 +228,9 @@ test('Stage 3 (Test 2): definitive HTTP 400 releases internal hold once; ambiguo
   await engine.init();
   await engine.configure({ provider: 'hubmodel', mode: 'manual', manual: 'hubmodel', limit: 2, priority: 1, enabled: true, quote: 4799, credit: 20000, revision: 0 });
 
-  // 1. Definitive HTTP 400 before task creation -> status failed, VIDEO_PROMPT_TOO_LONG, hold & route credit released ONCE
-  const in1 = { model: MODEL_S, mode: 'text_to_video', prompt: 'Prompt uji 400', ratio: '9:16', resolution: '720p', duration: 5, assets: [] };
+  // 1. Verified Hubmodel prompt-limit HTTP 400 (type=invalid_request_error, code=upstream_error, actual 11054 > max 8000, no Task ID) -> failed + release hold ONCE
+  mode = 'reject_400_prompt_limit';
+  const in1 = { model: ROUTE3, mode: 'text_to_video', prompt: 'p'.repeat(11054), ratio: '9:16', resolution: '720p', duration: 5, assets: [] };
   const j1 = await engine.submit({ input: in1, consent: 'I_ACCEPT_PROVIDER_CHARGES', actionId: 'act-definitive-400' });
   await engine.pump();
   const after1 = engine.job(j1.id);
@@ -266,6 +270,145 @@ test('Stage 3 (Test 2): definitive HTTP 400 releases internal hold once; ambiguo
   assert.equal(rec.errorCode, 'VIDEO_NOT_CREATED');
   assert.equal(ledger.balance('local-admin').available, 50000);
   assert.equal(engine.control().unknown.length, 0);
+  await engine.close();
+});
+
+test('Stage 3 QC guard: generic 400/422, conflicting task ID, and mismatched length stay submission_unknown with hold retained', async (t) => {
+  const cases = [
+    { name: 'generic 400', status: 400, body: { error: { type: 'invalid_request_error', code: 'bad_param', message: 'invalid parameter' } } },
+    { name: 'generic 422', status: 422, body: { error: { type: 'invalid_request_error', code: 'upstream_error', message: 'Prompt length 11054 exceeds 8000' } } },
+    { name: '400 with conflicting task_id', status: 400, body: { task_id: 'task_conflict_99', error: { type: 'invalid_request_error', code: 'upstream_error', message: 'Prompt length 11054 exceeds maximum 8000' } } },
+    { name: '400 with mismatched actual length', status: 400, body: { error: { type: 'invalid_request_error', code: 'upstream_error', message: 'Prompt length 9999 exceeds maximum 8000' } } },
+  ];
+
+  for (const c of cases) {
+    const root = await mkdtemp(join(tmpdir(), 'ds-qc-guard-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const keyPools = createEncryptedKeyPools({ file: join(root, 'keys.enc.json'), key: randomBytes(32) });
+    await keyPools.add({ group: 'video', provider: 'hubmodel', label: 'Mock Hub', secret: FAKE_SECRET });
+    const ledger = openCredits(join(root, 'credits.sqlite'));
+    t.after(() => ledger.close());
+    ledger.fund({ kind: 'allocation', owner: 'local-admin', amount: 50000, reference: c.name });
+
+    let posts = 0;
+    const mockFetch = async (url, opts) => {
+      if (String(url).endsWith('/v1/models')) return Response.json({ data: [{ id: ROUTE3 }] });
+      if (opts.method === 'POST') { posts++; return Response.json(c.body, { status: c.status }); }
+      throw new Error('UNEXPECTED_GET');
+    };
+    const engine = createVideoEngine({
+      root: join(root, 'jobs'),
+      keyPool: keyPools,
+      creditLedger: ledger,
+      managed: true,
+      enabled: true,
+      capabilityVerified: true,
+      channelFetch: mockFetch,
+      catalogFetch: mockFetch,
+    });
+    await engine.init();
+    t.after(() => engine.close());
+    await engine.configure({ provider: 'hubmodel', mode: 'manual', manual: 'hubmodel', limit: 1, priority: 1, enabled: true, quote: 4799, credit: 20000, revision: 0 });
+
+    const j = await engine.submit({
+      input: { model: ROUTE3, mode: 'text_to_video', prompt: 'q'.repeat(11054), ratio: '9:16', resolution: '720p', duration: 5, assets: [] },
+      consent: 'I_ACCEPT_PROVIDER_CHARGES',
+      actionId: 'act-' + c.name.replace(/[^a-z0-9]/gi, '').padEnd(16, '0'),
+    });
+    await engine.pump();
+    assert.equal(engine.job(j.id).status, 'submission_unknown', c.name);
+    assert.equal(engine.control().unknown.length, 1, c.name);
+    assert.equal(ledger.balance('local-admin').available, 50000 - 4799, c.name);
+    assert.equal(engine.control().routes[0].credit, 20000 - 4799, c.name);
+    assert.equal(posts, 1, c.name);
+  }
+});
+
+test('Stage 3 QC guard: crash between persisting terminal failed decision and ledger release recovers idempotently on restart', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'ds-qc-crash-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const keyPools = createEncryptedKeyPools({ file: join(root, 'keys.enc.json'), key: randomBytes(32) });
+  await keyPools.add({ group: 'video', provider: 'hubmodel', label: 'Mock Hub', secret: FAKE_SECRET });
+  const ledger = openCredits(join(root, 'credits.sqlite'));
+  t.after(() => ledger.close());
+  ledger.fund({ kind: 'allocation', owner: 'local-admin', amount: 50000, reference: 'crash recovery test' });
+
+  let posts = 0;
+  const mockFetch = async (url, opts) => {
+    if (String(url).endsWith('/v1/models')) return Response.json({ data: [{ id: ROUTE3 }] });
+    if (opts.method === 'POST') {
+      posts++;
+      return Response.json(
+        { error: { type: 'invalid_request_error', code: 'upstream_error', message: 'Prompt length 11054 exceeds maximum 8000' } },
+        { status: 400 },
+      );
+    }
+    throw new Error('UNEXPECTED_GET');
+  };
+
+  // Wrapper that simulates a crash right after terminal failed decision is persisted, BEFORE ledger.release executes
+  let failReleaseOnce = true;
+  let releaseCalls = 0;
+  const crashingLedger = {
+    canSend: (id) => ledger.canSend(id),
+    hold: (...args) => ledger.hold(...args),
+    settle: (x) => ledger.settle(x),
+    lotForOwner: (o, p) => ledger.lotForOwner(o, p),
+    balance: (o) => ledger.balance(o),
+    release(id) {
+      releaseCalls++;
+      if (failReleaseOnce) {
+        failReleaseOnce = false;
+        throw new Error('SIMULATED_CRASH_BEFORE_LEDGER_RELEASE');
+      }
+      return ledger.release(id);
+    },
+  };
+
+  const makeEngine = (activeLedger) => createVideoEngine({
+    root: join(root, 'jobs'),
+    keyPool: keyPools,
+    creditLedger: activeLedger,
+    managed: true,
+    enabled: true,
+    capabilityVerified: true,
+    channelFetch: mockFetch,
+    catalogFetch: mockFetch,
+  });
+
+  let engine = makeEngine(crashingLedger);
+  await engine.init();
+  await engine.configure({ provider: 'hubmodel', mode: 'manual', manual: 'hubmodel', limit: 1, priority: 1, enabled: true, quote: 4799, credit: 20000, revision: 0 });
+
+  const j = await engine.submit({
+    input: { model: ROUTE3, mode: 'text_to_video', prompt: 'z'.repeat(11054), ratio: '9:16', resolution: '720p', duration: 5, assets: [] },
+    consent: 'I_ACCEPT_PROVIDER_CHARGES',
+    actionId: 'act-crash-between-save-release',
+  });
+  await assert.rejects(() => engine.pump(), /SIMULATED_CRASH_BEFORE_LEDGER_RELEASE/);
+  // Terminal failed decision IS already persisted, route credit released, ledger hold still pending
+  assert.equal(engine.job(j.id).status, 'failed');
+  assert.equal(engine.job(j.id).errorCode, 'VIDEO_PROMPT_TOO_LONG');
+  assert.equal(ledger.balance('local-admin').available, 50000 - 4799);
+  assert.equal(posts, 1);
+  await engine.close();
+
+  // Restart #1: init() recovers pending ledger release idempotently, zero new POSTs
+  engine = makeEngine(crashingLedger);
+  await engine.init();
+  await engine.pump();
+  assert.equal(engine.job(j.id).status, 'failed');
+  assert.equal(ledger.balance('local-admin').available, 50000);
+  assert.equal(posts, 1);
+  assert.equal(releaseCalls, 2);
+  await engine.close();
+
+  // Restart #2: idempotent no-op (no further release calls, balance unchanged, zero new POSTs)
+  engine = makeEngine(crashingLedger);
+  await engine.init();
+  assert.equal(ledger.balance('local-admin').available, 50000);
+  assert.equal(posts, 1);
+  assert.equal(releaseCalls, 2);
   await engine.close();
 });
 
