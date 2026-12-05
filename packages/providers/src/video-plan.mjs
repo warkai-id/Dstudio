@@ -35,6 +35,9 @@ export function videoCatalog() {
     supportsDraft: false,
     promptMaxChars: m.promptMaxChars,
     promptLimitVerified: m.promptLimitVerified === true,
+    liveVerified: m.liveVerified !== false,
+    dispatchAllowed: m.dispatchAllowed !== false,
+    minBillableDuration: m.minBillableDuration ?? null,
     note: m.note ?? "Profil Hubmodel Seedance 2.5 (720p).",
   }));
   return {

@@ -41,7 +41,7 @@ export function createProviderConnectionTester({keyPools,fetchImpl=fetch,cooldow
      const modelIds=[...new Set(entries.map(m=>m[field]))];
      if(modelIds.some(id=>id.length>160||(Object.hasOwn(origins,key.provider)?/[\p{C}<>]/u.test(id):!/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(id))||id===secret))throw fail('KEY_CHECK_INVALID_RESPONSE',502);
      const ids=new Set(modelIds);
-     const r={...base,state:'connected',catalogReadable:true,modelCount:ids.size,modelIds,catalogCandidates:catalogCandidates(modelIds),matchingVideoModels:profiles.filter(m=>m.provider===key.provider).filter(m=>ids.has(m.id)).map(m=>m.id)};
+     const r={...base,state:'connected',catalogReadable:true,modelCount:ids.size,modelIds,catalogCandidates:catalogCandidates(modelIds),matchingVideoModels:profiles.filter(m=>m.provider===key.provider&&m.dispatchAllowed!==false).filter(m=>ids.has(m.id)).map(m=>m.id)};
      lastResults.set(keyId,r);
      return r;
     }finally{inFlight.delete(keyId);}

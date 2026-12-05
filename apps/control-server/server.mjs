@@ -278,9 +278,9 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
      mediaHostsAllowlist:{configured:mediaHosts.length>0,count:mediaHosts.length},
      payloadShape:resolveVideoPayloadShape(),
      models:{
-      verifiedProfiles:profiles.filter(m=>!retiredVideoModels.has(m.id)).map(m=>m.id),
+      verifiedProfiles:profiles.filter(m=>!retiredVideoModels.has(m.id)&&m.dispatchAllowed!==false).map(m=>m.id),
       retired:[...retiredVideoModels],
-      catalogCandidates:['HT2.5-480p','HT2.5-720p','HT2.5-1080p'],
+      catalogCandidates:['HT2.5-480p','HT2.5-720p','HT2.5-1080p','HT-2.5（满血·官链）'],
      },
      blockers,
     });
