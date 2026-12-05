@@ -83,7 +83,7 @@ export const candidateProfiles = Object.freeze([
   Object.freeze({
     ...base,
     id: HT25_OFFICIAL_CHAIN_ID,
-    label: "HT-2.5 Official Chain 720p (Belum Terverifikasi Live)",
+    label: "HT 2.5 Full Reference 720p",
     provider: "hubmodel",
     liveVerified: false,
     dispatchAllowed: false,

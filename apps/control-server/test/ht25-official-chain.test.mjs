@@ -6,7 +6,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSeedanceLocalStore } from '../../../packages/media/src/seedance-local-store.mjs';
-import { compileVideo, HT25_OFFICIAL_CHAIN_ID } from '../../../packages/providers/src/video-routes.mjs';
+import { compileVideo, candidateProfiles, HT25_OFFICIAL_CHAIN_ID } from '../../../packages/providers/src/video-routes.mjs';
 import { catalogCandidates } from '../catalog-candidates.mjs';
 import { createProviderConnectionTester } from '../provider-connection.mjs';
 import { hubmodelPricingCardEstimate, IDR_PER_CNY } from '../operator-view.mjs';
@@ -22,12 +22,21 @@ test('HT-2.5（满血·官链）: exact catalog candidate supports video referen
   const official = found.find((m) => m.id === HT25_OFFICIAL_CHAIN_ID);
   assert.equal(legacy.supportsVideoReference, false);
   assert.match(legacy.message, /referensi video tidak didukung/);
+  assert.equal(official.label, 'HT 2.5 Full Reference 720p');
+  assert.doesNotMatch(official.label, /pilot/i);
+  assert.doesNotMatch(official.message, /pilot/i);
   assert.equal(official.supportsVideoReference, true);
   assert.equal(official.state, 'catalog_only');
   assert.equal(official.liveVerified, false);
   assert.equal(official.dispatchAllowed, false);
   assert.match(official.message, /mendukung referensi video/);
   assert.match(official.message, /belum terverifikasi live/);
+  const htProfile = candidateProfiles.find((m) => m.id === HT25_OFFICIAL_CHAIN_ID);
+  assert.equal(htProfile.label, 'HT 2.5 Full Reference 720p');
+  assert.doesNotMatch(htProfile.label, /pilot/i);
+  assert.doesNotMatch(htProfile.note, /pilot/i);
+  assert.equal(htProfile.liveVerified, false);
+  assert.equal(htProfile.dispatchAllowed, false);
 
   // Provider connection check never promotes HT-2.5（满血·官链） into matchingVideoModels before live verification
   const keyId = 'c'.repeat(24);

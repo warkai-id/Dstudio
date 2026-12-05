@@ -8,6 +8,7 @@ export function catalogCandidates(modelIds){
   if(id===HT25_OFFICIAL_CHAIN_ID){
    return {
     id,
+    label:'HT 2.5 Full Reference 720p',
     state:'catalog_only',
     liveVerified:false,
     dispatchAllowed:false,
