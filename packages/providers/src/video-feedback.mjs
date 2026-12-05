@@ -25,6 +25,13 @@ export function feedbackCode(data, status) {
   if (status === 401 || status === 403) return "VIDEO_ACCESS";
   if (status === 429) return "VIDEO_RATE_LIMIT";
   if (
+    /(prompt|提示词).*(too.?long|length|limit|exceed|8000|超过|过长|长度)/i.test(
+      hint,
+    ) ||
+    /(exceed|limit|max).*(8000|prompt|提示词)/i.test(hint)
+  )
+    return "VIDEO_PROMPT_TOO_LONG";
+  if (
     /invalid.?parameter|invalid.request|参数/i.test(hint) ||
     status === 400 ||
     status === 422

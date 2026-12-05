@@ -2,22 +2,27 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { profiles, routedModelId, routeNames, compileVideo } from '../src/video-routes.mjs';
 
-// Batas prompt Hubmodel 20000 karakter (29 Nov 2026, spec payload-fix):
-// batas upstream Doubao/Seedance 2.5 terverifikasi 20000 karakter
-// (satuan karakter, bukan token); khusus Hubmodel belum terverifikasi —
-// dibuktikan tes live.
-// Label S: "Seedance 2.5 Full Reference S 720p" agar operator bisa
-// membedakan S dari Route 3 (keduanya Full Reference).
+// Batas prompt Hubmodel per exact model:
+// - seedance2.5-S（全参考）: 8.000 karakter TERVERIFIKASI (bukti tes Aragi:
+//   11.054 karakter ditolak HTTP 400 batas 8.000, biaya ¥0, tanpa Task ID;
+//   6.196 karakter diterima).
+// - Route 3 & Lanchi B: batas aplikasi 20.000 (promptLimitVerified: false —
+//   belum terverifikasi kontrak provider).
 
 const ROUTE3 = 'Seedance2.5 · 720P（全参考）';
 const S = 'seedance2.5-S（全参考）';
 const LANCHI_B = 'seedance-2.5 · 720P · 澜驰B(¥7.5)';
 const byId = (id) => profiles.find((m) => m.id === id);
 
-test('Hubmodel: ketiga profil promptMaxChars = 20000', () => {
+test('Hubmodel: S = 8000 terverifikasi; Route 3 & Lanchi B = 20000 batas aplikasi belum terverifikasi', () => {
   const hub = profiles.filter((m) => m.provider === 'hubmodel');
   assert.equal(hub.length, 3);
-  for (const m of hub) assert.equal(m.promptMaxChars, 20000, m.id);
+  assert.equal(byId(S).promptMaxChars, 8000);
+  assert.equal(byId(S).promptLimitVerified, true);
+  assert.equal(byId(ROUTE3).promptMaxChars, 20000);
+  assert.equal(byId(ROUTE3).promptLimitVerified, false);
+  assert.equal(byId(LANCHI_B).promptMaxChars, 20000);
+  assert.equal(byId(LANCHI_B).promptLimitVerified, false);
   // Stable DIHAPUS 2 Des 2026: ID-nya tidak ada lagi di katalog live.
   assert.equal(byId('Seedance2.5 · 720P稳定（301按秒）'), undefined);
 });
@@ -34,8 +39,8 @@ test('Admin routing memakai Route 3 (routedModelId + routeNames)', () => {
   assert.equal(routeNames.hubmodel, 'Seedance 2.5 Route 3');
 });
 
-const promptInput = (n) => ({
-  model: S,
+const promptInput = (n, model = S) => ({
+  model,
   mode: 'text_to_video',
   prompt: 'x'.repeat(n),
   promptLanguage: 'id',
@@ -46,17 +51,24 @@ const promptInput = (n) => ({
 });
 const noop = () => undefined;
 
-test('compileVideo: prompt 6000, 14000, 16000 dan 20000 karakter diterima (model S)', () => {
-  for (const n of [6000, 14000, 16000, 20000]) {
-    assert.equal(compileVideo(promptInput(n), noop).status, 'prepared_local');
+test('compileVideo (Seedance S): 6196 & 8000 diterima; 8001 & 11054 ditolak INVALID_PROMPT tanpa pemotongan', () => {
+  for (const n of [6196, 8000]) {
+    const plan = compileVideo(promptInput(n, S), noop);
+    assert.equal(plan.status, 'prepared_local');
+    assert.equal(plan.payload.prompt.length, n);
+  }
+  for (const n of [8001, 11054]) {
+    assert.throws(
+      () => compileVideo(promptInput(n, S), noop),
+      (e) => e.code === 'INVALID_PROMPT' && e.status === 422,
+    );
   }
 });
 
-test('compileVideo: prompt 20000 karakter diterima, 20001 ditolak INVALID_PROMPT', () => {
-  assert.equal(compileVideo(promptInput(20000), noop).status, 'prepared_local');
+test('compileVideo (Route 3 batas aplikasi): 20000 diterima, 20001 ditolak INVALID_PROMPT', () => {
+  assert.equal(compileVideo(promptInput(20000, ROUTE3), noop).status, 'prepared_local');
   assert.throws(
-    () => compileVideo(promptInput(20001), noop),
-    (e) => e.code === 'INVALID_PROMPT',
+    () => compileVideo(promptInput(20001, ROUTE3), noop),
+    (e) => e.code === 'INVALID_PROMPT' && e.status === 422,
   );
 });
-

@@ -27,15 +27,18 @@ const hubRoute3Id = "Seedance2.5 · 720P（全参考）";
 // profil di sini tidak menyimpan harga.
 const hubLanchiBId = "seedance-2.5 · 720P · 澜驰B(¥7.5)";
 export const profiles = [
-  // Batas prompt Hubmodel = 20000 karakter, sama dengan batas compileVideo
-  // di bawah (INVALID_PROMPT); batas upstream Doubao/Seedance 2.5 terverifikasi
-  // 20000 karakter (29 Nov 2026), khusus Hubmodel belum terverifikasi — dibuktikan tes live.
+  // Batas prompt per exact model:
+  // - seedance2.5-S（全参考）: TERVERIFIKASI 8.000 karakter (bukti tes Aragi:
+  //   11.054 karakter ditolak HTTP 400 batas 8.000, biaya ¥0, tanpa Task ID;
+  //   6.196 karakter diterima).
+  // - Route 3 & Lanchi B: batas aplikasi 20.000 (belum terverifikasi provider).
   {
     ...base,
     id: hubRoute3Id,
     label: "Seedance 2.5 Route 3",
     provider: "hubmodel",
     promptMaxChars: 20000,
+    promptLimitVerified: false,
     minDuration: 4,
     resolutions: ["720p"],
     ratioOptions: ["9:16", "16:9", "1:1"],
@@ -49,6 +52,7 @@ export const profiles = [
     label: "Seedance 2.5 Lanchi B 720p",
     provider: "hubmodel",
     promptMaxChars: 20000,
+    promptLimitVerified: false,
     minDuration: 5,
     resolutions: ["720p"],
     ratioOptions: ["9:16", "16:9", "1:1"],
@@ -60,7 +64,8 @@ export const profiles = [
     id: "seedance2.5-S（全参考）",
     label: "Seedance 2.5 Full Reference S 720p",
     provider: "hubmodel",
-    promptMaxChars: 20000,
+    promptMaxChars: 8000,
+    promptLimitVerified: true,
     minDuration: 5,
     resolutions: ["720p"],
     ratioOptions: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"],
@@ -289,8 +294,15 @@ export function channelAdapter(provider, secret, fetchImpl) {
         }),
         data = await responseJson(res);
       const id = data.task_id || data.id || data.data?.task_id || data.data?.id;
+      if ((res.status === 400 || res.status === 422) && !id) {
+        const e = videoError("VIDEO_PROVIDER_REJECTED", res.status);
+        e.definitelyNotAccepted = true;
+        e.feedback = feedbackCode(data, res.status);
+        throw e;
+      }
       if (!res.ok || !id) {
         const e = videoError("VIDEO_SUBMISSION_UNKNOWN", res.ok ? 502 : res.status);
+        e.definitelyNotAccepted = false;
         e.feedback = feedbackCode(data, res.status);
         throw e;
       }

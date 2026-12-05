@@ -26,7 +26,7 @@ export function approvedVideoResultUrl(value,hosts=[]){
  if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||isIP(u.hostname)||u.hostname==='localhost'||u.hostname.endsWith('.local')||u.hostname.endsWith('.internal')||!known.includes(u.hostname.toLowerCase())||!/^\/[\w%/.,~+@!$&'()*;=:-]+$/i.test(u.pathname))throw bad('VIDEO_RESULT_HOST_NOT_APPROVED',409);
  return u;
 }
-export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl,priceVideo=null}={}){
+export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl,priceVideo=null,downloadIdleTimeoutMs=30000,downloadTotalTimeoutMs=900000}={}){
  if(typeof root!=='string'||!root||!keyPool||typeof fetchImpl!=='function')throw bad('VIDEO_ENGINE_CONFIG_INVALID');
  if(priceVideo!==null&&typeof priceVideo!=='function')throw bad('VIDEO_ENGINE_CONFIG_INVALID');
  const folder=resolve(root),index=join(folder,'video-jobs.json');let jobs=[],initialized=false,chain=Promise.resolve();
@@ -51,7 +51,7 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
  // memakai jangkar yang sama untuk arsip ulang). Setelah itu file MP4
  // dihapus sweeper dan job berstatus 'expired'.
  const resultExpiresAt=j=>{if(j.status!=='ready')return null;const t=Date.parse(j.updatedAt||'');return Number.isFinite(t)?new Date(t+RESULT_TTL_MS).toISOString():null;};
- const pub=j=>({id:j.id,provider:providerOf(j),ownerId:ownerOf(j),progress:j.progress??null,httpStatus:j.httpStatus??null,feedback:j.feedback??j.pollError??null,sentAt:j.sentAt??null,...queueInfo(j,jobs,control.routes[providerOf(j)]),source:j.source||'local_generation',model:j.model,mode:j.mode||null,createdAt:j.createdAt,updatedAt:j.updatedAt,expiresAt:resultExpiresAt(j),status:sending.has(j.id)?'sending':j.status,providerTaskId:j.providerTaskId||null,mediaSha256:j.mediaSha256||null,mediaBytes:j.mediaBytes||null,mediaDuration:j.mediaDuration||null,assetId:j.assetId&&resolveAsset(j.assetId)?j.assetId:null,assetError:j.assetError||null,previewError:j.previewError??null,errorCode:j.errorCode||null,resultHost:j.resultHost||null,needsSettlement:j.needsSettlement===true,settleError:j.settleError||null});
+ const pub=j=>({id:j.id,provider:providerOf(j),ownerId:ownerOf(j),progress:j.progress??null,downloadBytes:j.downloadBytes??0,downloadTotalBytes:j.downloadTotalBytes??null,stageLabel:j.status==='download_pending'?'render_completed_downloading':j.status==='ready'?'media_ready':j.status,httpStatus:j.httpStatus??null,feedback:j.feedback??j.pollError??null,sentAt:j.sentAt??null,...queueInfo(j,jobs,control.routes[providerOf(j)]),source:j.source||'local_generation',model:j.model,mode:j.mode||null,createdAt:j.createdAt,updatedAt:j.updatedAt,expiresAt:resultExpiresAt(j),status:sending.has(j.id)?'sending':j.status,providerTaskId:j.providerTaskId||null,mediaSha256:j.mediaSha256||null,mediaBytes:j.mediaBytes||null,mediaDuration:j.mediaDuration||null,assetId:j.assetId&&resolveAsset(j.assetId)?j.assetId:null,assetError:j.assetError||null,previewError:j.previewError??null,errorCode:j.errorCode||null,resultHost:j.resultHost||null,needsSettlement:j.needsSettlement===true,settleError:j.settleError||null});
  const ready=()=>{if(!initialized)throw bad('VIDEO_NOT_INITIALIZED',503);};
  const find=id=>{if(!jobId.test(id||''))throw bad('VIDEO_JOB_NOT_FOUND',404);const j=jobs.find(x=>x.id===id);if(!j)throw bad('VIDEO_JOB_NOT_FOUND',404);return j;};
  async function save(){if(ledger){ledger.write(jobs,{control,revision});return;}const tmp=join(folder,`.video-${randomBytes(8).toString('hex')}.tmp`);await writeFile(tmp,JSON.stringify({version:1,jobs,control,revision}),{flag:'wx',mode:0o600});await rename(tmp,index);}
@@ -151,20 +151,22 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
    const hosts=[...(provider==='hubmodel'?[new URL(origins.hubmodel).hostname]:[]),...(channelMediaHosts[provider]??[]),...mediaHosts];
    const transport=channelFetch;
    let r;
+   const signal=AbortSignal.timeout(downloadTotalTimeoutMs);
    {
     const safe=approvedVideoResultUrl(url,hosts);
-    r=await transport(safe.href,{method:'GET',headers:{accept:'video/mp4'},redirect:'manual',signal:AbortSignal.timeout(120000)});
+    r=await transport(safe.href,{method:'GET',headers:{accept:'video/mp4'},redirect:'manual',signal});
    }
    for(let redirects=0;r.status>=300&&r.status<400&&redirects<3;redirects++){
     const location=r.headers.get('location');await r.body?.cancel();
     const next=approvedVideoResultUrl(location,hosts);
-    r=await transport(next.href,{method:'GET',headers:{accept:'video/mp4'},redirect:'manual',signal:AbortSignal.timeout(120000)});
+    r=await transport(next.href,{method:'GET',headers:{accept:'video/mp4'},redirect:'manual',signal});
    }
    if(r.status!==200||!r.body||!['video/mp4','application/octet-stream'].includes((r.headers.get('content-type')||'').split(';')[0].toLowerCase()))throw bad('VIDEO_VIDEO_FETCH_FAILED',502);
    const length=r.headers.get('content-length');const size=length===null?null:Number(length);
-   const media=await storage.ingest({stream:r.body,length:size});if(managed){try{await preparePreview(join(folder,'mp4',media.sha256+'.mp4'));j.previewError=null;}
+   j.downloadBytes=0;j.downloadTotalBytes=Number.isSafeInteger(size)&&size>0?size:null;
+   const media=await storage.ingest({stream:r.body,length:size,idleTimeoutMs:downloadIdleTimeoutMs,onProgress:({bytes,totalBytes})=>{j.downloadBytes=bytes;if(totalBytes)j.downloadTotalBytes=totalBytes;}});if(managed){try{await preparePreview(join(folder,'mp4',media.sha256+'.mp4'));j.previewError=null;}
    catch{j.previewError='VIDEO_PREVIEW_CONVERSION_FAILED';}}
-   j.status='ready';j.mediaSha256=media.sha256;j.mediaBytes=media.bytes;j.mediaDuration=media.durationSeconds;j.errorCode=null;
+   j.status='ready';j.progress=100;j.downloadBytes=media.bytes;j.downloadTotalBytes=media.bytes;j.mediaSha256=media.sha256;j.mediaBytes=media.bytes;j.mediaDuration=media.durationSeconds;j.errorCode=null;
   }catch(e){j.status='download_pending';j.errorCode=e.code||'VIDEO_DOWNLOAD_FAILED';j.retryAt=Date.now()+(j.errorCode==='VIDEO_RESULT_HOST_NOT_APPROVED'?300000:60000);}
   j.updatedAt=new Date().toISOString();await save();if(j.status==='ready'){await archive(j);await autoSettle(j);}return pub(j);
  }
@@ -196,7 +198,15 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
   try{
    const a=channelAdapter(provider,reserved.secret,channelFetch);
    const r=await a.submit(plan);j.providerTaskId=r.providerTaskId;j.status='submitted';j.errorCode=null;
-  }catch(e){j.errorCode='VIDEO_SUBMISSION_UNKNOWN';j.feedback=e.feedback??null;j.httpStatus=Number.isInteger(e.status)&&e.status>=400&&e.status<=599?e.status:null;}finally{sending.delete(j.id);}
+  }catch(e){
+   const status=Number.isInteger(e.status)&&e.status>=400&&e.status<=599?e.status:null;
+   if(e.definitelyNotAccepted===true&&!j.providerTaskId){
+    j.status='failed';j.errorCode=e.feedback||'VIDEO_PROVIDER_REJECTED';j.feedback=e.feedback??null;j.httpStatus=status;
+    if(!j.released){releaseWaiting(j);creditLedger?.release(j.id);}
+   }else{
+    j.errorCode='VIDEO_SUBMISSION_UNKNOWN';j.feedback=e.feedback??null;j.httpStatus=status;
+   }
+  }finally{sending.delete(j.id);}
   j.updatedAt=new Date().toISOString();await save();
   };
  }
@@ -398,6 +408,7 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
    catch(e){j.pollError=e.code??'VIDEO_POLL_UNAVAILABLE';j.pollFailures=(j.pollFailures??0)+1;j.retryAt=Date.now()+Math.max(e.retryMs||0,Math.min(300000,10000*2**Math.min(j.pollFailures,5)));await save();throw e;}
    j.updatedAt=new Date().toISOString();
    if(result.state==='succeeded'){
+     j.progress=100;
      j.status='download_pending';await save();
      if(!result.videoUrl){j.errorCode='VIDEO_NO_VIDEO_URL';j.retryAt=Date.now()+60000;await save();return pub(j);}
      return download(j,result.videoUrl);

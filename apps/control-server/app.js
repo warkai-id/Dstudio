@@ -169,7 +169,15 @@ function sdSyncFormats(data){
 function sdMode(){return $('sd-mode').value;}
 function sdRevise(){const model=sdCurrent();if(!model)return;
  sdRenderModelCard(sdCatalog?.models.find(m=>m.id===model.id));
- $('sd-prompt').maxLength=model.promptMaxChars??(model.family==='external'?15000:20000);updatePromptCount('sd-prompt');
+ const promptEl=$('sd-prompt');
+ if(promptEl){
+  promptEl.removeAttribute?.('maxlength');
+  if(!promptEl.dataset)promptEl.dataset={};
+  promptEl.dataset.promptMax=String(model.promptMaxChars??(model.family==='external'?15000:20000));
+  promptEl.dataset.promptLimitVerified=model.promptLimitVerified===true?'true':'false';
+  promptEl.dataset.promptModelLabel=model.label||model.id;
+ }
+ updatePromptCount('sd-prompt');
  sdOptions('sd-mode',sdCatalog.modes.map(m=>({...m,disabled:!model.modes.includes(m.id)})),sdMode());
  const mode=sdMode();
  // Keep all references when the operator changes models or modes.
@@ -666,7 +674,20 @@ function workspaceInput(){
 }
 function workspaceSummary(metric,label){const div=document.createElement('div');div.className='metric-mini';const strong=document.createElement('strong');strong.textContent=String(metric);const small=document.createElement('small');small.textContent=label;div.append(strong,small);return div;}
 function updatePromptCount(id){
- $(id+'-count').textContent=$(id).value.length+' / '+$(id).maxLength;
+ const el=$(id);if(!el)return;
+ const len=[...(el.value||'')].length;
+ const dsMax=Number(el.dataset?.promptMax);
+ const max=Number.isFinite(dsMax)&&dsMax>0?dsMax:(el.maxLength>0?el.maxLength:20000);
+ if(el.dataset?.promptMax){
+  const verified=el.dataset.promptLimitVerified==='true';
+  const sourceLabel=verified?'batas provider terverifikasi':'batas aplikasi (belum terverifikasi provider)';
+  const over=len>max;
+  $(id+'-count').textContent=`${len.toLocaleString('id-ID')} / ${max.toLocaleString('id-ID')} karakter · ${sourceLabel}`+(over?' · melebihi batas (tidak dipotong otomatis)':'');
+  el.setCustomValidity?.(over?`Prompt melebihi batas ${max.toLocaleString('id-ID')} karakter (${len.toLocaleString('id-ID')}). Ringkas prompt sebelum mengirim.`:'');
+  if(id==='sd-prompt'&&typeof sdApplyLiveButton==='function')sdApplyLiveButton();
+ }else{
+  $(id+'-count').textContent=len+' / '+max;
+ }
 }
 for(const button of document.querySelectorAll('[data-expand-prompt]')){
  const id=button.dataset.expandPrompt;
@@ -679,8 +700,8 @@ for(const button of document.querySelectorAll('[data-expand-prompt]')){
  });
 }
 function transferVideoPrompt(prompt,statusId){
- const max=sdCatalog?.promptMaxChars??4000;
- if(!prompt.trim()||prompt.length>max){sdText(statusId,`Prompt video perlu 1–${max} karakter. Ringkas prompt sebelum melanjutkan.`);return false;}
+ const max=(typeof sdCurrent==='function'?sdCurrent()?.promptMaxChars:null)??sdCatalog?.promptMaxChars??4000;
+ if(!prompt.trim()||[...prompt].length>max){sdText(statusId,`Prompt video perlu 1–${max.toLocaleString('id-ID')} karakter. Ringkas prompt sebelum melanjutkan.`);return false;}
  $('sd-prompt').value=prompt;sdPromptPaint();openView('video-studio');sdText('sd-plan-status','Prompt shot sudah dimuat. Naskah proyek tetap tersimpan.');return true;
 }
 function createStoryboardPromptEditor(prompt,shotId){
