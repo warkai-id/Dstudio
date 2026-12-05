@@ -21,7 +21,7 @@ import {createLocalTtsEngine} from './tts-engine.mjs';
 import {keyOnboardingInput} from './key-onboarding.mjs';
 import {createProviderConnectionTester} from './provider-connection.mjs';
 import {referenceDelivery} from './reference-delivery.mjs';
-import {profiles,routedModelId,compileVideo} from '../../packages/providers/src/video-routes.mjs';
+import {profiles,routedModelId,compileVideo,resolveVideoPayloadShape} from '../../packages/providers/src/video-routes.mjs';
 import {createStudioCapabilities,isLlmModel} from './studio-capabilities.mjs';
 import {openCredits} from './credit-ledger.mjs';
 import {evaluateAutoApprove,autoApproveReasonText,autoApproveFundReason} from './auto-approve.mjs';
@@ -37,7 +37,7 @@ import {importImage} from './image-import.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 const dir=dirname(fileURLToPath(import.meta.url));
-export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBind=false,internalTeam=false,teamLogin=false,adminToken=process.env.DRAMASAKU_LOCAL_ADMIN_TOKEN,vaultKey=process.env.DRAMASAKU_VAULT_KEY_B64,vaultFile=process.env.DRAMASAKU_VAULT_FILE||resolve(dir,'../../.local-private/credentials.enc.json'),demo=null,assetRoot,videoEnabled=false,videoCapabilityVerified=false,readOnlyEnabled=false,videoFetchImpl=fetch,videoMediaHosts=[],ttsEnabled=false,ttsCapabilityVerified=false,ttsFetchImpl=fetch,keyTestFetchImpl=fetch,workflowLlmFetchImpl=fetch,imageFetchImpl=fetch,publicOrigin=null,managedVideo=false,channelFetch=videoFetchImpl,channelMediaHosts={}}={}){
+export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBind=false,internalTeam=false,teamLogin=false,adminToken=process.env.DRAMASAKU_LOCAL_ADMIN_TOKEN,vaultKey=process.env.DRAMASAKU_VAULT_KEY_B64,vaultFile=process.env.DRAMASAKU_VAULT_FILE||resolve(dir,'../../.local-private/credentials.enc.json'),demo=null,assetRoot,videoEnabled=false,videoCapabilityVerified=false,readOnlyEnabled=false,videoFetchImpl=fetch,videoMediaHosts=[],ttsEnabled=false,ttsCapabilityVerified=false,ttsFetchImpl=fetch,keyTestFetchImpl=fetch,workflowLlmFetchImpl=fetch,imageFetchImpl=fetch,publicOrigin=null,referenceMediaOrigin=null,managedVideo=false,channelFetch=videoFetchImpl,channelMediaHosts={}}={}){
  if(internalTeam){
   videoEnabled=false;videoCapabilityVerified=false;ttsEnabled=false;ttsCapabilityVerified=false;readOnlyEnabled=false;
   const deny=async()=>{throw Object.assign(Error('HUBMODEL_WALLET_UNVERIFIED'),{code:'HUBMODEL_WALLET_UNVERIFIED',status:409});};
@@ -55,7 +55,17 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   if(!managedVideo)originProblems.push('managedVideo mati');
   if(originProblems.length)throw Error('PUBLIC_ORIGIN_INVALID: '+originProblems.join('; '));
  }
- // Kredit internal hanya aktif bila managedVideo: lot kosong di awal,
+ let mediaExternal=null;
+ if(referenceMediaOrigin){
+  mediaExternal=new URL(referenceMediaOrigin);
+  const mediaProblems=[];
+  if(mediaExternal.protocol!=='https:')mediaProblems.push('origin harus https');
+  if(mediaExternal.origin!==referenceMediaOrigin)mediaProblems.push('origin harus sama persis dengan DRAMASAKU_REFERENCE_MEDIA_ORIGIN (tanpa path atau / di akhir)');
+  if(!managedVideo)mediaProblems.push('managedVideo mati');
+  if(mediaProblems.length)throw Error('REFERENCE_MEDIA_ORIGIN_INVALID: '+mediaProblems.join('; '));
+ }
+ const deliveryOrigin=mediaExternal??external;
+ const dedicatedMediaHost=Boolean(mediaExternal&&(!external||mediaExternal.host!==external.host));
  // admin mengisi lewat Sync Deposit. Tanpa managedVideo, billing null
  // dan engine video berjalan seperti sebelumnya (mode lama).
  let credits;
@@ -68,7 +78,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  const keyPools=createEncryptedKeyPools({file:resolve(dirname(vaultFile),'key-pools.enc.json'),key:vaultKey});
  const keyConnection=createProviderConnectionTester({keyPools,fetchImpl:keyTestFetchImpl});
  const seedance=createSeedanceLocalStore({root:assetRoot||resolve(dirname(vaultFile),'seedance-assets')});
- const delivery=referenceDelivery(external?.origin??null,vaultKey,seedance);
+ const delivery=referenceDelivery(deliveryOrigin?.origin??null,vaultKey,seedance);
  const videoAsset=id=>delivery.resolve(seedance.resolveAsset(id));
  const workspace=createWorkspaceStore({file:resolve(dirname(vaultFile),'creative-workspace.json')});
  // Harga docs Hubmodel (https://huatianli.cc/docs/, dibaca 25 Nov 2026), kurs ¥1=Rp2.742.
@@ -93,7 +103,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   const hub=hubmodelDocsPrice[model];
   if(!hub)return null;
   return {unitPrice:String(hub.cny),blockSize:1,basis:hub.perSecond?'per-second':'per-submit',source:hub.perSecond?'hubmodel-catalog-live':'hubmodel-docs-flat'};
- },root:resolve(dirname(vaultFile),'video'),managed:managedVideo,catalogFetch:keyTestFetchImpl,channelFetch,channelMediaHosts,keyPool:keyPools,fetchImpl:videoFetchImpl,enabled:videoEnabled,capabilityVerified:videoCapabilityVerified,readOnlyEnabled:readOnlyEnabled,allowedMediaHosts:videoMediaHosts,archiveVideo:async(path,id,projectId)=>seedance.addAsset(await readFile(path),'dramasaku-'+id+'.mp4',{projectId,generatedJobId:id}),resolveAsset:videoAsset,dispatchAsset:external?id=>delivery.resolve(seedance.resolveAsset(id),true):null});
+ },root:resolve(dirname(vaultFile),'video'),managed:managedVideo,catalogFetch:keyTestFetchImpl,channelFetch,channelMediaHosts,keyPool:keyPools,fetchImpl:videoFetchImpl,enabled:videoEnabled,capabilityVerified:videoCapabilityVerified,readOnlyEnabled:readOnlyEnabled,allowedMediaHosts:videoMediaHosts,archiveVideo:async(path,id,projectId)=>seedance.addAsset(await readFile(path),'dramasaku-'+id+'.mp4',{projectId,generatedJobId:id}),resolveAsset:videoAsset,dispatchAsset:deliveryOrigin?id=>delivery.resolve(seedance.resolveAsset(id),true):null});
  // Router A Fase 1: layanan kreatif mengikuti urutan route video yang aktif
  // (Aktif + contractReady + mode auto/manual, urut prioritas). Kalau tidak
  // ada route aktif, dipakai provider manual yang dipilih admin.
@@ -164,17 +174,31 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   const fail=(status,code)=>send(status,{error:code});
   try{
    const u=new URL(req.url,'http://localhost');const p=u.pathname;
-   const hostHeader=req.headers.host??'';const publicRequest=external&&hostHeader===external.host;if(!publicRequest&&!originSet.has(`http://${hostHeader}`))return fail(403,'HOST_DENIED');
+   const hostHeader=req.headers.host??'';
+   const mediaRequest=Boolean(dedicatedMediaHost&&hostHeader===mediaExternal.host);
+   if(mediaRequest){
+    // Origin signed-media terpisah: HANYA GET/HEAD /reference-media/<id>/<until>/<sig>.
+    // Dashboard, API, listing, dan metode tulis ditutup total pada host ini.
+    if(p.startsWith('/reference-media/')&&['HEAD','GET'].includes(req.method)){
+     const asset=delivery.authorize(p);
+     if(!asset)return fail(404,'MEDIA_UNAVAILABLE');
+     const {bytes}=await seedance.readAsset(asset.id);
+     res.writeHead(200,{...security,'cache-control':'private, no-store, max-age=0','x-robots-tag':'noindex, nofollow','content-type':asset.mime,'content-length':bytes.length});
+     res.end(req.method==='HEAD'?undefined:bytes);return;
+    }
+    return fail(404,'MEDIA_UNAVAILABLE');
+   }
+   const publicRequest=external&&hostHeader===external.host;if(!publicRequest&&!originSet.has(`http://${hostHeader}`))return fail(403,'HOST_DENIED');
    if(req.method!=='GET'&&req.method!=='HEAD'){
      if(!req.headers.origin||!originSet.has(req.headers.origin)||(publicRequest?req.headers.origin!==external.origin:req.headers.origin===external?.origin)||!['same-origin','none',undefined].includes(req.headers['sec-fetch-site']))return fail(403,'ORIGIN_DENIED');
    }
-   // Pengiriman referensi publik: hanya lewat host public origin, hanya
-   // URL bertanda tangan (1 jam) yang lolos authorize().
-   if(publicRequest&&p.startsWith('/reference-media/')&&['HEAD','GET'].includes(req.method)){
+   // Pengiriman referensi publik: hanya lewat host signed-media (atau public origin bila belum dipisah),
+   // hanya URL bertanda tangan (maks 1 jam) yang lolos authorize().
+   if(publicRequest&&!dedicatedMediaHost&&p.startsWith('/reference-media/')&&['HEAD','GET'].includes(req.method)){
     const asset=delivery.authorize(p);
     if(!asset)return fail(404,'MEDIA_UNAVAILABLE');
     const {bytes}=await seedance.readAsset(asset.id);
-    res.writeHead(200,{...security,'content-type':asset.mime,'content-length':bytes.length});
+    res.writeHead(200,{...security,'cache-control':'private, no-store, max-age=0','x-robots-tag':'noindex, nofollow','content-type':asset.mime,'content-length':bytes.length});
     res.end(req.method==='HEAD'?undefined:bytes);return;
    }
    const readBinary=async()=>{
@@ -228,6 +252,38 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
    if(internalTeam){
     const error=teamMutationError(req.method,p);if(error)return fail(409,error);
     if(req.method==='GET'&&p==='/api/hubmodel/wallet')return send(200,hubmodelWalletStatus());
+   }
+   if(req.method==='GET'&&p==='/api/hubmodel/readiness'){
+    const mediaHosts=channelMediaHosts?.hubmodel??[];
+    const paidCallsEnabled=managedVideo?Boolean(videoEnabled&&videoEngine.control().routes.some(r=>r.enabled&&r.contractReady&&r.quote&&r.credit>=(videoEngine.minEstimate(r.id)??r.quote))):(videoEnabled&&videoCapabilityVerified)||(ttsEnabled&&ttsCapabilityVerified);
+    const blockers=[];
+    if(internalTeam)blockers.push('HUBMODEL_WALLET_UNVERIFIED');
+    blockers.push('HUBMODEL_PRICING_CONTRACT_PENDING');
+    if(!mediaHosts.length)blockers.push('HUBMODEL_MEDIA_HOSTS_UNCONFIGURED');
+    if(!dedicatedMediaHost)blockers.push('SIGNED_MEDIA_ORIGIN_NOT_SEPARATED');
+    blockers.push('OWNER_CANARY_APPROVAL_PENDING');
+    return send(200,{
+     provider:'hubmodel',
+     productionReady:false,
+     paidCallsEnabled,
+     internalTeam,
+     primaryProductionCandidate:'seedance2.5-S（全参考）',
+     wallet:hubmodelWalletStatus(),
+     signedMedia:{
+      mode:dedicatedMediaHost?'dedicated_origin':external?'shared_origin':'unconfigured',
+      dashboardBlockedOnMediaHost:dedicatedMediaHost,
+      maxTtlSeconds:3600,
+      maxRetentionHours:72,
+     },
+     mediaHostsAllowlist:{configured:mediaHosts.length>0,count:mediaHosts.length},
+     payloadShape:resolveVideoPayloadShape(),
+     models:{
+      verifiedProfiles:profiles.filter(m=>!retiredVideoModels.has(m.id)).map(m=>m.id),
+      retired:[...retiredVideoModels],
+      catalogCandidates:['HT2.5-480p','HT2.5-720p','HT2.5-1080p'],
+     },
+     blockers,
+    });
    }
    if(req.method==='POST'&&p==='/api/team/password'){
      if(!password)return fail(409,'TEAM_LOGIN_DISABLED');

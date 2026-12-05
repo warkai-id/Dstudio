@@ -35,6 +35,20 @@ export function parseStagingEnv(env=process.env){
   throw Error('DRAMASAKU_PUBLIC_ORIGIN must be an exact https:// origin with no path or trailing slash');
  }
 
+ const rawMediaOrigin=(env.DRAMASAKU_REFERENCE_MEDIA_ORIGIN||'').trim();
+ let referenceMediaOrigin=null;
+ if(rawMediaOrigin){
+  let parsedMedia;
+  try{parsedMedia=new URL(rawMediaOrigin);}catch{throw Error('DRAMASAKU_REFERENCE_MEDIA_ORIGIN is not a valid URL');}
+  if(parsedMedia.protocol!=='https:'||parsedMedia.origin!==rawMediaOrigin){
+   throw Error('DRAMASAKU_REFERENCE_MEDIA_ORIGIN must be an exact https:// origin with no path or trailing slash');
+  }
+  if(parsedMedia.origin===parsedOrigin.origin){
+   throw Error('DRAMASAKU_REFERENCE_MEDIA_ORIGIN must be distinct from DRAMASAKU_PUBLIC_ORIGIN');
+  }
+  referenceMediaOrigin=rawMediaOrigin;
+ }
+
  const adminToken=env.DRAMASAKU_LOCAL_ADMIN_TOKEN||'';
  if(typeof adminToken!=='string'||adminToken.length<20)throw Error('DRAMASAKU_LOCAL_ADMIN_TOKEN must be at least 20 characters');
 
@@ -70,6 +84,7 @@ export function parseStagingEnv(env=process.env){
   allowContainerBind,
   dataDir:resolve(dataDir),
   publicOrigin,
+  referenceMediaOrigin,
   adminToken,
   vaultKey:vaultKey.trim(),
   channelMediaHosts:{hubmodel:hosts},
@@ -162,6 +177,7 @@ export async function startStagingConsole({env=process.env,keyTestFetchImpl}={})
    vaultFile:join(config.dataDir,'credentials.enc.json'),
    assetRoot:join(config.dataDir,'seedance-assets'),
    publicOrigin:config.publicOrigin,
+   referenceMediaOrigin:config.referenceMediaOrigin,
    channelMediaHosts:config.channelMediaHosts,
    ...(keyTestFetchImpl?{keyTestFetchImpl}:{}),
   });
