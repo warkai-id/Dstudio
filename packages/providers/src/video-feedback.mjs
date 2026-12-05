@@ -20,8 +20,20 @@ export function feedbackCode(data, status) {
     return "VIDEO_REFERENCE_UNAVAILABLE";
   if (/balance|insufficient.credit|余额不足/i.test(hint) || status === 402)
     return "VIDEO_BALANCE";
+  if (
+    /(audio|音频).*(duration|length|exceed|limit|30|时长|超长|超过)/i.test(hint) ||
+    (/(duration|length|时长)/i.test(hint) && /(audio|音频)/i.test(hint))
+  )
+    return "VIDEO_REFERENCE_AUDIO_DURATION";
   if (/duration|时长/i.test(hint) && /reference|参考/i.test(hint))
     return "VIDEO_REFERENCE_DURATION";
+  if (
+    /(render|generation|task|job|model|provider|生成|渲染|任务).*(timeout|timed.?out|deadline|超时)/i.test(
+      hint,
+    ) ||
+    /(timeout|timed.?out|超时)/i.test(hint)
+  )
+    return "VIDEO_PROVIDER_RENDER_TIMEOUT";
   if (status === 401 || status === 403) return "VIDEO_ACCESS";
   if (status === 429) return "VIDEO_RATE_LIMIT";
   if (

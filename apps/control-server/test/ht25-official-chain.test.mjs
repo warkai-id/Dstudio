@@ -6,7 +6,9 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSeedanceLocalStore } from '../../../packages/media/src/seedance-local-store.mjs';
-import { compileVideo, candidateProfiles, HT25_OFFICIAL_CHAIN_ID } from '../../../packages/providers/src/video-routes.mjs';
+import { compileVideo, candidateProfiles, profiles, HT25_OFFICIAL_CHAIN_ID } from '../../../packages/providers/src/video-routes.mjs';
+import { validateStudioVideoReferences, formatModelModeSpec } from '../../../packages/providers/src/studio-video-limits.mjs';
+import { feedbackCode } from '../../../packages/providers/src/video-feedback.mjs';
 import { catalogCandidates } from '../catalog-candidates.mjs';
 import { createProviderConnectionTester } from '../provider-connection.mjs';
 import { hubmodelPricingCardEstimate, IDR_PER_CNY } from '../operator-view.mjs';
@@ -157,4 +159,60 @@ test('HT-2.5（满血·官链）: 720p no-margin estimate (5s = ¥2.25, min 4s =
   assert.equal(hubmodelPricingCardEstimate(HT25_OFFICIAL_CHAIN_ID, '720p', 3), null);
   assert.equal(hubmodelPricingCardEstimate(HT25_OFFICIAL_CHAIN_ID, '720p', 31), null);
   assert.equal(hubmodelPricingCardEstimate('unknown-model', '720p', 5), null);
+});
+
+test('Aggregate audio 30s Studio fallback is enforced separately from video budget without auto-crop', () => {
+  const assets = {
+    v1: { id: 'v1', kind: 'video', mime: 'video/mp4', inspected: true, bytes: 4000000, durationSeconds: 5, sha256: 'a'.repeat(64), providerReference: 'https://media-stg.example/v1.mp4' },
+    a1: { id: 'a1', kind: 'audio', mime: 'audio/mpeg', inspected: true, bytes: 500000, durationSeconds: 15, sha256: 'b'.repeat(64), providerReference: 'https://media-stg.example/a1.mp3' },
+    a2: { id: 'a2', kind: 'audio', mime: 'audio/mpeg', inspected: true, bytes: 500000, durationSeconds: 15, sha256: 'c'.repeat(64), providerReference: 'https://media-stg.example/a2.mp3' },
+    a3: { id: 'a3', kind: 'audio', mime: 'audio/mpeg', inspected: true, bytes: 500000, durationSeconds: 1, sha256: 'd'.repeat(64), providerReference: 'https://media-stg.example/a3.mp3' },
+  };
+  const resolve = (id) => assets[id];
+  const base = {
+    model: 'seedance2.5-S（全参考）',
+    mode: 'reference',
+    resolution: '720p',
+    ratio: '9:16',
+    duration: 5,
+    prompt: 'Clip @video1 with @audio1 and @audio2',
+    assets: [
+      { assetId: 'v1', role: 'reference_video' },
+      { assetId: 'a1', role: 'reference_audio' },
+      { assetId: 'a2', role: 'reference_audio' },
+    ],
+  };
+  // 30s total audio + 5s video on 5s output -> valid (separate pools)
+  const ok = validateStudioVideoReferences(base, resolve);
+  assert.equal(ok.seconds, 5);
+  assert.equal(ok.audioSeconds, 30);
+  assert.equal(ok.maxAudioSeconds, 30);
+
+  // 31s total audio -> rejected STUDIO_AUDIO_TOTAL_DURATION
+  assert.throws(
+    () => compileVideo({ ...base, assets: [...base.assets, { assetId: 'a3', role: 'reference_audio' }] }, resolve),
+    (e) => e.code === 'STUDIO_AUDIO_TOTAL_DURATION' && e.status === 422,
+  );
+});
+
+test('Model+mode specification summary labels limit sources clearly and error feedback distinguishes audio duration vs provider render timeout', () => {
+  const modelS = profiles.find((m) => m.id === 'seedance2.5-S（全参考）');
+  const ht = candidateProfiles.find((m) => m.id === HT25_OFFICIAL_CHAIN_ID);
+
+  const specSRef = formatModelModeSpec(modelS, 'reference', 6);
+  assert.match(specSRef, /8\.000/);
+  assert.match(specSRef, /batas provider terverifikasi/);
+  assert.match(specSRef, /Total video ≤ 6 dtk/);
+  assert.match(specSRef, /Total audio ≤ 30 dtk \(fallback Studio, terpisah dari video\)/);
+  assert.match(specSRef, /Tanpa auto-crop/);
+
+  const specHtT2v = formatModelModeSpec(ht, 'text_to_video', 5);
+  assert.match(specHtT2v, /HT 2\.5 Full Reference 720p/);
+  assert.match(specHtT2v, /Teks → Video/);
+  assert.match(specHtT2v, /batas aplikasi belum terverifikasi/);
+  assert.match(specHtT2v, /Tanpa lampiran referensi/);
+
+  assert.equal(feedbackCode({ error: { message: 'total audio duration exceeds 30 seconds' } }, 400), 'VIDEO_REFERENCE_AUDIO_DURATION');
+  assert.equal(feedbackCode({ error: { message: 'provider generation task timed out' } }, 504), 'VIDEO_PROVIDER_RENDER_TIMEOUT');
+  assert.equal(feedbackCode({ error: { message: 'prompt length 11054 exceeds 8000' } }, 400), 'VIDEO_PROMPT_TOO_LONG');
 });

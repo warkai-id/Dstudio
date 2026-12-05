@@ -167,7 +167,11 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
    const media=await storage.ingest({stream:r.body,length:size,idleTimeoutMs:downloadIdleTimeoutMs,onProgress:({bytes,totalBytes})=>{j.downloadBytes=bytes;if(totalBytes)j.downloadTotalBytes=totalBytes;}});if(managed){try{await preparePreview(join(folder,'mp4',media.sha256+'.mp4'));j.previewError=null;}
    catch{j.previewError='VIDEO_PREVIEW_CONVERSION_FAILED';}}
    j.status='ready';j.progress=100;j.downloadBytes=media.bytes;j.downloadTotalBytes=media.bytes;j.mediaSha256=media.sha256;j.mediaBytes=media.bytes;j.mediaDuration=media.durationSeconds;j.errorCode=null;
-  }catch(e){j.status='download_pending';j.errorCode=e.code||'VIDEO_DOWNLOAD_FAILED';j.retryAt=Date.now()+(j.errorCode==='VIDEO_RESULT_HOST_NOT_APPROVED'?300000:60000);}
+  }catch(e){
+   j.status='download_pending';
+   j.errorCode=e.code||(e.name==='TimeoutError'||e.name==='AbortError'?'VIDEO_DOWNLOAD_TIMEOUT':'VIDEO_DOWNLOAD_FAILED');
+   j.retryAt=Date.now()+(j.errorCode==='VIDEO_RESULT_HOST_NOT_APPROVED'?300000:60000);
+  }
   j.updatedAt=new Date().toISOString();await save();if(j.status==='ready'){await archive(j);await autoSettle(j);}return pub(j);
  }
  function releaseWaiting(j){

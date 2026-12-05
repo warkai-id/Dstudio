@@ -217,13 +217,14 @@ function sdRemoveAttachment(id){
  sdRemapPromptTags(before);
  sdRenderAssets();sdInvalidate();
 }
-function sdUsesStudioVideoBudget(){return ['Seedance2.5 · 720P（全参考）','seedance2.5-S（全参考）','dramasaku-seedance-2.5'].includes(sdCurrent()?.id)||$('sd-model').value==='dramasaku-seedance-2.5';}
+function sdUsesStudioVideoBudget(){return ['Seedance2.5 · 720P（全参考）','seedance2.5-S（全参考）','HT-2.5（满血·官链）','dramasaku-seedance-2.5'].includes(sdCurrent()?.id)||$('sd-model').value==='dramasaku-seedance-2.5';}
 function sdStudioVideoCheck(items){
  if(!sdUsesStudioVideoBudget())return;
- const videos=items.filter(a=>a?.kind==='video'),limit=Math.min(Number($('sd-duration').value)||0,30);
+ const videos=items.filter(a=>a?.kind==='video'),audios=items.filter(a=>a?.kind==='audio'),limit=Math.min(Number($('sd-duration').value)||0,30);
  if(videos.some(a=>!a.inspected||!Number.isFinite(a.durationSeconds)||a.durationSeconds<=0||!Number.isSafeInteger(a.bytes)||a.bytes<=0))throw Error('Metadata video belum terverifikasi. Unggah video melalui Studio.');
  if(videos.reduce((n,a)=>n+a.bytes,0)>10000000)throw Error('Gabungan video melebihi 10 MB (10.000.000 byte). Lepas atau ganti lampiran.');
  if(videos.reduce((n,a)=>n+a.durationSeconds,0)>limit)throw Error('Total durasi video sumber melebihi durasi hasil '+limit+' detik. Ubah durasi atau lampiran; video tidak dipotong otomatis.');
+ if(audios.reduce((n,a)=>n+(Number.isFinite(a.durationSeconds)?a.durationSeconds:0),0)>30)throw Error('Total durasi audio referensi melebihi 30 detik (fallback Studio, terpisah dari video). Lepas atau ganti audio; tidak dipotong otomatis.');
 }
 function sdAttachmentCheck(items){
  sdStudioVideoCheck(items);
@@ -299,7 +300,7 @@ function sdRenderAssets(){
  $('sd-audio-group').hidden=(frames||!model?.maxAudios)&&!count('audio');
  const acceptsWav=model?.family==='external'&&(!model.referenceAudioFormats||model.referenceAudioFormats.includes('audio/wav'));
  $('sd-audio-upload').accept=acceptsWav?'audio/mpeg,.mp3,audio/wav,.wav':'audio/mpeg,.mp3';
- const audioLimit=model?.family==='external'?(acceptsWav?' s · MP3 / WAV':' s · MP3'):' / 30 s · MP3 · 5 MB';
+ const audioLimit=model?.family==='external'?(acceptsWav?' / 30 s · MP3 / WAV (fallback Studio)':' / 30 s · MP3 (fallback Studio)'):' / 30 s · MP3 · 5 MB';
  sdText('sd-audio-summary',count('audio')+' / '+(model?.maxAudios||0)+' audio · '+total('audio')+audioLimit+studioLimit);
  const videoAllowed=!frames&&!!model?.maxVideos;
  for(const el of [document.querySelector('label[for="sd-video-upload"]'),$('sd-video-upload'),$('sd-video-summary')])el.hidden=!videoAllowed;
@@ -307,7 +308,10 @@ function sdRenderAssets(){
  if(model?.family==='external')sdText('sd-video-summary',count('video')+'/'+model.maxVideos+' video · '+total('video')+' s · penyimpanan lokal 20 MiB/file'+studioLimit);
  if(sdUsesStudioVideoBudget()){
  const used=chosen.filter(a=>a.kind==='video').reduce((n,a)=>n+a.bytes,0);let reason='';try{sdStudioVideoCheck(chosen);}catch(e){reason=' · '+e.message;}
- $('sd-video-summary').hidden=false;sdText('sd-video-summary',`Aturan internal Studio: gabungan ${total('video')} / ${Math.min(Number($('sd-duration').value)||0,30)} detik · ${(used/1000000).toFixed(3)} / 10 MB (${used.toLocaleString('id-ID')} / 10.000.000 byte). Tidak dipotong otomatis.`+reason);
+ const modeLabel=mode==='reference'?'Referensi Multimodal':'Teks → Video';
+ const promptMax=model?.promptMaxChars??20000;
+ const promptSrc=model?.promptLimitVerified?'batas provider terverifikasi':'batas aplikasi belum terverifikasi';
+ $('sd-video-summary').hidden=false;sdText('sd-video-summary',`Aturan internal Studio: gabungan ${total('video')} / ${Math.min(Number($('sd-duration').value)||0,30)} detik · ${(used/1000000).toFixed(3)} / 10 MB (${used.toLocaleString('id-ID')} / 10.000.000 byte) · Mode ${modeLabel} · Prompt maks ${promptMax.toLocaleString('id-ID')} (${promptSrc}) · Audio ${total('audio')} / 30 dtk (fallback Studio, terpisah). Tidak dipotong otomatis.`+reason);
  }
  for(const a of chosen){
   const row=document.createElement('article');row.className='reference-row attachment-card';row.id='sd-asset-'+a.id;row.tabIndex=-1;
