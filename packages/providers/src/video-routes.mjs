@@ -291,8 +291,7 @@ function findAnyTaskId(value, depth = 0) {
       return String(v);
     }
   }
-  for (const [k, v] of Object.entries(value)) {
-    if (k === "error") continue;
+  for (const v of Object.values(value)) {
     const found = findAnyTaskId(v, depth + 1);
     if (found) return found;
   }
@@ -309,20 +308,14 @@ function isDefinitiveHubmodelPromptLimitRejection(provider, status, data, prompt
   if (!err || typeof err !== "object" || Array.isArray(err)) return false;
   if (err.type !== "invalid_request_error" || err.code !== "upstream_error") return false;
   if (typeof err.message !== "string") return false;
-  if (
-    !/(prompt|提示词).*(too.?long|length|limit|exceed|max|超过|过长|长度)|(exceed|limit|max).*(prompt|提示词)/i.test(
-      err.message,
-    )
-  ) {
-    return false;
-  }
+  // Match the confirmed Hubmodel rejection, not arbitrary numbers in error text.
+  const m = /^当前视频模型提示词最多\s*([1-9]\d*)\s*个字符[，,]\s*完整提示词为\s*([1-9]\d*)\s*个字符[。.]\s*系统不会自动截断[，,]\s*请精简当前输入、连线内容或技能上下文后重试[。.]?$/u.exec(err.message.trim());
+  if (!m) return false;
+  const max = Number(m[1]);
+  const actual = Number(m[2]);
   const sentLen = [...String(prompt ?? "")].length;
-  if (sentLen <= 0) return false;
-  const nums = (err.message.match(/\b\d{1,3}(?:,\d{3})+\b|\b\d+\b/g) || [])
-    .map((s) => Number(s.replace(/,/g, "")))
-    .filter((n) => Number.isSafeInteger(n) && n > 0);
-  if (!nums.includes(sentLen)) return false;
-  return nums.some((n) => n < sentLen);
+  return Number.isSafeInteger(max) && Number.isSafeInteger(actual)
+    && actual === sentLen && actual > max;
 }
 
 export function channelAdapter(provider, secret, fetchImpl) {

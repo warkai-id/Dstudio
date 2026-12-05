@@ -204,7 +204,7 @@ test('Stage 3 (Test 2): definitive HTTP 400 releases internal hold once; ambiguo
       postCount++;
       if (mode === 'reject_400_prompt_limit') {
         return Response.json(
-          { error: { type: 'invalid_request_error', code: 'upstream_error', message: 'Prompt length 11054 exceeds maximum limit 8000 characters' } },
+          { error: { type: 'invalid_request_error', code: 'upstream_error', message: '当前视频模型提示词最多 8000 个字符，完整提示词为 11054 个字符。系统不会自动截断，请精简当前输入、连线内容或技能上下文后重试' } },
           { status: 400 },
         );
       }
@@ -277,8 +277,10 @@ test('Stage 3 QC guard: generic 400/422, conflicting task ID, and mismatched len
   const cases = [
     { name: 'generic 400', status: 400, body: { error: { type: 'invalid_request_error', code: 'bad_param', message: 'invalid parameter' } } },
     { name: 'generic 422', status: 422, body: { error: { type: 'invalid_request_error', code: 'upstream_error', message: 'Prompt length 11054 exceeds 8000' } } },
-    { name: '400 with conflicting task_id', status: 400, body: { task_id: 'task_conflict_99', error: { type: 'invalid_request_error', code: 'upstream_error', message: 'Prompt length 11054 exceeds maximum 8000' } } },
-    { name: '400 with mismatched actual length', status: 400, body: { error: { type: 'invalid_request_error', code: 'upstream_error', message: 'Prompt length 9999 exceeds maximum 8000' } } },
+    { name: '400 with conflicting task_id', status: 400, body: { task_id: 'task_conflict_99', error: { type: 'invalid_request_error', code: 'upstream_error', message: '当前视频模型提示词最多 8000 个字符，完整提示词为 11054 个字符。系统不会自动截断，请精简当前输入、连线内容或技能上下文后重试' } } },
+    { name: '400 with conflicting nested task ID', status: 400, body: { error: { task_id: 'task_conflict_nested', type: 'invalid_request_error', code: 'upstream_error', message: '当前视频模型提示词最多 8000 个字符，完整提示词为 11054 个字符。系统不会自动截断，请精简当前输入、连线内容或技能上下文后重试' } } },
+    { name: 'generic 400 with coincidental numbers', status: 400, body: { error: { type: 'invalid_request_error', code: 'upstream_error', message: 'Prompt length is valid. Delivery 11054 failed (upstream reference 8000).' } } },
+    { name: '400 with mismatched actual length', status: 400, body: { error: { type: 'invalid_request_error', code: 'upstream_error', message: '当前视频模型提示词最多 8000 个字符，完整提示词为 9999 个字符。系统不会自动截断，请精简当前输入、连线内容或技能上下文后重试' } } },
   ];
 
   for (const c of cases) {
@@ -339,7 +341,7 @@ test('Stage 3 QC guard: crash between persisting terminal failed decision and le
     if (opts.method === 'POST') {
       posts++;
       return Response.json(
-        { error: { type: 'invalid_request_error', code: 'upstream_error', message: 'Prompt length 11054 exceeds maximum 8000' } },
+        { error: { type: 'invalid_request_error', code: 'upstream_error', message: '当前视频模型提示词最多 8000 个字符，完整提示词为 11054 个字符。系统不会自动截断，请精简当前输入、连线内容或技能上下文后重试' } },
         { status: 400 },
       );
     }
