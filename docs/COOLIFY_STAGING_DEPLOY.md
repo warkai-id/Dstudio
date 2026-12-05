@@ -51,11 +51,13 @@ Cadangkan seluruh isi `/data` secara konsisten (hentikan container singkat atau 
    - Login admin tetap bekerja dengan `/data/team-password.json` yang ada
    - Riwayat/aset sebelumnya tetap terbaca tanpa duplikasi.
 
-## Kontrol Generate Berbayar di Admin
-Dashboard Admin menampilkan sakelar dan alasan dari server. Pada build staging ini
-aktivasi ditolak sampai kontrak saldo CNY, tarif, debit per Task ID, dan jalur media
-Hubmodel terverifikasi serta tes berbayar disetujui. Tidak ada konfigurasi lokal
-yang dianggap sebagai bukti tersebut dan percobaan menyalakan tidak tersimpan.
-Gunakan **Kunci API → Periksa Koneksi** untuk katalog dan **Buat Video → Uji Mode Lokal**
-untuk validasi prompt serta referensi tanpa request provider. Hasilnya bukan klip
-AI dan tidak membuktikan debit atau kesiapan produksi.
+## Tes berbayar terbatas, jika diminta pemilik
+Build staging tetap mati saat boot. Untuk menyiapkan kemampuan tes **tanpa mengirim job saat deploy**, set `DRAMASAKU_TEAM_PAID_CANARY=1` dan `STUDIO_OFFLINE=0` pada deployment kandidat. Konfigurasi memerlukan origin HTTPS dashboard dan origin HTTPS signed-media yang berbeda, plus allowlist hostname hasil Hubmodel yang sudah diverifikasi. Jika tidak ada, tetap mati. Tidak ada sakelar produksi umum atau rute paid lain yang dibuka. Cek health menunjukkan `ok: true` dan `paidCallsEnabled: false` sebelum Admin menyalakan sesi.
+
+1. Admin gunakan **Kunci API → Periksa Koneksi** dan pastikan key Video Hubmodel yang dipilih memuat Seedance S.
+2. Admin masukkan nominal CNY yang benar-benar masuk dan referensi top-up unik pada **Alokasi tes**. Ini anggaran lokal, **bukan** saldo provider live. Pencatatan referensi yang sama tidak menggandakan alokasi.
+3. Admin nyalakan sakelar dan konfirmasi preview satu video **Seedance S 720p, 5 detik, estimasi ¥1,75**. Menyalakan sakelar tidak mengirim job. Switch terpakai satu kali, kedaluwarsa, dan kembali mati jika server restart. Tidak ada batas tarif keras di sisi provider yang dibuktikan; pastikan juga batas kuota token Hubmodel sesuai anggaran tes.
+4. Setelah konfirmasi biaya, Dramasaku menahan alokasi dan mengirim satu permintaan Hubmodel. Jika sudah ada Task ID, aplikasi cek dan unduh hasil dari ID sama. Jika belum jelas, jangan Generate ulang. Penolakan definitif tanpa charge dilepas; kegagalan setelah Task ID tidak diasumsikan refund.
+5. Untuk menyelesaikan biaya pilot, cocokkan Task ID dan debit bersih dari Hubmodel Task Logs di panel Admin (0 hanya bila refund penuh tercatat), tanpa membebankan estimasi sebagai debit aktual. Sumber dicatat sebagai pencocokan Admin, bukan bukti API otomatis. Jika submit ambigu tanpa Task ID, alokasi tetap tertahan; jangan reset data atau mengirim ulang. Laporkan ke penanggung jawab untuk verifikasi provider.
+
+Gunakan **Uji Mode Lokal** di Buat Video untuk validasi prompt dan referensi tanpa request provider atau debit. Tes ini tidak membuktikan kontrak live. Tidak ada klip nyata atau perubahan produksi pada handoff ini.

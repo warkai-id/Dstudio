@@ -28,6 +28,6 @@ VOLUME ["/data"]
 EXPOSE 4184
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD sh -c 'BODY=$(curl --fail --silent "http://127.0.0.1:${PORT:-4184}/api/health") && echo "$BODY" | grep -q "\"ok\":true" && echo "$BODY" | grep -q "\"paidCallsEnabled\":false"'
+  CMD sh -c 'BODY=$(curl --fail --silent "http://127.0.0.1:${PORT:-4184}/api/health") && echo "$BODY" | grep -q "\"ok\":true"'
 
 CMD ["node", "scripts/start-staging-console.mjs"]

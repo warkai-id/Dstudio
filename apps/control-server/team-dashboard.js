@@ -6,6 +6,8 @@
   HUBMODEL_WALLET_UNVERIFIED:'Sumber resmi saldo CNY belum terverifikasi.',
   HUBMODEL_PRICING_CONTRACT_PENDING:'Aturan harga untuk request berbayar belum terverifikasi.',
   HUBMODEL_DEBIT_CONTRACT_UNVERIFIED:'Debit aktual belum bisa dicocokkan ke Task ID.',
+  PILOT_BUDGET_REQUIRED:'Isi alokasi tes minimal ¥1,75 sesuai dana yang masuk.',
+  PILOT_PREVIOUS_RECEIPT_PENDING:'Satu job belum dicocokkan dengan debit Hubmodel. Jangan Generate ulang.',
   OWNER_CANARY_APPROVAL_PENDING:'Persetujuan untuk satu tes berbayar belum diberikan.',
  };
  let pending=null;
@@ -13,7 +15,17 @@
  const toggle=document.getElementById('team-paid-switch');
  const status=document.getElementById('team-paid-status');
  const list=document.getElementById('team-paid-blockers');
+ const forms=document.getElementById('team-paid-forms');
+ const receipt=document.getElementById('team-paid-receipt');
+ const notice=document.getElementById('team-paid-notice');
+ let current=null;
  function render(control){
+  current=control;
+  forms.hidden=control.configured!==true;
+  receipt.hidden=!control.pending;
+  document.getElementById('team-paid-budget').textContent=control.configured
+    ? `Alokasi tersedia ¥${control.availableCny} · Seedance S 720p, 5 detik: estimasi ¥${control.estimateCny} · bukan saldo live${control.receipt?' · debit dicocokkan Admin: ¥'+control.receipt.actualCny:''}`
+    : '';
   toggle.checked=control.enabled===true;
   toggle.disabled=!(control.canEnable||control.enabled);
   status.textContent=control.enabled?'Aktif':control.canEnable?'Mati · siap diaktifkan':'Mati · belum dapat diaktifkan';
@@ -36,9 +48,22 @@
  }
  toggle.addEventListener('change',async()=>{
   const enabled=toggle.checked;toggle.disabled=true;
-  try{render(await api('/api/hubmodel/paid-control',{method:'POST',body:{enabled}}));}
+  try{if(enabled&&!confirm('Buka satu tes Seedance S 720p, 5 detik? Menyalakan sakelar tidak mengirim job. Estimasi ¥1,75 bukan batas tagihan provider.')){render(current);return;}render(await api('/api/hubmodel/paid-control',{method:'POST',body:{enabled}}));await sdRenderLiveJobs({selectAvailableModel:enabled});}
   catch{await refreshWallet();}
  });
+ for(const [id,path] of [['team-paid-deposit','paid-allocation'],['team-paid-receipt','paid-receipt']]){
+  document.getElementById(id).addEventListener('submit',async e=>{
+   e.preventDefault();
+   const form=e.currentTarget,button=form.querySelector('button[type=submit]');
+   if(button.disabled)return;
+   const body=Object.fromEntries(new FormData(form));
+   if(id==='team-paid-receipt'){if(!current?.pending)return;body.jobId=current.pending.id;}
+   button.disabled=true;
+   try{render(await api('/api/hubmodel/'+path,{method:'POST',body}));notice.textContent='Tersimpan.';form.reset();}
+   catch(err){notice.textContent='Belum tersimpan: '+err.message+'. Periksa nominal, referensi, atau Task ID.';}
+   finally{button.disabled=false;}
+  });
+ }
  document.getElementById('team-wallet-refresh').addEventListener('click',refreshWallet);
  document.getElementById('team-paid-refresh').addEventListener('click',refreshWallet);
  window.dramasakuCredits={session:async session=>{if(session.authenticated)await refreshWallet();}};

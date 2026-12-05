@@ -26,7 +26,7 @@ export function approvedVideoResultUrl(value,hosts=[]){
  if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||isIP(u.hostname)||u.hostname==='localhost'||u.hostname.endsWith('.local')||u.hostname.endsWith('.internal')||!known.includes(u.hostname.toLowerCase())||!/^\/[\w%/.,~+@!$&'()*;=:-]+$/i.test(u.pathname))throw bad('VIDEO_RESULT_HOST_NOT_APPROVED',409);
  return u;
 }
-export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl,priceVideo=null,downloadIdleTimeoutMs=30000,downloadTotalTimeoutMs=900000}={}){
+export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl,priceVideo=null,downloadIdleTimeoutMs=30000,downloadTotalTimeoutMs=900000,teamPilot=null}={}){
  if(typeof root!=='string'||!root||!keyPool||typeof fetchImpl!=='function')throw bad('VIDEO_ENGINE_CONFIG_INVALID');
  if(priceVideo!==null&&typeof priceVideo!=='function')throw bad('VIDEO_ENGINE_CONFIG_INVALID');
  const folder=resolve(root),index=join(folder,'video-jobs.json');let jobs=[],initialized=false,chain=Promise.resolve();
@@ -119,6 +119,7 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
   return min;
  }
  async function autoSettle(j){
+  if(j.teamPaidPilot){j.needsSettlement=true;j.settleError='PILOT_RECEIPT_UNMATCHED';await save();return;}
   // Auto-settle hanya untuk job yang masih menahan dana user (usage 'pending').
   // Job impor tidak pernah hold; baris settled/overrun/released adalah
   // wilayah admin. MP4 yang sudah terverifikasi TIDAK PERNAH hilang hanya
@@ -175,13 +176,15 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
   j.updatedAt=new Date().toISOString();await save();if(j.status==='ready'){await archive(j);await autoSettle(j);}return pub(j);
  }
  function releaseWaiting(j){
-  if(j.quote){control.routes[providerOf(j)].credit+=j.quote;j.released=true;revision++;}
+  if(j.teamPaidPilot)j.released=true;
+  else if(j.quote){control.routes[providerOf(j)].credit+=j.quote;j.released=true;revision++;}
   delete j.input;
  }
  async function claim(j){
   const provider=providerOf(j);
   let plan,reserved;
   try{
+   if(j.teamPaidPilot&&!teamPilot.canSend(j.id))throw bad('PILOT_DISPATCH_REVOKED',409);
    if(creditLedger&&!creditLedger.canSend(j.id))throw bad('CREDIT_APPROVAL_REQUIRED',409);
    plan=compileVideo(j.input,resolveAsset,{forDispatch:true});
    if(plan.requestHash!==j.requestHash)throw bad('VIDEO_REQUEST_CHANGED',409);
@@ -194,29 +197,30 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
     const verified=await channelModels(key,true);
     if(!verified.includes(j.model))throw bad('VIDEO_MODEL_NOT_AVAILABLE',409);
    }});
-  }catch(e){releaseWaiting(j);if(!managed)jobs.splice(jobs.indexOf(j),1);j.status='failed';j.errorCode=e.code??'VIDEO_PREFLIGHT_FAILED';await save();creditLedger?.release(j.id);if(!managed)throw e;return;}
+  }catch(e){releaseWaiting(j);if(!managed)jobs.splice(jobs.indexOf(j),1);j.status='failed';j.errorCode=e.code??'VIDEO_PREFLIGHT_FAILED';await save();if(j.teamPaidPilot)teamPilot.release(j.id);else creditLedger?.release(j.id);if(!managed)throw e;return;}
   j.sentAt=new Date().toISOString();j.keyId=reserved.keyId;j.status='submission_unknown';delete j.input;
   await save();
   sending.add(j.id);
   return async()=>{
   let shouldReleaseLedger=false;
   try{
+   if(j.teamPaidPilot)teamPilot.beginSend(j.id,reserved.keyId);
    const a=channelAdapter(provider,reserved.secret,channelFetch);
    const r=await a.submit(plan);j.providerTaskId=r.providerTaskId;j.status='submitted';j.errorCode=null;
   }catch(e){
    const status=Number.isInteger(e.status)&&e.status>=400&&e.status<=599?e.status:null;
-   if(e.definitelyNotAccepted===true&&!j.providerTaskId){
+   if((e.definitelyNotAccepted===true||e.notSent===true)&&!j.providerTaskId){
     j.status='failed';j.errorCode=e.feedback||'VIDEO_PROMPT_TOO_LONG';j.feedback=e.feedback??null;j.httpStatus=status;
     if(!j.released)releaseWaiting(j);
-    if(creditLedger){j.ledgerReleasePending=true;shouldReleaseLedger=true;}
+    if(creditLedger||j.teamPaidPilot){j.ledgerReleasePending=true;shouldReleaseLedger=true;}
    }else{
     j.errorCode='VIDEO_SUBMISSION_UNKNOWN';j.feedback=e.feedback??null;j.httpStatus=status;
    }
   }finally{sending.delete(j.id);}
   // Persist terminal decision BEFORE releasing ledger so crash between steps recovers idempotently.
   j.updatedAt=new Date().toISOString();await save();
-  if(shouldReleaseLedger&&j.ledgerReleasePending&&creditLedger){
-   creditLedger.release(j.id);
+  if(shouldReleaseLedger&&j.ledgerReleasePending){
+   if(j.teamPaidPilot)teamPilot.release(j.id);else creditLedger?.release(j.id);
    j.ledgerReleasePending=false;
    j.updatedAt=new Date().toISOString();
    await save();
@@ -242,7 +246,7 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
    }catch(e){if(e.code!=='ENOENT')throw e;await save();}
    let recoveredReleases=false;
    for(const j of jobs.filter(j=>j.status==='failed'&&j.released===true&&j.ledgerReleasePending===true&&!j.providerTaskId)){
-    creditLedger?.release(j.id);
+    if(j.teamPaidPilot)teamPilot?.release(j.id);else creditLedger?.release(j.id);
     j.ledgerReleasePending=false;
     recoveredReleases=true;
    }
@@ -359,14 +363,14 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
     await serial(async()=>{
      if(closing)return;
      const j=find(id),route=control.routes[providerOf(j)];
-     if(j.status!=='waiting'||!route.enabled||jobs.filter(x=>providerOf(x)===providerOf(j)&&usesSlot(x)).length>=route.limit)return;
+     if(j.status!=='waiting'||(teamPilot&&!j.teamPaidPilot)||(!j.teamPaidPilot&&!route.enabled)||jobs.filter(x=>providerOf(x)===providerOf(j)&&usesSlot(x)).length>=route.limit)return;
      const send=await claim(j);if(!send)return;
      const work=send().finally(()=>outbound.delete(work));outbound.add(work);active.push(work);
     });
    }
    await Promise.all(active);
   },
-  creditJob(id){const job=jobs.find(j=>j.id===id);return job?{released:job.released===true,state:sending.has(id)?'sending':job.status,taskId:job.providerTaskId}:null;},
+  creditJob(id){const job=jobs.find(j=>j.id===id);return job?{id:job.id,released:job.released===true,state:sending.has(id)?'sending':job.status,taskId:job.providerTaskId}:null;},
   pendingIds(){return jobs.filter(j=>j.providerTaskId&&['submitted','queued','running','download_pending'].includes(j.status)&&Date.now()>=(j.retryAt??0)).map(j=>j.id);},
   motionJobs(projectId){ready();return jobs.filter(j=>j.projectId===projectId&&['motion_camera','motion_reference'].includes(j.source)).slice(-30).reverse().map(pub);},
   async list(owner=null){ready();const keys=await accounts();return {provider:'hubmodel',enabled,readOnlyEnabled,capabilityVerified,credentialVerified:keys.length>0,activationState:'manual',availableModels:await this.channelModelIds('hubmodel'),autoActivation:false,configured:keys.length>0,autoRetry:false,costEstimate:'provider_quote_required',modelCompatibility:'Hubmodel Seedance 2.5 · katalog live; kontrak terverifikasi 2026-12-01',availableAccounts:keys.map(k=>({id:k.id,label:k.label})),managed,occupied:jobs.filter(j=>ownerOf(j)===(owner??'local-admin')&&openJob(j)).length,jobs:[...new Set([...jobs.filter(j=>(!owner||ownerOf(j)===owner)&&openJob(j)),...jobs.filter(j=>!owner||ownerOf(j)===owner).slice(-30)])].filter(j=>j.status!=='expired').sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(pub)};},
@@ -403,16 +407,16 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
     if(gated.duplicate)return pub(gated.duplicate);
     const {plan,provider,route,quote,estimate,clipKey,intentHash}=gated;
     const now=new Date().toISOString();
-    const j={id:randomBytes(12).toString('hex'),ownerId,projectId,source,clipKey,intentHash,provider,model:plan.model,mode:plan.mode,actionId,requestHash:plan.requestHash,input:plan.input,quote:managed?quote:0,createdAt:now,updatedAt:now,status:'waiting'};
+    const j={id:randomBytes(12).toString('hex'),ownerId,projectId,source,clipKey,intentHash,provider,model:plan.model,mode:plan.mode,actionId,requestHash:plan.requestHash,input:plan.input,teamPaidPilot:!!teamPilot,quote:managed&&!teamPilot?quote:0,createdAt:now,updatedAt:now,status:'waiting'};
     // Dana yang ditahan = estimasi (videoCap di ledger = jumlah hold; ambang
     // overrun di settle ikut estimasi ini, bukan plafon — selisih biaya
     // aktual di atas estimasi masuk jalur approveOverrun admin yang sudah ada).
-    creditLedger?.hold(j.id,ownerId,{studio:source.startsWith('motion_')?'motion':'video',provider,model:j.model,videoCap:quote},expectedQuote??quote);
+    if(teamPilot)teamPilot.hold(j.id);else creditLedger?.hold(j.id,ownerId,{studio:source.startsWith('motion_')?'motion':'video',provider,model:j.model,videoCap:quote},expectedQuote??quote);
     const price=snapshotPrice(provider,j.model);
     if(price)j.price={...price,at:now};
-    if(managed){route.credit-=quote;revision++;}
+    if(managed&&!teamPilot){route.credit-=quote;revision++;}
     jobs.push(j);
-    try{await save();}catch(error){jobs.pop();releaseWaiting(j);creditLedger?.release(j.id);throw error;}
+    try{await save();}catch(error){jobs.pop();releaseWaiting(j);if(teamPilot)teamPilot.release(j.id);else creditLedger?.release(j.id);throw error;}
     if(!managed){const send=await claim(j);if(send)await send();}
     return pub(j);
    });
@@ -434,7 +438,7 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
      return download(j,result.videoUrl);
    }
    j.status=result.state;if(result.progress!=null)j.progress=result.progress;j.errorCode=result.errorCode||null;
-   if(result.state==='failed'){releaseWaiting(j);creditLedger?.release(j.id);}
+   if(result.state==='failed'){if(j.teamPaidPilot){j.needsSettlement=true;j.settleError='PILOT_RECEIPT_UNMATCHED';}else{releaseWaiting(j);creditLedger?.release(j.id);}}
    await save();return pub(j);
    };
    const work=(managed?poll():serial(poll)).finally(()=>polling.delete(id));polling.set(id,work);return work;
@@ -462,7 +466,7 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
  const videoGate=createVideoGate({
   prepare:(input,opts)=>engine.prepare(input,resolveAsset,opts),
   keyPool,creditLedger,estimateFor,checkDispatch,
-  enabled,capabilityVerified,managed,
+  enabled,capabilityVerified,managed,teamPilot:!!teamPilot,
   control:()=>control,jobs:()=>jobs,
  });
  return engine;

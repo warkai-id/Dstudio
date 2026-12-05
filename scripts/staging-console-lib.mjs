@@ -90,6 +90,7 @@ export function parseStagingEnv(env=process.env){
   channelMediaHosts:{hubmodel:hosts},
   initialTeamPassword:env.DRAMASAKU_INITIAL_TEAM_PASSWORD??'',
   payloadShape,
+  teamPilotEnabled:env.DRAMASAKU_TEAM_PAID_CANARY==='1'&&env.STUDIO_OFFLINE==='0',
  };
 }
 
@@ -170,6 +171,7 @@ export async function startStagingConsole({env=process.env,keyTestFetchImpl}={})
    port:config.port,
    allowContainerBind:config.allowContainerBind,
    internalTeam:true,
+   teamPilotEnabled:config.teamPilotEnabled,
    teamLogin:true,
    managedVideo:true,
    adminToken:config.adminToken,
