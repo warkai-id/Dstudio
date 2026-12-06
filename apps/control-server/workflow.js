@@ -75,8 +75,7 @@
     wfGatePanel = null,
     wfGateBlocked = false;
   function status(s) {
-    const el = q("#wf-status");
-    if (el) el.textContent = s;
+    studioNotice("wf-status",s);
   }
   function error(e) {
     const messages = {
@@ -1298,11 +1297,17 @@
           (!record.approvalValid || clip.issues.length ? "disabled" : "") +
           ">Generate SATU clip · berbayar</button><p class="warning gate-warning" role="status" id="wf-gate-warning" hidden></p></details>") +
       '<h3>Hasil dari Workflow</h3><div id="wf-results">' +
-      record.dispatches
+      (() => {
+        const status=d=>d.job?.status||d.status;
+        const dispatches=record.dispatches.map(d=>({...d,updatedAt:d.job?.updatedAt||d.at}));
+        const latest=latestStudioResult(dispatches,status);
+        studioResultTimer('workflow-result',latest,()=>q('#wf-results [data-studio-terminal]')?.remove());
+        return dispatches.filter(d=>!['ready','failed','cancelled','expired'].includes(status(d))).concat(latest?[latest]:[]);
+      })()
         .map((d) => {
           const j = d.job;
           return (
-            '<article class="wf-result"><strong>' +
+            '<article class="wf-result"'+(['ready','failed'].includes(j?.status||d.status)?' data-studio-terminal':'')+'><strong>' +
             h(d.clipId || d.shotId) +
             "</strong><p>" +
             h(d.shotIds?.join(", ") || d.shotId) +

@@ -1,6 +1,30 @@
 let csrf=null;
 const teamDashboard=()=>document.body?.dataset?.teamDashboard==='true';
 const sdLiveBase=()=>'/api/video';const $=id=>document.getElementById(id);
+// A 60-minute presentation window, independent of archived assets and job state.
+const studioResultLifetime=60*60*1000;
+const studioTimers=new Map();
+function latestStudioResult(items, status=item=>item.status, now=Date.now()){
+ const terminal=new Set(['ready','failed']);
+ const rows=(items||[]).filter(item=>terminal.has(status(item)))
+  .map(item=>({item,at:Date.parse(item.finishedAt||item.updatedAt||'')}))
+  .filter(row=>Number.isFinite(row.at)).sort((a,b)=>b.at-a.at);
+ const latest=rows[0];
+ return latest&&['ready','failed'].includes(status(latest.item))&&latest.at<=now&&now<latest.at+studioResultLifetime?latest.item:null;
+}
+function studioResultTimer(key,result,refresh){
+ clearTimeout(studioTimers.get(key));studioTimers.delete(key);
+ if(!result)return;
+ const ms=Date.parse(result.finishedAt||result.updatedAt||'')+studioResultLifetime-Date.now();
+ if(ms>0)studioTimers.set(key,setTimeout(()=>{studioTimers.delete(key);refresh();},ms));
+}
+function studioNotice(id, message){
+ const node=$(id);if(!node)return;
+ node.textContent=message;
+ studioResultTimer(id,{updatedAt:new Date().toISOString()},()=>{
+  const current=$(id);if(current?.textContent===message)current.textContent='';
+ });
+}
 const stages={idle:'Belum dimulai',awaiting_approval:'Menunggu persetujuan',awaiting_take_review:'Rencana disetujui',ready_to_export:'Hasil ditinjau',ready_to_render:'Siap diproses',ready_to_publish_dry_run:'Video contoh tersedia',completed_dry_run:'Simulasi selesai'};
 const notify=(s)=>{$('status').textContent=s;if(!$('auth').hidden)$('auth-message').textContent=s;};
 async function api(path,{method='GET',body=null,timeoutMs=10000}={}){
@@ -559,7 +583,7 @@ $('sd-live').addEventListener('click',async()=>{
   sdText('sd-live-status',res.job.status==='submission_unknown'?'Pengiriman belum pasti. Cek Task Logs sebelum mengulang.':'Video sedang dibuat. Hasil akan muncul otomatis di kanan.');
   await sdRenderLiveJobs();
  }catch(e){submitError=`Belum dapat membuat video: ${sdLiveError(e.message)}`;}
- finally{await sdRenderLiveJobs().catch(()=>{button.disabled=true;});if(submitError)sdText('sd-live-status',submitError);}
+ finally{await sdRenderLiveJobs().catch(()=>{button.disabled=true;});if(submitError&&latestStudioResult(sdLiveConfiguration?.jobs)?.status!=='failed')studioNotice('sd-live-status',submitError);}
 });
 $('sd-import-button').addEventListener('click',async()=>{
  const button=$('sd-import-button'),providerTaskId=$('sd-import-task').value.trim(),keyId=$('sd-import-account').value;
@@ -573,7 +597,6 @@ $('sd-import-button').addEventListener('click',async()=>{
  }catch(e){sdText('sd-import-status',`Gagal mengambil video: ${sdLiveError(e.message)}`);}
  finally{button.disabled=false;}
 });
-let sdSelectedResult=null;
 function sdShowPlayer(job){
  const player=$('sd-live-player'),download=$('sd-video-download');
  if(job){const url=`${sdLiveBase()}/jobs/${job.id}/media`;
@@ -581,7 +604,7 @@ function sdShowPlayer(job){
    player.hidden=false;$('sd-viewer-icon').hidden=true;
    download.href=url+'?download=1';download.download='dramasaku-'+job.id+'.mp4';download.hidden=false;
    sdText('sd-viewer-note','Video siap diputar dan diunduh.');sdText('sd-viewer-tag','Selesai');
- }else{player.pause();player.hidden=true;player.removeAttribute('src');player.load();download.hidden=true;$('sd-viewer-icon').hidden=false;}
+ }else{if(player.getAttribute('src')){player.pause();player.removeAttribute('src');player.load();}player.hidden=true;download.hidden=true;$('sd-viewer-icon').hidden=false;}
 }
 async function sdRenderLiveJobs({selectAvailableModel=false}={}){
  const data=await sdLiveStatus(),previous=sdLiveConfiguration;sdLiveConfiguration=data;
@@ -596,25 +619,27 @@ async function sdRenderLiveJobs({selectAvailableModel=false}={}){
  sdText('sd-import-status',!options.length?'Tidak ada akun Hubmodel aktif. Cek Pengaturan Kunci API.':!data.readOnlyEnabled?'Pengambilan video lama belum diaktifkan oleh pengelola Studio.':'Masukkan Task ID dari Hubmodel jika videonya sudah pernah dibuat.');
  sdText('sd-live-status',videoLiveHelp(data));
  if(typeof internalPaintHistory==='function')internalPaintHistory();
+ if(location.hash==='#assets'&&typeof paintAssetLibrary==='function')paintAssetLibrary();
+ sdPaintStudioJobs(data.jobs||[]);
+ sdQueuePoll(data);
+}
+function sdPaintStudioJobs(jobs){
  const list=$('sd-live-jobs');list.replaceChildren();
- const jobs=data.jobs||[];
-
- const ready=jobs.find(j=>j.status==='ready'&&j.id===sdSelectedResult)||jobs.find(j=>j.status==='ready');sdShowPlayer(ready);
+ const latest=latestStudioResult(jobs);
+ studioResultTimer('video-result',latest,()=>sdPaintStudioJobs(jobs));
+ const ready=latest?.status==='ready'?latest:null;sdShowPlayer(ready);
  const current=jobs.find(j=>sdPollable.has(j.status)&&!j.errorCode);
  if(current){sdText('sd-viewer-tag',current.status==='download_pending'?(current.downloadActive?'Mengunduh hasil...':'Render selesai · menunggu unduhan'):'Membuat video...');if(!ready)sdText('sd-viewer-note','Sedang diproses. Hasil muncul otomatis.');}
  if(!ready&&!current){
-  sdText('sd-viewer-tag',jobs.length?'Periksa riwayat tugas':'Belum ada video');
-  if(jobs[0]?.status==='failed'){
-   sdText('sd-viewer-note',jobs[0].errorCode==='VIDEO_INVALID_PARAMETER'?'Hubmodel menolak parameter permintaan. Tidak ada video yang dapat diunduh.':'Task gagal di Hubmodel. Tidak ada video yang dapat diunduh.');
-  }else sdText('sd-viewer-note',jobs.length?'Status tugas tersedia di riwayat video.':'Belum ada permintaan video. Hasil muncul setelah tugas selesai.');
+  sdText('sd-viewer-tag','Belum ada video');
+  sdText('sd-viewer-note','Hasil baru akan muncul di sini. Hasil tersimpan dapat dibuka di Aset.');
  }
  if(!jobs.length){const p=document.createElement('p');p.className='hint';p.textContent='Belum ada hasil video.';list.append(p);}
- for(const j of jobs.slice(0,6)){
+ for(const j of jobs.filter(j=>!['ready','failed','cancelled','expired'].includes(j.status)).slice(0,6).concat(latest?[latest]:[])){
   const row=document.createElement('div');row.className='simple-job-row';const text=document.createElement('span');
   text.textContent=j.status==='ready'?'✓ MP4 siap diputar':j.status==='submission_unknown'?'⚠ Cek tugas di Hubmodel':j.status==='download_pending'?(j.downloadActive?'Render selesai · mengunduh MP4':'Render selesai · menunggu MP4'):j.status==='running'?'Sedang membuat video':j.status==='submitted'||j.status==='queued'?'Dalam antrean':j.status;
   row.append(text);
-  if(j.status==='ready'){const btn=document.createElement('button');btn.type='button';btn.className='ghost';btn.textContent='Lihat hasil';btn.onclick=()=>{sdSelectedResult=j.id;sdShowPlayer(j);};row.append(btn);
-   const download=document.createElement('a');download.href=sdLiveBase()+'/jobs/'+j.id+'/media?download=1';download.download='dramasaku-'+j.id+'.mp4';download.textContent='Unduh MP4';row.append(download);
+  if(j.status==='ready'){text.remove();
    if(j.expiresAt){const exp=document.createElement('small');exp.textContent='Terhapus '+new Date(j.expiresAt).toLocaleString('id-ID');row.append(exp);}
    if(j.assetId){const library=document.createElement('button');library.type='button';library.className='ghost';library.textContent='Buka Aset';library.onclick=()=>openView('assets');row.append(library);}
    if(j.assetError)row.append(document.createTextNode('MP4 siap diunduh. Penyimpanan ke pustaka belum berhasil.'));
@@ -624,7 +649,6 @@ async function sdRenderLiveJobs({selectAvailableModel=false}={}){
   else if(j.status==='submission_unknown'){const desc=document.createElement('small');desc.textContent='Cek Task Logs di Hubmodel; jangan klik Generate lagi.';row.append(desc);}
   list.append(row);
  }
- sdQueuePoll(data);
 }
 
 // CP-011: unified single-UI navigation. No second preview app or server needed.
@@ -663,6 +687,7 @@ function navigate(view){
  if(view==='video-studio')updatePromptCount('sd-prompt');
  if(view==='image-studio')updatePromptCount('image-prompt');
  if(view==='engine-readiness')updateEngineReadinessStatus();
+ if(view==='assets'&&typeof paintAssetLibrary==='function')paintAssetLibrary();
  window.scrollTo?.({top:0,behavior:'auto'});
 }
 function openView(view){location.hash=view;if(location.hash==='#'+view)navigate(view);}

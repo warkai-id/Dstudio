@@ -20,7 +20,7 @@ async function internalUpload(inputId,statusId){
  try{for(const file of files){
   const response=await fetch('/api/seedance/assets',{method:'POST',headers:{'content-type':'application/octet-stream','x-dramasaku-csrf':csrf,'x-asset-name':encodeURIComponent(file.name)},credentials:'same-origin',body:file});
   const result=await response.json();if(!response.ok)throw Error(result.error);await api(`/api/seedance/assets/${result.asset.id}/inspect`,{method:'POST',body:{}});
- }$(inputId).value='';await sdRefresh();await internalReload();$(statusId).textContent='Media lokal tersimpan dan terbaca. Tidak diunggah ke provider.';}catch(e){$(statusId).textContent=studioError(e);await sdRefresh();await internalReload();}
+ }$(inputId).value='';await sdRefresh();await internalReload();studioNotice(statusId,'Media lokal tersimpan dan terbaca. Tidak diunggah ke provider.');}catch(e){studioNotice(statusId,studioError(e));await sdRefresh();await internalReload();}
 }
 function paintAssetLibrary(){
  const grid=$('library-items');grid.replaceChildren();
@@ -59,7 +59,18 @@ function paintAssetLibrary(){
   }
   grid.append(card);
  }
- if(!sdAssets.length)grid.textContent='Belum ada aset tersimpan.';
+ // Keep generated MP4s reachable even if the automatic archive failed.
+ for(const job of (sdLiveConfiguration?.jobs||[]).filter(j=>j.status==='ready'&&!j.assetId&&Date.parse(j.expiresAt)>Date.now())){
+  const card=internalNode('article',undefined,'internal-media-card library-card');
+  const link=internalNode('a','Unduh MP4');link.href='/api/video/jobs/'+job.id+'/media?download=1';link.download='dramasaku-'+job.id+'.mp4';
+  card.append(internalNode('strong','Hasil Hubmodel belum tersalin ke pustaka'),internalNode('small','Hapus otomatis '+new Date(job.expiresAt).toLocaleString()),link);grid.append(card);
+ }
+ for(const r of (internalState?.renders||[]).filter(r=>r.status==='ready'&&Date.parse(r.expiresAt)>Date.now())){
+  const card=internalNode('article',undefined,'internal-media-card library-card');
+  const link=internalNode('a','Unduh Film MP4');link.href='/api/production/renders/'+r.id+'/media';link.download='dramasaku-film-lokal.mp4';
+  card.append(internalNode('strong','Render Film Lokal · '+r.duration+' detik'),internalNode('small','Hapus otomatis '+new Date(r.expiresAt).toLocaleString()),link);grid.append(card);
+ }
+ if(!grid.children.length)grid.textContent='Belum ada aset tersimpan.';
 }
 $('library-upload').addEventListener('change',async()=>{
  const input=$('library-upload');if(!input.files.length)return;
@@ -192,7 +203,19 @@ function internalPaintTimeline(){
  internalRenderReadiness();
  if(!internalTimeline.length)list.textContent='Belum ada klip di susunan film.';
 }
-function internalShowRender(r){const url=`/api/production/renders/${r.id}/media`;$('film-player').src=url;$('film-player').load();$('film-download').href=url;$('film-download').hidden=false;$('film-status').textContent=`Film lokal siap · ${r.duration} detik${r.current?'':' · versi sebelumnya'}.`;}
+function internalClearRender(){
+ const player=$('film-player');if(player.getAttribute('src')){player.pause();player.removeAttribute('src');player.load();}
+ $('film-download').hidden=true;
+}
+function internalShowRender(r){const url=`/api/production/renders/${r.id}/media`;if($('film-player').getAttribute('src')!==url){$('film-player').src=url;$('film-player').load();}$('film-download').href=url;$('film-download').hidden=false;$('film-status').textContent=`Film lokal siap · ${r.duration} detik${r.current?'':' · versi sebelumnya'}.`;}
+function internalPaintRenderResults(){
+ const renders=internalState?.renders||[],latest=latestStudioResult(renders),active=renders.some(r=>r.status==='rendering');
+ studioResultTimer('film-result',latest,internalPaintRenderResults);
+ if(latest?.status==='ready')internalShowRender(latest);else internalClearRender();
+ if(active)$('film-status').textContent='Merender aset lokal… tidak ada request AI.';
+ else if(latest?.status==='failed')$('film-status').textContent='Render gagal. Periksa FFmpeg dan media pada Status Studio. Sumber tetap tersimpan.';
+ else if(!latest)$('film-status').textContent='Hasil baru akan muncul di sini. Hasil tersimpan dapat dibuka di Aset.';
+}
 function internalPaintWorkflow(){
  const p=internalState,rows=[['Cerita & storyboard',p.projectHash?`${p.shotCount} shot tersimpan`:'Belum disimpan','projects'],['Referensi & draf',`${sdAssets.length} media lokal`,'assets'],['Review aset',`${p.approvedAssets} aset disetujui untuk versi ini`,'approvals'],['Susunan & render',`${p.timeline.clips.length} klip tersimpan; ${p.renders.filter(r=>r.status==='ready'&&r.current).length} render terkini`,'film-studio'],['Handoff tim','Ekspor paket proyek dan unduh MP4','projects']];
  const grid=$('production-workflow');grid.replaceChildren();for(const [title,status,view] of rows){const c=internalNode('article',undefined,'internal-step');c.append(internalNode('h3',title),internalNode('p',status),internalButton('Buka',()=>openView(view)));grid.append(c);}
@@ -237,7 +260,9 @@ function internalPaintHistory(){
   const row=internalNode('div',undefined,'activity-item');row.append(internalNode('span',label));
   if(job.createdAt)row.append(internalNode('small',new Date(job.createdAt).toLocaleString()));
   if(group==='ready'&&!internalIsQcApproved(job.assetId))row.append(internalNode('span',videoText('Belum direview QC','Not QC-reviewed yet'),'qc-pending'));
-  if(group==='ready')row.append(internalButton('Lihat hasil',()=>{openView('video-studio');sdShowPlayer(job);}));
+  if(group==='ready'&&Date.parse(job.expiresAt)>Date.now()){
+   const media=internalNode('a','Lihat hasil');media.href='/api/video/jobs/'+job.id+'/media';media.target='_blank';media.rel='noopener';row.append(media);
+  }
   jobs.append(row);
  }
  if(!events.children.length)events.textContent=term?'Tidak ada aktivitas yang cocok.':'Belum ada aktivitas produksi tersimpan.';
@@ -256,12 +281,8 @@ async function internalReload(){
  if(!internalDirty||previous?.projectId!==state.projectId){internalTimeline=structuredClone(state.timeline.clips);internalAudio=state.timeline.audioAssetId;internalDirty=false;}
  sdOptions('image-shot',[{id:'',label:'Tanpa shot'},...(activeWorkspace?.plan.shots||[]).map(s=>({id:s.id,label:`${s.id} · ${s.description.slice(0,70)}`}))],$('image-shot').value);
  internalPaintBriefs();internalPaintMedia();internalPaintTimeline();internalPaintWorkflow();
- const renders=$('film-renders');renders.replaceChildren();for(const r of state.renders){const row=internalNode('div',undefined,'activity-item');row.append(internalNode('span',`${r.status==='ready'?'Selesai':r.status==='rendering'?'Sedang merender':r.status} · ${new Date(r.createdAt).toLocaleString()}${r.current?'':' · versi sebelumnya'}${r.status==='ready'&&r.expiresAt?` · Hapus otomatis ${new Date(r.expiresAt).toLocaleString()}`:''}`));if(r.status==='ready')row.append(internalButton('Lihat Film',()=>internalShowRender(r)));renders.append(row);}
  const active=state.renders.find(r=>r.status==='rendering');
- internalPaintHistory();
- if(active)$('film-status').textContent='Merender aset lokal… tidak ada request AI.';
- else if(state.renders[0]?.status==='failed')$('film-status').textContent='Render gagal. Periksa FFmpeg dan media pada Status Studio. Sumber tetap tersimpan.';
- else if(state.renders[0]?.status==='ready'&&!$('film-player').getAttribute('src'))internalShowRender(state.renders[0]);
+ internalPaintHistory();internalPaintRenderResults();
  clearTimeout(internalPoll);internalPoll=active?setTimeout(()=>internalReload().catch(e=>{$('film-status').textContent=studioError(e);}),1500):null;
  for(const id of ['team-export','team-import','image-generate','motion-save','motion-generate','film-add','film-save'])$(id).disabled=!state.projectHash&&id!=='team-import';
 }

@@ -53,7 +53,7 @@ export function createProductionStore({root,workspace,assets,execImpl=exec}){
    const bytes=await readFile(output);if(!bytes.length)throw bad('LOCAL_RENDER_EMPTY');
    await serial(async()=>{const p=projects[key],j=p.renders.find(x=>x.id===job.id);Object.assign(j,{status:'ready',bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),duration,finishedAt:new Date().toISOString()});event(p,'Render film lokal selesai');await persist();});
   }catch{
-   await serial(async()=>{const p=projects[key],j=p.renders.find(x=>x.id===job.id);j.status='failed';j.errorCode='LOCAL_RENDER_FAILED_CHECK_FFMPEG_AND_MEDIA';event(p,'Render lokal gagal; aset sumber tetap tersimpan');await persist();});
+   await serial(async()=>{const p=projects[key],j=p.renders.find(x=>x.id===job.id);j.status='failed';j.finishedAt=new Date().toISOString();j.errorCode='LOCAL_RENDER_FAILED_CHECK_FFMPEG_AND_MEDIA';event(p,'Render lokal gagal; aset sumber tetap tersimpan');await persist();});
   }finally{await rm(temporary,{recursive:true,force:true});renderSources.clear();renderBusy=false;}
  }
  const api={
