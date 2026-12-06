@@ -19,9 +19,18 @@ test('pilot budget: exact CNY, duplicate topup, spend once, and no new arming wh
  p.close();p=openTeamPaidPilot(file);assert.equal(p.armKey(),null);p.releaseUnsentAtBoot();assert.equal(p.pending().state,'sent');
  assert.throws(()=>p.arm('key'),{code:'PILOT_BUDGET_OR_PENDING'});
  assert.throws(()=>p.reconcile({id:'job1',taskId:'actual',state:'failed'},{taskId:'wrong',actualCny:'0'}),{code:'PILOT_RECEIPT_TASK_MISMATCH'});
- p.reconcile({id:'job1',taskId:'actual',state:'failed'},{taskId:'actual',actualCny:'0'});
- p.reconcile({id:'job1',taskId:'actual',state:'failed'},{taskId:'actual',actualCny:'0'});
+ p.reconcile({id:'job1',taskId:'actual',state:'failed'},{taskId:'actual',actualCny:'0',evidenceRef:'refund-fixture-1',outcome:'refunded'});
+ p.reconcile({id:'job1',taskId:'actual',state:'failed'},{taskId:'actual',actualCny:'0',evidenceRef:'refund-fixture-1',outcome:'refunded'});
  assert.equal(p.available(),512);assert.equal(p.latestReceipt().source,'admin_matched_hubmodel_log');
+ assert.equal(p.latestReceipt().outcome,'refunded');
+ assert.equal(p.latestReceipt().evidenceRef,'refund-fixture-1');
+ p.arm('key');p.hold('job-reuse');p.beginSend('job-reuse','key');
+ const jobReuse={id:'job-reuse',taskId:'second-task',state:'failed'};
+ assert.throws(()=>p.reconcile(jobReuse,{taskId:'second-task',actualCny:'0',evidenceRef:'refund-fixture-1',outcome:'refunded'}),{code:'PILOT_RECEIPT_ALREADY_USED'});
+ assert.throws(()=>p.reconcile(jobReuse,{taskId:'second-task',actualCny:'0',evidenceRef:'another-proof',outcome:'charged'}),{code:'PILOT_RECEIPT_OUTCOME_INVALID'});
+ assert.equal(p.available(),337);
+ p.reconcile(jobReuse,{taskId:'second-task',actualCny:'0',evidenceRef:'no-debit-fixture-2',outcome:'no_charge'});
+ assert.equal(p.latestReceipt().outcome,'no_charge');assert.equal(p.available(),512);
  p.arm('key');p.hold('job2');p.disable();assert.throws(()=>p.beginSend('job2','key'),{code:'PILOT_DISPATCH_REVOKED'});p.release('job2');assert.equal(p.available(),512);p.close();
 });
 
@@ -83,11 +92,14 @@ test('Admin HTTP: manual allocation → armed → signed reference → one POST 
  assert.equal(result.status,'ready');assert.equal(result.needsSettlement,true);assert.equal(polls,1);assert.equal(downloads,1);
  const r=await fetch(origin+'/api/video/jobs/'+job.id+'/media',{headers:{cookie}});
  assert.equal(r.status,200);assert.equal((await r.arrayBuffer()).byteLength,mp4.length);
- const receipt={jobId:job.id,taskId:'same-task-for-paid-pilot-fixture',actualCny:'1.75'};
+ const receipt={jobId:job.id,taskId:'same-task-for-paid-pilot-fixture',actualCny:'1.75',evidenceRef:'usage-fixture-request-1',outcome:'charged'};
  assert.equal((await call('/api/hubmodel/paid-receipt',{...receipt,taskId:'wrong-task'})).status,409);
+ assert.equal((await call('/api/hubmodel/paid-receipt',{...receipt,evidenceRef:''})).status,422);
+ assert.equal((await call('/api/hubmodel/paid-receipt',{...receipt,outcome:'refunded',actualCny:'0'})).status,422);
+ assert.equal((await call('/api/hubmodel/paid-control')).data.availableCny,'3.37');
  assert.equal((await call('/api/hubmodel/paid-receipt',receipt)).data.receipt.actualCny,'1.75');
  assert.equal((await call('/api/hubmodel/paid-receipt',receipt)).data.availableCny,'3.37');
- assert.equal((await call('/api/hubmodel/paid-receipt',{...receipt,actualCny:'0'})).status,409);
+ assert.equal((await call('/api/hubmodel/paid-receipt',{...receipt,actualCny:'2.00'})).status,409);
  assert.equal(posts,1);
  async function failureCase(kind,actionId,expectedState){
   outcome=kind;
@@ -108,4 +120,23 @@ test('Admin HTTP: manual allocation → armed → signed reference → one POST 
  assert.equal((await call('/api/hubmodel/paid-control')).data.availableCny,'1.62');
  assert.equal((await call('/api/hubmodel/paid-control',{enabled:true})).status,409);
  assert.equal(posts,3);
+});
+
+test('ledger upgrade preserves the existing balance and does not invent old refund evidence',async t=>{
+ const {DatabaseSync}=await import('node:sqlite');
+ const dir=await mkdtemp(join(tmpdir(),'dstudio-legacy-pilot-'));
+ t.after(()=>rm(dir,{recursive:true,force:true}));
+ const path=join(dir,'legacy.sqlite');
+ const old=new DatabaseSync(path);
+ old.exec(`CREATE TABLE deposits(ref TEXT PRIMARY KEY,cents INTEGER NOT NULL);
+ CREATE TABLE usage(id TEXT PRIMARY KEY,state TEXT NOT NULL,cents INTEGER NOT NULL,actual INTEGER,task TEXT UNIQUE);
+ INSERT INTO deposits VALUES('legacy-fixture',500);
+ INSERT INTO usage VALUES('legacy-job','matched',175,0,'legacy-task');`);
+ old.close();
+ const pilot=openTeamPaidPilot(path);
+ try{
+  assert.equal(pilot.available(),500);
+  assert.equal(pilot.receiptFor('legacy-job').outcome,'legacy_unclassified');
+  assert.equal(pilot.receiptFor('legacy-job').evidenceRef,null);
+ }finally{pilot.close();}
 });

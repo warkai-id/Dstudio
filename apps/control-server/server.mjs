@@ -1,3 +1,4 @@
+import {createVideoPollScheduler} from './video-poll-scheduler.mjs';
 import {openTeamPaidPilot,PILOT_MODEL,PILOT_CENTS} from './team-paid-pilot.mjs';
 import {createImageResults} from './image-results.mjs';
 import {hubmodelWalletStatus,hubmodelPaidControl,teamMutationError,retiredVideoModels} from './internal-team.mjs';
@@ -308,7 +309,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
      const body=await readJson(600);
      return await edit(async()=>{
       if(!session(req))return fail(401,'AUTH_REQUIRED');
-      if(!body||Object.keys(body).sort().join(',')!=='actualCny,jobId,taskId')return fail(422,'PILOT_RECEIPT_INPUT_INVALID');
+      if(!body||Object.keys(body).sort().join(',')!=='actualCny,evidenceRef,jobId,outcome,taskId')return fail(422,'PILOT_RECEIPT_INPUT_INVALID');
       paidPilot.reconcile(videoEngine.creditJob(body.jobId),body);
       return send(200,await paidControlStatus());
      });
@@ -756,19 +757,16 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
    timer.unref();
   }
   schedule();
-  let pollTimer;
-  const retryAt=new Map();
-  async function pollResults(){
-   if(managedVideo){try{await videoEngine.pump();}catch{console.error('Video queue temporarily unavailable');}}
-   for(const id of videoEngine.pendingIds()){
-    if(!server.listening||Date.now()<(retryAt.get(id)||0))continue;
-    try{await videoEngine.check(id);retryAt.delete(id);}
-    catch{retryAt.set(id,Date.now()+60_000);}
-   }
-   if(server.listening){pollTimer=setTimeout(pollResults,10_000);pollTimer.unref();}
-  }
-  if(videoEnabled||readOnlyEnabled){pollTimer=setTimeout(pollResults,10_000);pollTimer.unref();}
-  server.once('close',()=>{clearTimeout(timer);clearTimeout(pollTimer);void videoEngine.close().catch(()=>{}).finally(()=>paidPilot?.close());credits?.close();});
+  const resultPoll=createVideoPollScheduler({
+   pump:()=>managedVideo?videoEngine.pump():undefined,
+   pendingIds:()=>videoEngine.pendingIds(),
+   check:id=>videoEngine.check(id),
+  },{maxChecks:managedVideo?4:1});
+  if(videoEnabled||readOnlyEnabled)resultPoll.start();
+  server.once('close',()=>{
+   clearTimeout(timer);resultPoll.stop();
+   void videoEngine.close().catch(()=>{}).finally(()=>{paidPilot?.close();credits?.close();});
+  });
  }};
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){

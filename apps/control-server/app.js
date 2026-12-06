@@ -601,7 +601,7 @@ async function sdRenderLiveJobs({selectAvailableModel=false}={}){
 
  const ready=jobs.find(j=>j.status==='ready'&&j.id===sdSelectedResult)||jobs.find(j=>j.status==='ready');sdShowPlayer(ready);
  const current=jobs.find(j=>sdPollable.has(j.status)&&!j.errorCode);
- if(current){sdText('sd-viewer-tag',current.status==='download_pending'?'Mengunduh hasil...':'Membuat video...');if(!ready)sdText('sd-viewer-note','Sedang diproses. Hasil muncul otomatis.');}
+ if(current){sdText('sd-viewer-tag',current.status==='download_pending'?(current.downloadActive?'Mengunduh hasil...':'Render selesai · menunggu unduhan'):'Membuat video...');if(!ready)sdText('sd-viewer-note','Sedang diproses. Hasil muncul otomatis.');}
  if(!ready&&!current){
   sdText('sd-viewer-tag',jobs.length?'Periksa riwayat tugas':'Belum ada video');
   if(jobs[0]?.status==='failed'){
@@ -611,7 +611,7 @@ async function sdRenderLiveJobs({selectAvailableModel=false}={}){
  if(!jobs.length){const p=document.createElement('p');p.className='hint';p.textContent='Belum ada hasil video.';list.append(p);}
  for(const j of jobs.slice(0,6)){
   const row=document.createElement('div');row.className='simple-job-row';const text=document.createElement('span');
-  text.textContent=j.status==='ready'?'✓ Video selesai':j.status==='submission_unknown'?'⚠ Cek tugas di Hubmodel':j.status==='download_pending'?'Unduhan belum tersedia':j.status==='running'?'Sedang membuat video':j.status==='submitted'||j.status==='queued'?'Dalam antrean':j.status;
+  text.textContent=j.status==='ready'?'✓ MP4 siap diputar':j.status==='submission_unknown'?'⚠ Cek tugas di Hubmodel':j.status==='download_pending'?(j.downloadActive?'Render selesai · mengunduh MP4':'Render selesai · menunggu MP4'):j.status==='running'?'Sedang membuat video':j.status==='submitted'||j.status==='queued'?'Dalam antrean':j.status;
   row.append(text);
   if(j.status==='ready'){const btn=document.createElement('button');btn.type='button';btn.className='ghost';btn.textContent='Lihat hasil';btn.onclick=()=>{sdSelectedResult=j.id;sdShowPlayer(j);};row.append(btn);
    const download=document.createElement('a');download.href=sdLiveBase()+'/jobs/'+j.id+'/media?download=1';download.download='dramasaku-'+j.id+'.mp4';download.textContent='Unduh MP4';row.append(download);

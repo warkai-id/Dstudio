@@ -10,6 +10,7 @@
   PILOT_PREVIOUS_RECEIPT_PENDING:'Satu job belum dicocokkan dengan debit Hubmodel. Jangan Generate ulang.',
   OWNER_CANARY_APPROVAL_PENDING:'Persetujuan untuk satu tes berbayar belum diberikan.',
  };
+ const receiptLabels={charged:'Debit terverifikasi',refunded:'Refund penuh terverifikasi',no_charge:'Tanpa debit terverifikasi',legacy_unclassified:'Pencocokan lama'};
  let pending=null;
  const walletMessage=document.getElementById('team-wallet-status');
  const toggle=document.getElementById('team-paid-switch');
@@ -24,7 +25,7 @@
   forms.hidden=control.configured!==true;
   receipt.hidden=!control.pending;
   document.getElementById('team-paid-budget').textContent=control.configured
-    ? `Alokasi tersedia ¥${control.availableCny} · Seedance S 720p, 5 detik: estimasi ¥${control.estimateCny} · bukan saldo live${control.receipt?' · debit dicocokkan Admin: ¥'+control.receipt.actualCny:''}`
+    ? `Alokasi tersedia ¥${control.availableCny} · Seedance S 720p, 5 detik: estimasi ¥${control.estimateCny} · bukan saldo live${control.pending?' · dana ditahan: ¥'+(control.pending.cents/100).toFixed(2):''}${control.receipt?' · '+(receiptLabels[control.receipt.outcome]||'Pencocokan Admin')+': ¥'+control.receipt.actualCny:''}`
     : '';
   toggle.checked=control.enabled===true;
   toggle.disabled=!(control.canEnable||control.enabled);
@@ -60,7 +61,7 @@
    if(id==='team-paid-receipt'){if(!current?.pending)return;body.jobId=current.pending.id;}
    button.disabled=true;
    try{render(await api('/api/hubmodel/'+path,{method:'POST',body}));notice.textContent='Tersimpan.';form.reset();}
-   catch(err){notice.textContent='Belum tersimpan: '+err.message+'. Periksa nominal, referensi, atau Task ID.';}
+   catch(err){notice.textContent='Belum tersimpan: '+err.message+'. Periksa hasil di Hubmodel, nominal, referensi, dan Task ID.';}
    finally{button.disabled=false;}
   });
  }

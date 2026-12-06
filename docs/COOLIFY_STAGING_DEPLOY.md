@@ -61,3 +61,9 @@ Build staging tetap mati saat boot. Untuk menyiapkan kemampuan tes **tanpa mengi
 5. Untuk menyelesaikan biaya pilot, cocokkan Task ID dan debit bersih dari Hubmodel Task Logs di panel Admin (0 hanya bila refund penuh tercatat), tanpa membebankan estimasi sebagai debit aktual. Sumber dicatat sebagai pencocokan Admin, bukan bukti API otomatis. Jika submit ambigu tanpa Task ID, alokasi tetap tertahan; jangan reset data atau mengirim ulang. Laporkan ke penanggung jawab untuk verifikasi provider.
 
 Gunakan **Uji Mode Lokal** di Buat Video untuk validasi prompt dan referensi tanpa request provider atau debit. Tes ini tidak membuktikan kontrak live. Tidak ada klip nyata atau perubahan produksi pada handoff ini.
+
+### Antrean unduh dan pencocokan biaya
+- Dalam pemantauan otomatis, satu transfer MP4 berjalan sekaligus; pengecekan status job lain tetap jalan. Status render selesai tidak berarti MP4 sudah siap. Saat MP4 belum siap, ambil ulang hasil dari Task ID yang sama, bukan Generate ulang.
+- Di Dashboard Admin, alokasi tes CNY adalah jatah internal Dramasaku, bukan saldo live Hubmodel. Jika dompet yang sama dipakai produk lain, pisahkan jatah masing-masing; jangan membukukan seluruh saldo dua kali. Tidak ada dompet pengguna.
+- Cocokkan hanya dengan bukti di Hubmodel: Task ID yang sudah tertaut, hasil debit/refund/tanpa debit, debit bersih, dan referensi unik transaksi atau log. Refund penuh/tanpa debit hanya untuk job gagal dengan bukti. Status ambigu tetap menahan alokasi. Estimasi katalog bukan laporan debit. Data lama tanpa jenis bukti diberi label pencocokan lama.
+- Uji tanpa biaya: pastikan dashboard menyebut alokasi, Generate Berbayar tetap OFF saat boot, dan jangan submit job nyata saat menyiapkan staging. Retry unduh bukan submit.

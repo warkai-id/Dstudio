@@ -14,10 +14,14 @@ export function openTeamPaidPilot(file){
  db.exec(`PRAGMA busy_timeout=3000;
  CREATE TABLE IF NOT EXISTS deposits(ref TEXT PRIMARY KEY, cents INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS usage(id TEXT PRIMARY KEY, state TEXT NOT NULL, cents INTEGER NOT NULL, actual INTEGER, task TEXT UNIQUE);`);
+ const columns=db.prepare("PRAGMA table_info(usage)").all().map(x=>x.name);
+ if(!columns.includes('evidence_ref'))db.exec('ALTER TABLE usage ADD COLUMN evidence_ref TEXT');
+ if(!columns.includes('outcome'))db.exec('ALTER TABLE usage ADD COLUMN outcome TEXT');
+ db.exec('CREATE UNIQUE INDEX IF NOT EXISTS pilot_evidence_unique ON usage(evidence_ref) WHERE evidence_ref IS NOT NULL');
  let permission=null;
  const pending=()=>db.prepare("SELECT id,state,cents FROM usage WHERE state IN ('held','sent') LIMIT 1").get()??null;
  const available=()=>db.prepare("SELECT (SELECT coalesce(sum(cents),0) FROM deposits)-(SELECT coalesce(sum(CASE WHEN state='matched' THEN actual WHEN state IN ('held','sent') THEN cents ELSE 0 END),0) FROM usage) AS n").get().n;
- const receipt=row=>row?{jobId:row.id,taskId:row.task,actualCny:(row.actual/100).toFixed(2),source:'admin_matched_hubmodel_log'}:null;
+ const receipt=row=>row?{jobId:row.id,taskId:row.task,actualCny:(row.actual/100).toFixed(2),outcome:row.outcome??'legacy_unclassified',evidenceRef:row.evidence_ref??null,source:'admin_matched_hubmodel_log'}:null;
  const armKey=()=>permission&&!permission.job&&permission.until>Date.now()?permission.keyId:null;
  return {
   pending,available,armKey,
@@ -44,16 +48,19 @@ export function openTeamPaidPilot(file){
   },
   release(id){db.prepare("UPDATE usage SET state='released' WHERE id=? AND state IN ('held','sent')").run(id);if(permission?.job===id)permission=null;},
   releaseUnsentAtBoot(){db.prepare("UPDATE usage SET state='released' WHERE state='held'").run();},
-  reconcile(job,{taskId,actualCny}={}){
+  reconcile(job,{taskId,actualCny,evidenceRef,outcome}={}){
    const actual=cents(actualCny);
    if(!job||!['ready','expired','failed','download_pending'].includes(job.state)||!job.taskId||taskId!==job.taskId)throw fail('PILOT_RECEIPT_TASK_MISMATCH');
+   if(typeof evidenceRef!=='string'||!/^[-a-zA-Z0-9._:]{5,128}$/.test(evidenceRef))throw fail('PILOT_RECEIPT_EVIDENCE_REQUIRED',422);
+   if(outcome==='charged'?actual===0:(!['refunded','no_charge'].includes(outcome)||actual!==0||job.state!=='failed'))throw fail('PILOT_RECEIPT_OUTCOME_INVALID',422);
    const old=db.prepare('SELECT * FROM usage WHERE id=?').get(job.id);
-   if(old?.state==='matched'&&old.task===taskId&&old.actual===actual)return;
+   if(old?.state==='matched'&&old.task===taskId&&old.actual===actual&&old.evidence_ref===evidenceRef&&old.outcome===outcome)return;
    if(old?.state!=='sent')throw fail('PILOT_RECEIPT_CONFLICT');
-   db.prepare("UPDATE usage SET state='matched',task=?,actual=? WHERE id=? AND state='sent'").run(taskId,actual,job.id);
+   if(db.prepare('SELECT id FROM usage WHERE task=? OR evidence_ref=?').get(taskId,evidenceRef))throw fail('PILOT_RECEIPT_ALREADY_USED');
+   db.prepare("UPDATE usage SET state='matched',task=?,actual=?,evidence_ref=?,outcome=? WHERE id=? AND state='sent'").run(taskId,actual,evidenceRef,outcome,job.id);
   },
-  receiptFor(id){return receipt(db.prepare("SELECT id,task,actual FROM usage WHERE id=? AND state='matched'").get(id));},
-  latestReceipt(){return receipt(db.prepare("SELECT id,task,actual FROM usage WHERE state='matched' ORDER BY rowid DESC LIMIT 1").get());},
+  receiptFor(id){return receipt(db.prepare("SELECT id,task,actual,evidence_ref,outcome FROM usage WHERE id=? AND state='matched'").get(id));},
+  latestReceipt(){return receipt(db.prepare("SELECT id,task,actual,evidence_ref,outcome FROM usage WHERE state='matched' ORDER BY rowid DESC LIMIT 1").get());},
   close(){db.close();},
  };
 }
