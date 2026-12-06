@@ -317,7 +317,7 @@ function sdRenderAssets(){
   const row=document.createElement('article');row.className='reference-row attachment-card';row.id='sd-asset-'+a.id;row.tabIndex=-1;
   const visual=document.createElement('div');visual.className='asset-preview';
   if(a.kind==='image'){const img=document.createElement('img');img.src=`/api/seedance/assets/${a.id}/media`;img.alt=a.name;visual.append(img);}else visual.textContent=a.kind==='video'?'▶':'♫';
-  const title=document.createElement('div');title.className='asset-title';const strong=document.createElement('strong');strong.textContent=a.name;const small=document.createElement('small');small.textContent=`${Math.ceil(a.bytes/1024)} KB`+(a.durationSeconds?` · ${a.durationSeconds.toFixed(1)} detik`:'');title.append(strong,small);
+  const title=document.createElement('div');title.className='asset-title';const strong=document.createElement('strong');strong.textContent=a.name;const small=document.createElement('small');small.textContent=`${Math.ceil(a.bytes/1024)} KB`+(a.kind==='image'&&a.width>0&&a.height>0?` · ${a.width} × ${a.height} px`:'')+(a.durationSeconds?` · ${a.durationSeconds.toFixed(1)} detik`:'');title.append(strong,small);
   const tag=document.createElement('button');tag.type='button';tag.className='ghost';tag.textContent=tags.get(a.id);tag.onclick=()=>{const prompt=$('sd-prompt');prompt.setRangeText(tag.textContent+' ',prompt.selectionStart,prompt.selectionEnd,'end');prompt.focus();sdInvalidate();};
   const remove=document.createElement('button');remove.type='button';remove.className='ghost';remove.textContent='×';remove.setAttribute('aria-label','Hapus '+tags.get(a.id));remove.onclick=()=>sdRemoveAttachment(a.id);
   row.append(visual,title,tag,remove);
@@ -439,7 +439,7 @@ function sdQueuePoll(data){
  },7500);
 }
 function sdLiveError(error){
- const codes={VIDEO_NO_ACTIVE_KEY:'Tidak ada kunci Hubmodel yang aktif.',VIDEO_VIDEO_DISABLED:'Video belum diaktifkan. Jalankan konsol dengan STUDIO_OFFLINE=0.',VIDEO_MODEL_PROFILE_UNVERIFIED:'Model Hubmodel belum dikonfirmasi.',VIDEO_POLL_UNAVAILABLE:'Status Hubmodel tidak dapat dibaca. Cek Task ID dan akses akun; jangan generate ulang.',VIDEO_RESULT_HOST_NOT_APPROVED:'Hasil Hubmodel tersedia, tetapi alamat unduhan belum disetujui.'};
+ const codes={VIDEO_REFERENCE_IMAGE_DIMENSIONS:'Hubmodel menolak dimensi gambar referensi. Periksa lebar, tinggi, dan jumlah piksel tiap @image sesuai model; Hubmodel tidak selalu menyebut file yang ditolak.',VIDEO_NO_ACTIVE_KEY:'Tidak ada kunci Hubmodel yang aktif.',VIDEO_VIDEO_DISABLED:'Video belum diaktifkan. Jalankan konsol dengan STUDIO_OFFLINE=0.',VIDEO_MODEL_PROFILE_UNVERIFIED:'Model Hubmodel belum dikonfirmasi.',VIDEO_POLL_UNAVAILABLE:'Status Hubmodel tidak dapat dibaca. Cek Task ID dan akses akun; jangan generate ulang.',VIDEO_RESULT_HOST_NOT_APPROVED:'Hasil Hubmodel tersedia, tetapi alamat unduhan belum disetujui.'};
  return codes[error]||error;
 }
 async function sdLoad(){
@@ -531,7 +531,7 @@ $('sd-video-upload').addEventListener('change',()=>sdUploadAttachments($('sd-vid
 $('sd-resolution').addEventListener('change',()=>{if(sdCatalog?.models.find(m=>m.id===$('sd-model').value)?.variants)sdRevise();});
 $('sd-upload-btn').addEventListener('click',()=>sdUploadAttachments($('sd-upload')));
 $('sd-duration').addEventListener('input',()=>{sdText('sd-duration-value',$('sd-duration').value+' detik');sdRenderAssets();});
-$('sd-preview').addEventListener('click',async()=>{try{await api('/api/video/preview',{method:'POST',body:sdInput()});sdText('sd-plan-status','Pengaturan sesuai untuk draf lokal. Tidak ada request provider.');}catch(e){sdText('sd-plan-status',e.message);}});
+$('sd-preview').addEventListener('click',async()=>{try{const plan=await api('/api/video/preview',{method:'POST',body:sdInput()});sdText('sd-plan-status',plan.warnings?.length?plan.warnings.join(' '):'Pengaturan sesuai untuk draf lokal. Tidak ada request provider.');}catch(e){sdText('sd-plan-status',e.message);}});
 $('sd-generate').addEventListener('click',async()=>{try{await api('/api/video/drafts',{method:'POST',body:sdInput()});await sdRefresh();sdText('sd-plan-status','Draf video tersimpan lengkap.');if(typeof internalReload==='function')await internalReload();}catch(e){sdText('sd-plan-status',studioError(e));}});
 $('sd-live').addEventListener('click',async()=>{
  const button=$('sd-live');button.disabled=true;let submitError=null;
@@ -551,7 +551,8 @@ $('sd-live').addEventListener('click',async()=>{
   const plan=await api('/api/video/preview',{method:'POST',body:input});
   if(plan.missingReferences.length){submitError='Pasangkan setiap lampiran dengan URL publik aset yang sama sebelum generate.';return;}
   if(window.dramasakuCredits?.quoted)window.dramasakuCredits.quoted('sd-live',plan.estimate??plan.quote,plan.estimate!=null);
-  if(!confirm('Hasilkan satu video'+(plan.estimateCny?' · tahan ¥'+plan.estimateCny+' CNY (estimasi)':plan.estimate!=null?' · tahan Rp'+plan.estimate.toLocaleString('id-ID'):plan.quote?' · tahan hingga Rp'+plan.quote.toLocaleString('id-ID'):'')+'?'))return;
+  const imageWarnings=plan.warnings?.length?'\n\nPeringatan referensi:\n'+plan.warnings.join('\n'):'';
+  if(!confirm('Hasilkan satu video'+(plan.estimateCny?' · tahan ¥'+plan.estimateCny+' CNY (estimasi)':plan.estimate!=null?' · tahan Rp'+plan.estimate.toLocaleString('id-ID'):plan.quote?' · tahan hingga Rp'+plan.quote.toLocaleString('id-ID'):'')+'?'+imageWarnings))return;
   const res=await api(sdLiveBase()+'/submit',{method:'POST',body:{input,actionId:videoAction(plan.requestHash),expectedQuote:plan.estimate??plan.quote,expectedRequestHash:plan.requestHash,consent:'I_ACCEPT_PROVIDER_CHARGES'}});
   sessionStorage.removeItem('dramasaku.video.action');
   sdPollCount=0;sdPollFailures=0;
@@ -619,7 +620,7 @@ async function sdRenderLiveJobs({selectAvailableModel=false}={}){
    if(j.assetError)row.append(document.createTextNode('MP4 siap diunduh. Penyimpanan ke pustaka belum berhasil.'));
    const attach=document.createElement('button');attach.type='button';attach.className='ghost';attach.textContent='Simpan ke Aset proyek aktif';attach.onclick=async()=>{attach.disabled=true;try{await api(`/api/video/jobs/${j.id}/attach`,{method:'POST',body:{}});await sdRefresh();await internalReload();await sdRenderLiveJobs();sdText('sd-live-status','Video tersimpan di Aset proyek (72 jam).');}catch(e){sdText('sd-live-status',studioError(e));}finally{attach.disabled=false;}};row.append(attach);}
   else if(j.status==='download_pending'&&j.errorCode){const desc=document.createElement('small');desc.textContent=j.errorCode==='VIDEO_RESULT_HOST_NOT_APPROVED'?`Alamat hasil ${j.resultHost||''} belum diizinkan; verifikasi domain CDN sebelum mengaktifkan unduhan.`:sdLiveError(j.errorCode);row.append(desc);}
-  else if(j.status==='failed'){text.textContent=j.errorCode==='VIDEO_INVALID_PARAMETER'?'Gagal · Hubmodel menolak parameter permintaan':'Gagal di Hubmodel';}
+  else if(j.status==='failed'){text.textContent=j.errorCode==='VIDEO_REFERENCE_IMAGE_DIMENSIONS'?'Gagal · '+sdLiveError(j.errorCode):j.errorCode==='VIDEO_INVALID_PARAMETER'?'Gagal · Hubmodel menolak parameter permintaan':'Gagal di Hubmodel';}
   else if(j.status==='submission_unknown'){const desc=document.createElement('small');desc.textContent='Cek Task Logs di Hubmodel; jangan klik Generate lagi.';row.append(desc);}
   list.append(row);
  }

@@ -1,5 +1,27 @@
 export const studioVideoModels=Object.freeze(['Seedance2.5 · 720P（全参考）','seedance2.5-S（全参考）','HT-2.5（满血·官链）']);
+const HUBMODEL_ROUTE_3=studioVideoModels[0];
+// Upstream Doubao reference only, not a verified Hubmodel Route 3 contract.
+// https://docs.volcengine.com/docs/ark/seedance-2-5?lang=en
+const ROUTE_3_IMAGE_GUIDE={minSide:300,maxSide:6000,minRatio:0.4,maxRatio:2.5};
 export const STUDIO_VIDEO_MAX_SECONDS=30;
+
+export function studioReferenceImageReport(input,resolveAsset){
+ const guide=input?.model===HUBMODEL_ROUTE_3?ROUTE_3_IMAGE_GUIDE:null;
+ const images=[],warnings=[];
+ for(const ref of input?.assets??[]){
+  const a=resolveAsset(ref?.assetId);
+  if(ref?.role!=='reference_image'||a?.kind!=='image')continue;
+  const tag='@image'+(images.length+1);
+  const valid=[a.width,a.height].every(v=>Number.isSafeInteger(v)&&v>0);
+  const width=valid?a.width:null,height=valid?a.height:null;
+  images.push({tag,width,height});
+  if(!valid){if(guide)warnings.push(tag+': dimensi belum terbaca. Periksa lebar dan tinggi gambar.');continue;}
+  if(guide&&(Math.min(width,height)<guide.minSide||Math.max(width,height)>guide.maxSide||width/height<guide.minRatio||width/height>guide.maxRatio)){
+   warnings.push(tag+' ('+width+' × '+height+' px) di luar acuan Doubao: sisi 300–6000 px, rasio 0,4–2,5. Batas Hubmodel Route 3 belum terverifikasi.');
+  }
+ }
+ return {images,warnings};
+}
 export const STUDIO_VIDEO_MAX_BYTES=10000000;
 export const STUDIO_AUDIO_MAX_SECONDS=30;
 
@@ -12,7 +34,7 @@ export function formatModelModeSpec(model,mode='text_to_video',duration=5){
  const base=`${model.label||model.id} · Mode ${modeLabel} · Prompt maks ${promptMax.toLocaleString('id-ID')} karakter (${promptSrc})`;
  if(mode==='text_to_video')return `${base} · Tanpa lampiran referensi.`;
  const formats=(model.referenceAudioFormats||['audio/mpeg']).map(f=>f==='audio/mpeg'?'MP3':f).join('/');
- return `${base} · Ref maks ${model.maxImages??0} gambar/${model.maxVideos??0} video/${model.maxAudios??0} audio (${formats}) · Total video ≤ ${outDur} dtk (maks ${STUDIO_VIDEO_MAX_SECONDS} dtk) & ≤ 10 MB (aturan Studio) · Total audio ≤ ${STUDIO_AUDIO_MAX_SECONDS} dtk (fallback Studio, terpisah dari video) · Tanpa auto-crop.`;
+ return `${base} · Ref maks ${model.maxImages??0} gambar/${model.maxVideos??0} video/${model.maxAudios??0} audio (${formats}) · Total video ≤ ${outDur} dtk (maks ${STUDIO_VIDEO_MAX_SECONDS} dtk) & ≤ 10 MB (aturan Studio) · Total audio ≤ ${STUDIO_AUDIO_MAX_SECONDS} dtk (fallback Studio, terpisah dari video) · Tanpa auto-crop.`+(model.id===HUBMODEL_ROUTE_3?' Acuan gambar Doubao: sisi 300–6000 px, rasio 0,4–2,5; bukan batas terverifikasi Hubmodel.':'');
 }
 
 export function validateStudioVideoReferences(input,resolveAsset){

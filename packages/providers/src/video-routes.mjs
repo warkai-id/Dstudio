@@ -1,4 +1,4 @@
-import {validateStudioVideoReferences} from './studio-video-limits.mjs';
+import {studioReferenceImageReport,validateStudioVideoReferences} from './studio-video-limits.mjs';
 import {
   feedbackCode,
   providerProgress,
@@ -278,10 +278,12 @@ export function compileVideo(input, resolveAsset, options = {}) {
     draft: false,
     assets: refs.map((r) => ({ assetId: r.assetId, role: r.role })),
   };
+  const imageReport=studioReferenceImageReport(input,resolveAsset);
   return {
     input: normalized,
     status: "prepared_local",
-    warnings: [],
+    warnings: imageReport.warnings,
+    referenceImageDimensions: imageReport.images,
     attachmentCount: refs.length,
     model: model.id,
     mode: input.mode,
