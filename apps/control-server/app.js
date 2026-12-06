@@ -623,10 +623,11 @@ async function sdRenderLiveJobs({selectAvailableModel=false}={}){
  sdPaintStudioJobs(data.jobs||[]);
  sdQueuePoll(data);
 }
-function sdPaintStudioJobs(jobs){
+function sdPaintStudioJobs(allJobs){
+ const jobs=(allJobs||[]).filter(j=>j.source!=='workflow'&&!j.source?.startsWith('motion_'));
  const list=$('sd-live-jobs');list.replaceChildren();
  const latest=latestStudioResult(jobs);
- studioResultTimer('video-result',latest,()=>sdPaintStudioJobs(jobs));
+ studioResultTimer('video-result',latest,()=>sdPaintStudioJobs(allJobs));
  const ready=latest?.status==='ready'?latest:null;sdShowPlayer(ready);
  const current=jobs.find(j=>sdPollable.has(j.status)&&!j.errorCode);
  if(current){sdText('sd-viewer-tag',current.status==='download_pending'?(current.downloadActive?'Mengunduh hasil...':'Render selesai · menunggu unduhan'):'Membuat video...');if(!ready)sdText('sd-viewer-note','Sedang diproses. Hasil muncul otomatis.');}
