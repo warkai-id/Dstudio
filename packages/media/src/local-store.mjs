@@ -43,22 +43,34 @@ export function createLocalVideoStore({root,maxBytes=MAX_DEFAULT,requireFfprobe=
       }
       return {removed};
     },
-    async ingest({stream,length=null}={}) {
+    async ingest({stream,length=null,idleTimeoutMs=30000,onProgress=null}={}) {
       if(!stream?.getReader)throw new AssetIntegrityError('Web ReadableStream required');
       if(length!==null && (!Number.isSafeInteger(length)||length<1||length>maxBytes))throw new AssetIntegrityError('Declared file size invalid or too large');
       await mkdir(folder,{recursive:true,mode:0o700});
       const tmp=join(folder,`.partial-${randomUUID()}`);
       const f=await open(tmp,'wx',0o600); const sha=createHash('sha256');
       let size=0;let header=Buffer.alloc(0);let closed=false;
+      const readChunk=(reader)=>{
+        if(!Number.isFinite(idleTimeoutMs)||idleTimeoutMs<=0)return reader.read();
+        return new Promise((resolveChunk,rejectChunk)=>{
+          const timer=setTimeout(()=>{
+            const err=Object.assign(new AssetIntegrityError('Video download stalled (no bytes received within idle timeout)'),{code:'VIDEO_DOWNLOAD_IDLE_TIMEOUT'});
+            reader.cancel(err).catch(()=>{});
+            rejectChunk(err);
+          },idleTimeoutMs);
+          reader.read().then(v=>{clearTimeout(timer);resolveChunk(v);},e=>{clearTimeout(timer);rejectChunk(e);});
+        });
+      };
       try {
         const reader=stream.getReader();
         try {for (;;) {
-          const {done,value}=await reader.read();if(done)break;
+          const {done,value}=await readChunk(reader);if(done)break;
           if(!(value instanceof Uint8Array))throw new AssetIntegrityError('Malformed stream chunk');
           size+=value.byteLength;
           if(size>maxBytes) {await reader.cancel().catch(()=>{});throw new AssetIntegrityError('MP4 exceeds size limit');}
           if(header.length<16)header=Buffer.concat([header,Buffer.from(value).subarray(0,16-header.length)]);
           sha.update(value);await f.writeFile(value);
+          onProgress?.({bytes:size,totalBytes:length});
         }} finally {reader.releaseLock();}
         if(size===0||header.length<12||header.toString('latin1',4,8)!=='ftyp')throw new AssetIntegrityError('Not an ISO BMFF/MP4 file');
         if(length!==null && size!==length)throw new AssetIntegrityError('Incomplete video download');

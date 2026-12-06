@@ -169,7 +169,15 @@ function sdSyncFormats(data){
 function sdMode(){return $('sd-mode').value;}
 function sdRevise(){const model=sdCurrent();if(!model)return;
  sdRenderModelCard(sdCatalog?.models.find(m=>m.id===model.id));
- $('sd-prompt').maxLength=model.promptMaxChars??(model.family==='external'?15000:20000);updatePromptCount('sd-prompt');
+ const promptEl=$('sd-prompt');
+ if(promptEl){
+  promptEl.removeAttribute?.('maxlength');
+  if(!promptEl.dataset)promptEl.dataset={};
+  promptEl.dataset.promptMax=String(model.promptMaxChars??(model.family==='external'?15000:20000));
+  promptEl.dataset.promptLimitVerified=model.promptLimitVerified===true?'true':'false';
+  promptEl.dataset.promptModelLabel=model.label||model.id;
+ }
+ updatePromptCount('sd-prompt');
  sdOptions('sd-mode',sdCatalog.modes.map(m=>({...m,disabled:!model.modes.includes(m.id)})),sdMode());
  const mode=sdMode();
  // Keep all references when the operator changes models or modes.
@@ -209,13 +217,14 @@ function sdRemoveAttachment(id){
  sdRemapPromptTags(before);
  sdRenderAssets();sdInvalidate();
 }
-function sdUsesStudioVideoBudget(){return ['Seedance2.5 · 720P（全参考）','seedance2.5-S（全参考）','dramasaku-seedance-2.5'].includes(sdCurrent()?.id)||$('sd-model').value==='dramasaku-seedance-2.5';}
+function sdUsesStudioVideoBudget(){return ['Seedance2.5 · 720P（全参考）','seedance2.5-S（全参考）','HT-2.5（满血·官链）','dramasaku-seedance-2.5'].includes(sdCurrent()?.id)||$('sd-model').value==='dramasaku-seedance-2.5';}
 function sdStudioVideoCheck(items){
  if(!sdUsesStudioVideoBudget())return;
- const videos=items.filter(a=>a?.kind==='video'),limit=Math.min(Number($('sd-duration').value)||0,30);
+ const videos=items.filter(a=>a?.kind==='video'),audios=items.filter(a=>a?.kind==='audio'),limit=Math.min(Number($('sd-duration').value)||0,30);
  if(videos.some(a=>!a.inspected||!Number.isFinite(a.durationSeconds)||a.durationSeconds<=0||!Number.isSafeInteger(a.bytes)||a.bytes<=0))throw Error('Metadata video belum terverifikasi. Unggah video melalui Studio.');
  if(videos.reduce((n,a)=>n+a.bytes,0)>10000000)throw Error('Gabungan video melebihi 10 MB (10.000.000 byte). Lepas atau ganti lampiran.');
  if(videos.reduce((n,a)=>n+a.durationSeconds,0)>limit)throw Error('Total durasi video sumber melebihi durasi hasil '+limit+' detik. Ubah durasi atau lampiran; video tidak dipotong otomatis.');
+ if(audios.reduce((n,a)=>n+(Number.isFinite(a.durationSeconds)?a.durationSeconds:0),0)>30)throw Error('Total durasi audio referensi melebihi 30 detik (fallback Studio, terpisah dari video). Lepas atau ganti audio; tidak dipotong otomatis.');
 }
 function sdAttachmentCheck(items){
  sdStudioVideoCheck(items);
@@ -291,7 +300,7 @@ function sdRenderAssets(){
  $('sd-audio-group').hidden=(frames||!model?.maxAudios)&&!count('audio');
  const acceptsWav=model?.family==='external'&&(!model.referenceAudioFormats||model.referenceAudioFormats.includes('audio/wav'));
  $('sd-audio-upload').accept=acceptsWav?'audio/mpeg,.mp3,audio/wav,.wav':'audio/mpeg,.mp3';
- const audioLimit=model?.family==='external'?(acceptsWav?' s · MP3 / WAV':' s · MP3'):' / 30 s · MP3 · 5 MB';
+ const audioLimit=model?.family==='external'?(acceptsWav?' / 30 s · MP3 / WAV (fallback Studio)':' / 30 s · MP3 (fallback Studio)'):' / 30 s · MP3 · 5 MB';
  sdText('sd-audio-summary',count('audio')+' / '+(model?.maxAudios||0)+' audio · '+total('audio')+audioLimit+studioLimit);
  const videoAllowed=!frames&&!!model?.maxVideos;
  for(const el of [document.querySelector('label[for="sd-video-upload"]'),$('sd-video-upload'),$('sd-video-summary')])el.hidden=!videoAllowed;
@@ -299,13 +308,16 @@ function sdRenderAssets(){
  if(model?.family==='external')sdText('sd-video-summary',count('video')+'/'+model.maxVideos+' video · '+total('video')+' s · penyimpanan lokal 20 MiB/file'+studioLimit);
  if(sdUsesStudioVideoBudget()){
  const used=chosen.filter(a=>a.kind==='video').reduce((n,a)=>n+a.bytes,0);let reason='';try{sdStudioVideoCheck(chosen);}catch(e){reason=' · '+e.message;}
- $('sd-video-summary').hidden=false;sdText('sd-video-summary',`Aturan internal Studio: gabungan ${total('video')} / ${Math.min(Number($('sd-duration').value)||0,30)} detik · ${(used/1000000).toFixed(3)} / 10 MB (${used.toLocaleString('id-ID')} / 10.000.000 byte). Tidak dipotong otomatis.`+reason);
+ const modeLabel=mode==='reference'?'Referensi Multimodal':'Teks → Video';
+ const promptMax=model?.promptMaxChars??20000;
+ const promptSrc=model?.promptLimitVerified?'batas provider terverifikasi':'batas aplikasi belum terverifikasi';
+ $('sd-video-summary').hidden=false;sdText('sd-video-summary',`Aturan internal Studio: gabungan ${total('video')} / ${Math.min(Number($('sd-duration').value)||0,30)} detik · ${(used/1000000).toFixed(3)} / 10 MB (${used.toLocaleString('id-ID')} / 10.000.000 byte) · Mode ${modeLabel} · Prompt maks ${promptMax.toLocaleString('id-ID')} (${promptSrc}) · Audio ${total('audio')} / 30 dtk (fallback Studio, terpisah). Tidak dipotong otomatis.`+reason);
  }
  for(const a of chosen){
   const row=document.createElement('article');row.className='reference-row attachment-card';row.id='sd-asset-'+a.id;row.tabIndex=-1;
   const visual=document.createElement('div');visual.className='asset-preview';
   if(a.kind==='image'){const img=document.createElement('img');img.src=`/api/seedance/assets/${a.id}/media`;img.alt=a.name;visual.append(img);}else visual.textContent=a.kind==='video'?'▶':'♫';
-  const title=document.createElement('div');title.className='asset-title';const strong=document.createElement('strong');strong.textContent=a.name;const small=document.createElement('small');small.textContent=`${Math.ceil(a.bytes/1024)} KB`+(a.durationSeconds?` · ${a.durationSeconds.toFixed(1)} detik`:'');title.append(strong,small);
+  const title=document.createElement('div');title.className='asset-title';const strong=document.createElement('strong');strong.textContent=a.name;const small=document.createElement('small');small.textContent=`${Math.ceil(a.bytes/1024)} KB`+(a.kind==='image'&&a.width>0&&a.height>0?` · ${a.width} × ${a.height} px`:'')+(a.durationSeconds?` · ${a.durationSeconds.toFixed(1)} detik`:'');title.append(strong,small);
   const tag=document.createElement('button');tag.type='button';tag.className='ghost';tag.textContent=tags.get(a.id);tag.onclick=()=>{const prompt=$('sd-prompt');prompt.setRangeText(tag.textContent+' ',prompt.selectionStart,prompt.selectionEnd,'end');prompt.focus();sdInvalidate();};
   const remove=document.createElement('button');remove.type='button';remove.className='ghost';remove.textContent='×';remove.setAttribute('aria-label','Hapus '+tags.get(a.id));remove.onclick=()=>sdRemoveAttachment(a.id);
   row.append(visual,title,tag,remove);
@@ -356,6 +368,7 @@ function sdRenderAssets(){
 }
 function sdCanGenerate(live){return !!(!$('sd-prompt').validity?.customError&&live?.enabled&&(live.capabilityVerified||live.credentialVerified)&&live.configured&&(!(live.managed||live.autoActivation)||live.availableModels.includes($('sd-model').value)));}
 function videoLiveHelp(live){
+ if(live?.paidBlockReason==='PILOT_NOT_ARMED')return 'Aktifkan satu tes dari Dashboard Admin. Khusus Seedance S 720p, 5 detik.';
  if(live?.paidBlockReason==='HUBMODEL_WALLET_UNVERIFIED')return 'Saldo dompet Hubmodel belum terverifikasi. Model katalog dapat dipilih; Generate tetap terkunci.';
  if(live?.activationState==='catalog_not_supported')return 'Key terhubung, tetapi model akun belum memiliki profil request yang didukung engine. Generate tetap terkunci; lihat daftar model melalui Periksa Koneksi.';
  if(!live?.enabled)return live?.autoActivation?'Engine belum siap ('+live.activationState+'). Tambahkan key Video Hubmodel yang valid dan memiliki model video. Uji Mode Lokal tetap tersedia.':'Mode offline: generate berbayar OFF.';
@@ -426,7 +439,7 @@ function sdQueuePoll(data){
  },7500);
 }
 function sdLiveError(error){
- const codes={VIDEO_NO_ACTIVE_KEY:'Tidak ada kunci Hubmodel yang aktif.',VIDEO_VIDEO_DISABLED:'Video belum diaktifkan. Jalankan konsol dengan STUDIO_OFFLINE=0.',VIDEO_MODEL_PROFILE_UNVERIFIED:'Model Hubmodel belum dikonfirmasi.',VIDEO_POLL_UNAVAILABLE:'Status Hubmodel tidak dapat dibaca. Cek Task ID dan akses akun; jangan generate ulang.',VIDEO_RESULT_HOST_NOT_APPROVED:'Hasil Hubmodel tersedia, tetapi alamat unduhan belum disetujui.'};
+ const codes={VIDEO_REFERENCE_IMAGE_DIMENSIONS:'Hubmodel menolak dimensi gambar referensi. Periksa lebar, tinggi, dan jumlah piksel tiap @image sesuai model; Hubmodel tidak selalu menyebut file yang ditolak.',VIDEO_NO_ACTIVE_KEY:'Tidak ada kunci Hubmodel yang aktif.',VIDEO_VIDEO_DISABLED:'Video belum diaktifkan. Jalankan konsol dengan STUDIO_OFFLINE=0.',VIDEO_MODEL_PROFILE_UNVERIFIED:'Model Hubmodel belum dikonfirmasi.',VIDEO_POLL_UNAVAILABLE:'Status Hubmodel tidak dapat dibaca. Cek Task ID dan akses akun; jangan generate ulang.',VIDEO_RESULT_HOST_NOT_APPROVED:'Hasil Hubmodel tersedia, tetapi alamat unduhan belum disetujui.'};
  return codes[error]||error;
 }
 async function sdLoad(){
@@ -518,7 +531,7 @@ $('sd-video-upload').addEventListener('change',()=>sdUploadAttachments($('sd-vid
 $('sd-resolution').addEventListener('change',()=>{if(sdCatalog?.models.find(m=>m.id===$('sd-model').value)?.variants)sdRevise();});
 $('sd-upload-btn').addEventListener('click',()=>sdUploadAttachments($('sd-upload')));
 $('sd-duration').addEventListener('input',()=>{sdText('sd-duration-value',$('sd-duration').value+' detik');sdRenderAssets();});
-$('sd-preview').addEventListener('click',async()=>{try{await api('/api/video/preview',{method:'POST',body:sdInput()});sdText('sd-plan-status','Pengaturan sesuai untuk draf lokal. Tidak ada request provider.');}catch(e){sdText('sd-plan-status',e.message);}});
+$('sd-preview').addEventListener('click',async()=>{try{const plan=await api('/api/video/preview',{method:'POST',body:sdInput()});sdText('sd-plan-status',plan.warnings?.length?plan.warnings.join(' '):'Pengaturan sesuai untuk draf lokal. Tidak ada request provider.');}catch(e){sdText('sd-plan-status',e.message);}});
 $('sd-generate').addEventListener('click',async()=>{try{await api('/api/video/drafts',{method:'POST',body:sdInput()});await sdRefresh();sdText('sd-plan-status','Draf video tersimpan lengkap.');if(typeof internalReload==='function')await internalReload();}catch(e){sdText('sd-plan-status',studioError(e));}});
 $('sd-live').addEventListener('click',async()=>{
  const button=$('sd-live');button.disabled=true;let submitError=null;
@@ -537,8 +550,9 @@ $('sd-live').addEventListener('click',async()=>{
   const input=sdInput();
   const plan=await api('/api/video/preview',{method:'POST',body:input});
   if(plan.missingReferences.length){submitError='Pasangkan setiap lampiran dengan URL publik aset yang sama sebelum generate.';return;}
-  window.dramasakuCredits?.quoted('sd-live',plan.estimate??plan.quote,plan.estimate!=null);
-  if(!confirm('Hasilkan satu video'+(plan.estimate!=null?' · tahan Rp'+plan.estimate.toLocaleString('id-ID'):plan.quote?' · tahan hingga Rp'+plan.quote.toLocaleString('id-ID'):'')+'?'))return;
+  if(window.dramasakuCredits?.quoted)window.dramasakuCredits.quoted('sd-live',plan.estimate??plan.quote,plan.estimate!=null);
+  const imageWarnings=plan.warnings?.length?'\n\nPeringatan referensi:\n'+plan.warnings.join('\n'):'';
+  if(!confirm('Hasilkan satu video'+(plan.estimateCny?' · tahan ¥'+plan.estimateCny+' CNY (estimasi)':plan.estimate!=null?' · tahan Rp'+plan.estimate.toLocaleString('id-ID'):plan.quote?' · tahan hingga Rp'+plan.quote.toLocaleString('id-ID'):'')+'?'+imageWarnings))return;
   const res=await api(sdLiveBase()+'/submit',{method:'POST',body:{input,actionId:videoAction(plan.requestHash),expectedQuote:plan.estimate??plan.quote,expectedRequestHash:plan.requestHash,consent:'I_ACCEPT_PROVIDER_CHARGES'}});
   sessionStorage.removeItem('dramasaku.video.action');
   sdPollCount=0;sdPollFailures=0;
@@ -587,7 +601,7 @@ async function sdRenderLiveJobs({selectAvailableModel=false}={}){
 
  const ready=jobs.find(j=>j.status==='ready'&&j.id===sdSelectedResult)||jobs.find(j=>j.status==='ready');sdShowPlayer(ready);
  const current=jobs.find(j=>sdPollable.has(j.status)&&!j.errorCode);
- if(current){sdText('sd-viewer-tag',current.status==='download_pending'?'Mengunduh hasil...':'Membuat video...');if(!ready)sdText('sd-viewer-note','Sedang diproses. Hasil muncul otomatis.');}
+ if(current){sdText('sd-viewer-tag',current.status==='download_pending'?(current.downloadActive?'Mengunduh hasil...':'Render selesai · menunggu unduhan'):'Membuat video...');if(!ready)sdText('sd-viewer-note','Sedang diproses. Hasil muncul otomatis.');}
  if(!ready&&!current){
   sdText('sd-viewer-tag',jobs.length?'Periksa riwayat tugas':'Belum ada video');
   if(jobs[0]?.status==='failed'){
@@ -597,7 +611,7 @@ async function sdRenderLiveJobs({selectAvailableModel=false}={}){
  if(!jobs.length){const p=document.createElement('p');p.className='hint';p.textContent='Belum ada hasil video.';list.append(p);}
  for(const j of jobs.slice(0,6)){
   const row=document.createElement('div');row.className='simple-job-row';const text=document.createElement('span');
-  text.textContent=j.status==='ready'?'✓ Video selesai':j.status==='submission_unknown'?'⚠ Cek tugas di Hubmodel':j.status==='download_pending'?'Unduhan belum tersedia':j.status==='running'?'Sedang membuat video':j.status==='submitted'||j.status==='queued'?'Dalam antrean':j.status;
+  text.textContent=j.status==='ready'?'✓ MP4 siap diputar':j.status==='submission_unknown'?'⚠ Cek tugas di Hubmodel':j.status==='download_pending'?(j.downloadActive?'Render selesai · mengunduh MP4':'Render selesai · menunggu MP4'):j.status==='running'?'Sedang membuat video':j.status==='submitted'||j.status==='queued'?'Dalam antrean':j.status;
   row.append(text);
   if(j.status==='ready'){const btn=document.createElement('button');btn.type='button';btn.className='ghost';btn.textContent='Lihat hasil';btn.onclick=()=>{sdSelectedResult=j.id;sdShowPlayer(j);};row.append(btn);
    const download=document.createElement('a');download.href=sdLiveBase()+'/jobs/'+j.id+'/media?download=1';download.download='dramasaku-'+j.id+'.mp4';download.textContent='Unduh MP4';row.append(download);
@@ -606,7 +620,7 @@ async function sdRenderLiveJobs({selectAvailableModel=false}={}){
    if(j.assetError)row.append(document.createTextNode('MP4 siap diunduh. Penyimpanan ke pustaka belum berhasil.'));
    const attach=document.createElement('button');attach.type='button';attach.className='ghost';attach.textContent='Simpan ke Aset proyek aktif';attach.onclick=async()=>{attach.disabled=true;try{await api(`/api/video/jobs/${j.id}/attach`,{method:'POST',body:{}});await sdRefresh();await internalReload();await sdRenderLiveJobs();sdText('sd-live-status','Video tersimpan di Aset proyek (72 jam).');}catch(e){sdText('sd-live-status',studioError(e));}finally{attach.disabled=false;}};row.append(attach);}
   else if(j.status==='download_pending'&&j.errorCode){const desc=document.createElement('small');desc.textContent=j.errorCode==='VIDEO_RESULT_HOST_NOT_APPROVED'?`Alamat hasil ${j.resultHost||''} belum diizinkan; verifikasi domain CDN sebelum mengaktifkan unduhan.`:sdLiveError(j.errorCode);row.append(desc);}
-  else if(j.status==='failed'){text.textContent=j.errorCode==='VIDEO_INVALID_PARAMETER'?'Gagal · Hubmodel menolak parameter permintaan':'Gagal di Hubmodel';}
+  else if(j.status==='failed'){text.textContent=j.errorCode==='VIDEO_REFERENCE_IMAGE_DIMENSIONS'?'Gagal · '+sdLiveError(j.errorCode):j.errorCode==='VIDEO_INVALID_PARAMETER'?'Gagal · Hubmodel menolak parameter permintaan':'Gagal di Hubmodel';}
   else if(j.status==='submission_unknown'){const desc=document.createElement('small');desc.textContent='Cek Task Logs di Hubmodel; jangan klik Generate lagi.';row.append(desc);}
   list.append(row);
  }
@@ -666,7 +680,20 @@ function workspaceInput(){
 }
 function workspaceSummary(metric,label){const div=document.createElement('div');div.className='metric-mini';const strong=document.createElement('strong');strong.textContent=String(metric);const small=document.createElement('small');small.textContent=label;div.append(strong,small);return div;}
 function updatePromptCount(id){
- $(id+'-count').textContent=$(id).value.length+' / '+$(id).maxLength;
+ const el=$(id);if(!el)return;
+ const len=[...(el.value||'')].length;
+ const dsMax=Number(el.dataset?.promptMax);
+ const max=Number.isFinite(dsMax)&&dsMax>0?dsMax:(el.maxLength>0?el.maxLength:20000);
+ if(el.dataset?.promptMax){
+  const verified=el.dataset.promptLimitVerified==='true';
+  const sourceLabel=verified?'batas provider terverifikasi':'batas aplikasi (belum terverifikasi provider)';
+  const over=len>max;
+  $(id+'-count').textContent=`${len.toLocaleString('id-ID')} / ${max.toLocaleString('id-ID')} karakter · ${sourceLabel}`+(over?' · melebihi batas (tidak dipotong otomatis)':'');
+  el.setCustomValidity?.(over?`Prompt melebihi batas ${max.toLocaleString('id-ID')} karakter (${len.toLocaleString('id-ID')}). Ringkas prompt sebelum mengirim.`:'');
+  if(id==='sd-prompt'&&typeof sdApplyLiveButton==='function')sdApplyLiveButton();
+ }else{
+  $(id+'-count').textContent=len+' / '+max;
+ }
 }
 for(const button of document.querySelectorAll('[data-expand-prompt]')){
  const id=button.dataset.expandPrompt;
@@ -679,8 +706,8 @@ for(const button of document.querySelectorAll('[data-expand-prompt]')){
  });
 }
 function transferVideoPrompt(prompt,statusId){
- const max=sdCatalog?.promptMaxChars??4000;
- if(!prompt.trim()||prompt.length>max){sdText(statusId,`Prompt video perlu 1–${max} karakter. Ringkas prompt sebelum melanjutkan.`);return false;}
+ const max=(typeof sdCurrent==='function'?sdCurrent()?.promptMaxChars:null)??sdCatalog?.promptMaxChars??4000;
+ if(!prompt.trim()||[...prompt].length>max){sdText(statusId,`Prompt video perlu 1–${max.toLocaleString('id-ID')} karakter. Ringkas prompt sebelum melanjutkan.`);return false;}
  $('sd-prompt').value=prompt;sdPromptPaint();openView('video-studio');sdText('sd-plan-status','Prompt shot sudah dimuat. Naskah proyek tetap tersimpan.');return true;
 }
 function createStoryboardPromptEditor(prompt,shotId){

@@ -47,7 +47,7 @@ const clipKeyFor=(ownerId,projectId,plan)=>createHash('sha256').update(JSON.stri
 //   control() — objek control live; jobs() — array job live.
 export function createVideoGate({
   prepare,keyPool,creditLedger=null,estimateFor,checkDispatch,
-  enabled,capabilityVerified,managed,control,jobs,
+  enabled,capabilityVerified,managed,control,jobs,teamPilot=false,
 }={}){
   if(typeof prepare!=='function'||!keyPool||typeof estimateFor!=='function'
     ||typeof checkDispatch!=='function'||typeof control!=='function'
@@ -112,7 +112,7 @@ export function createVideoGate({
     if(expectedQuote!==undefined&&expectedQuote!==quote)
       throw bad('VIDEO_QUOTE_CHANGED',409);
     // 14. Route aktif + mode manual/auto cocok.
-    if(managed&&(!route.enabled||(ctrl.mode==='manual'&&provider!==ctrl.manual)))
+    if(managed&&!teamPilot&&(!route.enabled||(ctrl.mode==='manual'&&provider!==ctrl.manual)))
       throw bad('VIDEO_ROUTE_DISABLED',409);
     // 15. Hanya Hubmodel.
     if(provider!=='hubmodel')throw bad('VIDEO_ROUTE_DISABLED',409);
@@ -121,7 +121,7 @@ export function createVideoGate({
     if(!selected)throw bad('VIDEO_NO_ACTIVE_KEY',409);
     // 17. Duplikat (unmanaged saja — managed memakai cek 18).
     if(!managed)checkDispatch(plan.requestHash);
-    if(managed){
+    if(managed&&!teamPilot){
       // 18a. Duplikat terbuka = job yang sama (idempotent).
       const dup=live.find(j=>ownerOf(j)===ownerId&&j.projectId===projectId
         &&j.requestHash===plan.requestHash&&openJob(j));

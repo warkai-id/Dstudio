@@ -158,7 +158,7 @@ test('urut ulang gambar mengubah nomor tag di prompt',()=>{
  assert.equal(editor.value,'@image2 lalu @image1');
 });
 
-test('batas Hubmodel: 30 gambar boleh; audio 5 MB/30 dtk tidak berlaku untuk external',()=>{
+test('batas Hubmodel: 30 gambar boleh; audio 6 MB/30 dtk boleh, >30 dtk ditolak fallback Studio',()=>{
  const ctx=buildSandbox();
  const images=Array.from({length:11},(_,i)=>asset('img'+i,'image','G'+i+'.png'));
  ctx.items=images;
@@ -166,9 +166,11 @@ test('batas Hubmodel: 30 gambar boleh; audio 5 MB/30 dtk tidak berlaku untuk ext
  const tooMany=Array.from({length:31},(_,i)=>asset('img'+i,'image','G'+i+'.png'));
  ctx.items=tooMany;
  assert.throws(()=>vm.runInContext('sdAttachmentCheck(items)',ctx),/melebihi batas model/);
- // Audio 6 MB + 40 detik sekaligus: family external tidak dibatasi total.
- ctx.items=[asset('au1','audio','Narasi.mp3',{bytes:6*1024*1024,durationSeconds:40})];
+ // Audio 6 MB + 30 detik: lulus fallback Studio 30 detik; 40 detik ditolak.
+ ctx.items=[asset('au1','audio','Narasi.mp3',{bytes:6*1024*1024,durationSeconds:30})];
  assert.doesNotThrow(()=>vm.runInContext('sdAttachmentCheck(items)',ctx));
+ ctx.items=[asset('au1','audio','Narasi.mp3',{bytes:6*1024*1024,durationSeconds:40})];
+ assert.throws(()=>vm.runInContext('sdAttachmentCheck(items)',ctx),/30 detik/);
  // Tapi audio WAV tetap ditolak profil Hubmodel (hanya MP3).
  ctx.items=[asset('au2','audio','Narasi.wav',{mime:'audio/wav'})];
  assert.throws(()=>vm.runInContext('sdAttachmentCheck(items)',ctx),/REFERENCE_AUDIO_MP3_REQUIRED/);
