@@ -62,17 +62,24 @@
   // 1. Sesi & mode — konsol aktif + profil terverifikasi.
   if(!status)push('session','pending',txt('Memuat status video…','Loading video status…'));
   else if(status.paidBlockReason==='HUBMODEL_WALLET_UNVERIFIED')push('session','fail',txt('Saldo dompet dan tarif Hubmodel belum terverifikasi. Generate terkunci.','Hubmodel wallet and pricing are unverified. Generate is locked.'),fixView('team-dashboard'));
+  else if(status.paidBlockReason==='PILOT_NOT_ARMED')push('session','fail',txt('Aktifkan sakelar tes 1x di Dashboard Admin.','Enable the 1x test switch in Dashboard Admin.'),fixView('team-dashboard'));
   else if(!status.enabled)push('session','fail',msg('VIDEO_VIDEO_DISABLED'),fixView('provider-credit'));
   else if(!(status.capabilityVerified||status.credentialVerified))push('session','fail',msg('VIDEO_MODEL_PROFILE_UNVERIFIED'),fixView('provider-credit'));
   else push('session','pass','');
   // 2. Kunci & katalog — key aktif + model ada di katalog live key itu.
+  const knownModels=[...(status?.catalogModels||[]),...(status?.availableModels||[])];
   if(!status)push('key','pending',txt('Memuat status video…','Loading video status…'));
   else if(!status.configured)push('key','fail',msg('VIDEO_NO_ACTIVE_KEY'),fixView('credentials'));
   else if(!model)push('key','fail',txt('Pilih model video.','Choose a video model.'),{focus:'model',label:txt('Perbaiki','Fix')});
-  else if(!(status.catalogModels||status.availableModels||[]).includes(model))push('key','fail',msg('VIDEO_MODEL_NOT_AVAILABLE'),fixView('credentials'));
+  else if(!knownModels.includes(model))push('key','fail',msg('VIDEO_MODEL_NOT_AVAILABLE'),fixView('credentials'));
   else push('key','pass','');
   // 3. Route & slot — route aktif + mode cocok + slot tersedia (< 2 job).
   if(status?.paidBlockReason==='HUBMODEL_WALLET_UNVERIFIED')push('route','pending',txt('Hubmodel · menunggu kontrak resmi.','Hubmodel · awaiting verified contract.'),fixView('team-dashboard'));
+  else if(status?.teamPaidPilot){
+   if(openCount>=2)push('route','fail',msg('VIDEO_ACCOUNT_FULL'),fixView('history'));
+   else if(!status.enabled)push('route','pending',txt('Menunggu sakelar tes di Dashboard Admin.','Waiting for test switch in Dashboard Admin.'),fixView('team-dashboard'));
+   else push('route','pass','');
+  }
   else if(!control||!status)push('route','pending',txt('Memuat route…','Loading route…'));
   else if(!route||!route.enabled)push('route','fail',msg('VIDEO_ROUTE_DISABLED'),fixView('provider-credit'));
   else if(control.mode==='manual'&&control.manual&&control.manual!=='hubmodel')push('route','fail',msg('VIDEO_ROUTE_DISABLED'),fixView('provider-credit'));
@@ -98,11 +105,13 @@
   // 6. Harga & saldo — estimasi ≤ plafon; kredit route ≥ estimasi;
   //    saldo operator ≥ estimasi (dua kantong).
   if(status?.paidBlockReason==='HUBMODEL_WALLET_UNVERIFIED')push('price','fail',txt('Saldo dan tarif CNY belum terverifikasi.','CNY wallet and pricing are unverified.'),fixView('team-dashboard'));
+  else if(status?.teamPaidPilot&&!status.enabled)push('price','pending',txt('Aktifkan sakelar tes di Dashboard Admin.','Enable test switch in Dashboard Admin.'),fixView('team-dashboard'));
   else if(!preview)push('price','pending',txt('Menunggu estimasi…','Waiting for estimate…'));
   else{
    const quote=preview.estimate??preview.quote;
    if(quote==null)push('price','fail',msg('VIDEO_BUDGET_REQUIRED'),fixView('provider-credit'));
    else if(quote>50000)push('price','fail',msg('VIDEO_CLIP_BUDGET'),{focus:'duration',label:txt('Perbaiki','Fix')});
+   else if(status?.teamPaidPilot)push('price','pass',txt('Estimasi '+rp(quote),'Estimate '+rp(quote)));
    else if(!route)push('price','pending',txt('Memuat route…','Loading route…'));
    else if(route.credit<quote)push('price','fail',
      txt('Kredit route kurang '+rp(quote-route.credit)+' — isi lot lewat Provider & Kredit → Sync Deposit.',
