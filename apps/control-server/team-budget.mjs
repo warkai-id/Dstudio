@@ -11,6 +11,15 @@ import {IDR_PER_CNY} from './operator-view.mjs';
 
 const fail=(code,status=422)=>Object.assign(new Error(code),{code,status});
 const MAX_CENTS=100_000_000; // ¥1,000,000.00 safety ceiling
+const MAX_IDR=1_000_000_000;
+
+function parseIdr(raw){
+ const str=typeof raw==='number'?String(Math.round(raw)):typeof raw==='string'?raw.trim().replace(/[Rp\s.,]/gi,''):'';
+ if(!/^\d+$/.test(str))throw fail('BUDGET_AMOUNT_INVALID',422);
+ const idr=Number(str);
+ if(!Number.isSafeInteger(idr)||idr<=0||idr>MAX_IDR)throw fail('BUDGET_AMOUNT_INVALID',422);
+ return idr;
+}
 
 function parseCnyCents(raw){
  const str=typeof raw==='number'?String(raw):typeof raw==='string'?raw.trim().replace(',','.'):'';
@@ -69,7 +78,12 @@ export function createTeamBudgetStore({file,clock=()=>new Date().toISOString()}=
    return {
     configured:false,
     label:'Anggaran tim belum diatur',
-    currency:'CNY',
+    currency:'IDR',
+    idrPerCny:IDR_PER_CNY,
+    allocatedIdr:null,
+    spentIdr:null,
+    refundedIdr:null,
+    remainingIdr:null,
     allocatedCny:null,
     spentCny:null,
     refundedCny:null,
@@ -80,18 +94,27 @@ export function createTeamBudgetStore({file,clock=()=>new Date().toISOString()}=
    };
   }
   const allocatedCents=state.allocations.reduce((sum,a)=>sum+(Number(a?.amountCents)||0),0);
+  const allocatedIdr=state.allocations.reduce((sum,a)=>sum+(Number.isSafeInteger(a?.amountIdr)?a.amountIdr:Math.round(((Number(a?.amountCents)||0)/100)*IDR_PER_CNY)),0);
   const spentCents=Object.values(state.usages).reduce((sum,u)=>sum+(Number(u?.costCents)||0),0);
+  const spentIdr=Math.round((spentCents/100)*IDR_PER_CNY);
   const refundedCents=Object.values(state.refunds).reduce((sum,r)=>sum+(Number(r?.refundCents)||0),0);
+  const refundedIdr=Math.round((refundedCents/100)*IDR_PER_CNY);
   const remainingCents=allocatedCents-spentCents+refundedCents;
+  const remainingIdr=allocatedIdr-spentIdr+refundedIdr;
   return {
    configured:true,
    label:null,
-   currency:'CNY',
+   currency:'IDR',
+   idrPerCny:IDR_PER_CNY,
+   allocatedIdr,
+   spentIdr,
+   refundedIdr,
+   remainingIdr,
    allocatedCny:fmtCny(allocatedCents),
    spentCny:fmtCny(spentCents),
    refundedCny:fmtCny(refundedCents),
    remainingCny:fmtCny(remainingCents),
-   remainingIdrEstimate:Math.round((remainingCents/100)*IDR_PER_CNY),
+   remainingIdrEstimate:remainingIdr,
    updatedAt:state.updatedAt,
    canEdit:Boolean(canEdit),
   };
@@ -99,11 +122,18 @@ export function createTeamBudgetStore({file,clock=()=>new Date().toISOString()}=
 
  return Object.freeze({
   snapshot,
-  allocate({amountCny,note=''}={}){
-   const amountCents=parseCnyCents(amountCny);
+  allocate({amountIdr,amountCny,note=''}={}){
+   let idr,amountCents;
+   if(amountIdr!==undefined&&amountIdr!==null&&String(amountIdr).trim()!==''){
+    idr=parseIdr(amountIdr);
+    amountCents=Math.max(1,Math.round((idr/IDR_PER_CNY)*100));
+   }else{
+    amountCents=parseCnyCents(amountCny);
+    idr=Math.round((amountCents/100)*IDR_PER_CNY);
+   }
    const cleanNote=typeof note==='string'?note.trim().slice(0,120):'';
    const at=clock();
-   state.allocations.push({id:randomBytes(8).toString('hex'),amountCents,note:cleanNote,at});
+   state.allocations.push({id:randomBytes(8).toString('hex'),amountIdr:idr,amountCents,note:cleanNote,at});
    state.configured=true;
    state.updatedAt=at;
    save();

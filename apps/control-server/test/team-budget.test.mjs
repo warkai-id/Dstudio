@@ -140,33 +140,47 @@ test('team-budget HTTP: server enforces Admin-only writes, member read-only, 5+2
  assert.equal(persisted.data.canEdit,false);
 });
 
-test('team-budget UI: renders unconfigured text, remaining yuan for team, and hides edit form for non-admin',async()=>{
+test('team-budget UI: renders unconfigured text, Rupiah + auto Yuan for team, and hides edit form for non-admin',async()=>{
  const uiHtml=await readFile(new URL('../ui.html',import.meta.url),'utf8');
  assert.match(uiHtml,/id="team-budget-card"/);
  assert.match(uiHtml,/Sisa anggaran tim/);
  assert.match(uiHtml,/Anggaran tim belum diatur/);
+ assert.match(uiHtml,/Tambah alokasi \(Rp\)/);
+
+ // Rupiah input Rp10.000 -> otomatis ≈ ¥3,65 (kurs ¥1 = Rp2.742).
+ const root=await mkdtemp(join(tmpdir(),'dramasaku-budget-idr-'));
+ try{
+  const s=createTeamBudgetStore({file:join(root,'team-budget.json')});
+  const snap=s.allocate({amountIdr:10000});
+  assert.equal(snap.remainingIdr,10000);
+  assert.equal(snap.remainingCny,'3.65');
+ }finally{await rm(root,{recursive:true,force:true});}
 
  const appSrc=await readFile(new URL('../app.js',import.meta.url),'utf8');
  const start=appSrc.indexOf('function formatBudgetCny');
- const end=appSrc.indexOf('async function refreshTeamBudget()');
+ const end=appSrc.indexOf('$(\'team-budget-input\')');
  assert.ok(start>0&&end>start);
  const els={
   'team-budget-value':{textContent:''},
   'team-budget-detail':{textContent:''},
   'team-budget-form':{hidden:true},
+  'sd-budget-pill':{textContent:'',title:''},
+  'sd-budget-popover':{textContent:''},
  };
  const ctx={$:(id)=>els[id]||null};
  vm.runInNewContext(appSrc.slice(start,end)+' this.renderTeamBudget=renderTeamBudget;',ctx);
 
  ctx.renderTeamBudget({configured:false,canEdit:false});
  assert.equal(els['team-budget-value'].textContent,'Anggaran tim belum diatur');
+ assert.equal(els['sd-budget-pill'].textContent,'Sisa anggaran tim: Belum diatur');
  assert.equal(els['team-budget-form'].hidden,true);
 
- ctx.renderTeamBudget({configured:true,allocatedCny:'7.00',spentCny:'1.00',remainingCny:'6.00',remainingIdrEstimate:16452,canEdit:false});
- assert.equal(els['team-budget-value'].textContent,'¥6,00');
- assert.match(els['team-budget-detail'].textContent,/Alokasi ¥7,00 · Terpakai ¥1,00/);
+ ctx.renderTeamBudget({configured:true,allocatedIdr:10000,spentIdr:0,remainingIdr:10000,allocatedCny:'3.65',spentCny:'0.00',remainingCny:'3.65',canEdit:false});
+ assert.equal(els['team-budget-value'].textContent,'Rp10.000');
+ assert.match(els['team-budget-detail'].textContent,/≈ ¥3,65/);
+ assert.equal(els['sd-budget-pill'].textContent,'Sisa anggaran tim: Rp10.000 (≈ ¥3,65)');
  assert.equal(els['team-budget-form'].hidden,true);
 
- ctx.renderTeamBudget({configured:true,allocatedCny:'7.00',spentCny:'1.00',remainingCny:'6.00',remainingIdrEstimate:16452,canEdit:true});
+ ctx.renderTeamBudget({configured:true,allocatedIdr:10000,spentIdr:0,remainingIdr:10000,allocatedCny:'3.65',spentCny:'0.00',remainingCny:'3.65',canEdit:true});
  assert.equal(els['team-budget-form'].hidden,false);
 });

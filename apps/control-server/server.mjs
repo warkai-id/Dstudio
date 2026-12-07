@@ -292,7 +292,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
    if(req.method==='POST'&&p==='/api/team-budget/allocate'){
      if(!isAdmin)return fail(403,'ADMIN_REQUIRED');
      const body=await readJson(1024);
-     return await edit(async()=>send(200,teamBudget.allocate({amountCny:body?.amountCny,note:body?.note})));
+     return await edit(async()=>send(200,teamBudget.allocate({amountIdr:body?.amountIdr,amountCny:body?.amountCny,note:body?.note})));
    }
    if(req.method==='POST'&&p==='/api/team-budget/usage'){
      if(!isAdmin)return fail(403,'ADMIN_REQUIRED');

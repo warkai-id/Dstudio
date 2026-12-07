@@ -55,6 +55,7 @@ async function refresh(){const session=await api('/api/session');csrf=session.cs
   if(session.authenticated){await Promise.all([refreshDemo(),refreshSlots(),refreshTeamBudget(),sdLoad(),keyPoolsLoad()]);}
 }
 function formatBudgetCny(str){return '¥'+String(str).replace('.',',');}
+function formatBudgetIdr(n){return 'Rp'+Math.round(Number(n)||0).toLocaleString('id-ID');}
 function renderTeamBudget(data){
  const val=$('team-budget-value'),det=$('team-budget-detail'),form=$('team-budget-form');
  const pill=$('sd-budget-pill'),pop=$('sd-budget-popover');
@@ -64,17 +65,27 @@ function renderTeamBudget(data){
   if(pill){pill.textContent='Sisa anggaran tim: Belum diatur';pill.title='Anggaran tim belum diatur';}
   if(pop)pop.textContent='Anggaran tim belum diatur oleh Admin.';
  }else{
-  const rem=formatBudgetCny(data.remainingCny);
-  const rp=Number.isFinite(data.remainingIdrEstimate)?` ≈ Rp${data.remainingIdrEstimate.toLocaleString('id-ID')}`:'';
-  const spent=data.spentCny&&data.spentCny!=='0.00'?` · Terpakai ${formatBudgetCny(data.spentCny)}`:'';
-  const summary=`Alokasi ${formatBudgetCny(data.allocatedCny)}${spent}${rp}`;
-  if(val)val.textContent=rem;
+  const remRp=formatBudgetIdr(data.remainingIdr??data.remainingIdrEstimate??0);
+  const remCny=formatBudgetCny(data.remainingCny);
+  const allocRp=formatBudgetIdr(data.allocatedIdr??0);
+  const spentPart=data.spentIdr>0?` · Terpakai ${formatBudgetIdr(data.spentIdr)}`:'';
+  const summary=`≈ ${remCny} · Alokasi ${allocRp}${spentPart}`;
+  if(val)val.textContent=remRp;
   if(det)det.textContent=summary;
-  if(pill){pill.textContent=`Sisa anggaran tim: ${rem}`;pill.title=`Sisa ${rem} (${summary})`;}
-  if(pop)pop.textContent=`Sisa anggaran tim: ${rem} (${summary}). Anggaran bersama tim, bukan saldo penyedia.`;
+  if(pill){pill.textContent=`Sisa anggaran tim: ${remRp} (≈ ${remCny})`;pill.title=`Sisa ${remRp} (${summary})`;}
+  if(pop)pop.textContent=`Sisa anggaran tim: ${remRp} (${summary}). Anggaran bersama tim, bukan saldo penyedia.`;
  }
  if(form)form.hidden=!data?.canEdit;
 }
+$('team-budget-input')?.addEventListener?.('input',()=>{
+ const raw=($('team-budget-input')?.value||'').replace(/[Rp\s.,]/gi,'');
+ const prev=$('team-budget-preview');
+ if(!prev)return;
+ const idr=Number(raw);
+ if(!raw||!Number.isFinite(idr)||idr<=0){prev.textContent='';return;}
+ const cny=(idr/2742).toFixed(2).replace('.',',');
+ prev.textContent=`Otomatis: ≈ ¥${cny}`;
+});
 $('sd-budget-pill')?.addEventListener?.('click',()=>{
  const pop=$('sd-budget-popover'),pill=$('sd-budget-pill');
  if(!pop||!pill)return;
@@ -86,18 +97,19 @@ async function refreshTeamBudget(){
 }
 $('team-budget-form')?.addEventListener?.('submit',async(e)=>{
  e.preventDefault();
- const input=$('team-budget-input'),btn=$('team-budget-submit'),msg=$('team-budget-message');
- const amountCny=(input?.value||'').trim();
- if(!amountCny)return;
+ const input=$('team-budget-input'),btn=$('team-budget-submit'),msg=$('team-budget-message'),prev=$('team-budget-preview');
+ const amountIdr=(input?.value||'').trim();
+ if(!amountIdr)return;
  if(btn)btn.disabled=true;
  if(msg)msg.textContent='Menyimpan alokasi…';
  try{
-  const updated=await api('/api/team-budget/allocate',{method:'POST',body:{amountCny}});
+  const updated=await api('/api/team-budget/allocate',{method:'POST',body:{amountIdr}});
   renderTeamBudget(updated);
   if(input)input.value='';
-  if(msg)msg.textContent='Alokasi ditambahkan.';
+  if(prev)prev.textContent='';
+  if(msg)msg.textContent=`Alokasi ditambahkan (≈ ${formatBudgetCny(updated.allocatedCny)}).`;
  }catch(err){
-  if(msg)msg.textContent=err.message==='ADMIN_REQUIRED'?'Hanya Admin yang dapat menambah alokasi.':'Periksa nominal yuan (contoh: 5 atau 2.50).';
+  if(msg)msg.textContent=err.message==='ADMIN_REQUIRED'?'Hanya Admin yang dapat menambah alokasi.':'Masukkan nominal rupiah bulat (contoh: 10000).';
  }finally{if(btn)btn.disabled=false;}
 });
 async function refreshDemo(){const d=await api('/api/demo/state');$('stage').textContent=stages[d.step]||d.step;$('shots').textContent=String(d.plan?.shots?.length??'—');
