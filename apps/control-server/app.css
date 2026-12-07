@@ -242,9 +242,10 @@ body[data-team-dashboard="true"] #keypool-form{display:block!important}
  .gategrid{grid-template-columns:1fr}
  .sectiontitle{flex-wrap:wrap}
 }
-.team-budget-form{margin-top:10px;display:grid;gap:6px;min-width:0}
+#team-budget-card{min-width:0;overflow:visible}
+.team-budget-form{margin-top:10px;display:grid;gap:6px;min-width:0!important;width:100%}
 .team-budget-row{display:flex;gap:6px;align-items:center}
-.team-budget-row input{padding:7px 9px;font-size:12px;min-width:0}
+.team-budget-row input{padding:7px 9px;font-size:12px;min-width:0;flex:1}
 .team-budget-row button{padding:7px 10px;font-size:11px;white-space:nowrap}
 #sd-modelhint{font-size:17px;font-weight:700;color:#fafafa;margin:10px 0 6px;letter-spacing:-.2px}
 .video-compose-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}

@@ -24,8 +24,12 @@
   current=control;
   forms.hidden=control.configured!==true;
   receipt.hidden=!control.pending;
+  const isHt=control.estimateCny==='1.50';
+  const pilotLabel=isHt?'HT 2.5 480p, 5 detik':'Seedance S 720p, 5 detik';
+  const availRp=Math.round((Number(control.availableCny)||0)*2742).toLocaleString('id-ID');
+  const estRp=Math.round((Number(control.estimateCny)||0)*2742).toLocaleString('id-ID');
   document.getElementById('team-paid-budget').textContent=control.configured
-    ? `Alokasi tersedia ¥${control.availableCny} · Seedance S 720p, 5 detik: estimasi ¥${control.estimateCny} · bukan saldo live${control.pending?' · dana ditahan: ¥'+(control.pending.cents/100).toFixed(2):''}${control.receipt?' · '+(receiptLabels[control.receipt.outcome]||'Pencocokan Admin')+': ¥'+control.receipt.actualCny:''}`
+    ? `Alokasi tersedia Rp${availRp} (≈ ¥${String(control.availableCny).replace('.',',')}) · ${pilotLabel}: perkiraan Rp${estRp} (≈ ¥${String(control.estimateCny).replace('.',',')})${control.pending?' · ditahan: ¥'+(control.pending.cents/100).toFixed(2):''}${control.receipt?' · '+(receiptLabels[control.receipt.outcome]||'Pencocokan Admin')+': ¥'+control.receipt.actualCny:''}`
     : '';
   toggle.checked=control.enabled===true;
   toggle.disabled=!(control.canEnable||control.enabled);
@@ -49,8 +53,18 @@
  }
  toggle.addEventListener('change',async()=>{
   const enabled=toggle.checked;toggle.disabled=true;
-  try{if(enabled&&!confirm('Buka satu tes Seedance S 720p, 5 detik? Menyalakan sakelar tidak mengirim job. Estimasi ¥1,75 bukan batas tagihan provider.')){render(current);return;}render(await api('/api/hubmodel/paid-control',{method:'POST',body:{enabled}}));await sdRenderLiveJobs({selectAvailableModel:enabled});}
+  const isHt=current?.estimateCny==='1.50';
+  const msg=isHt?'Buka satu tes HT 2.5 480p, 5 detik? Menyalakan sakelar tidak mengirim job. Perkiraan Rp4.113 (≈ ¥1,50).':'Buka satu tes Seedance S 720p, 5 detik? Menyalakan sakelar tidak mengirim job. Estimasi ¥1,75 bukan batas tagihan provider.';
+  try{if(enabled&&!confirm(msg)){render(current);return;}render(await api('/api/hubmodel/paid-control',{method:'POST',body:{enabled}}));await sdRenderLiveJobs({selectAvailableModel:enabled});}
   catch{await refreshWallet();}
+ });
+ const idrInput=document.getElementById('team-paid-idr');
+ const idrPrev=document.getElementById('team-paid-idr-preview');
+ idrInput?.addEventListener('input',()=>{
+  const raw=(idrInput.value||'').replace(/[Rp\s.,]/gi,'');
+  const n=Number(raw);
+  if(!raw||!Number.isFinite(n)||n<=0){if(idrPrev)idrPrev.textContent='';return;}
+  if(idrPrev)idrPrev.textContent=`Otomatis: ≈ ¥${(n/2742).toFixed(2).replace('.',',')}`;
  });
  for(const [id,path] of [['team-paid-deposit','paid-allocation'],['team-paid-receipt','paid-receipt']]){
   document.getElementById(id).addEventListener('submit',async e=>{
@@ -58,10 +72,20 @@
    const form=e.currentTarget,button=form.querySelector('button[type=submit]');
    if(button.disabled)return;
    const body=Object.fromEntries(new FormData(form));
+   if(id==='team-paid-deposit'){
+    const rawIdr=String(body.amountIdr||'').replace(/[Rp\s.,]/gi,'');
+    const n=Number(rawIdr);
+    if(rawIdr&&Number.isFinite(n)&&n>0){
+     body.amountCny=(n/2742).toFixed(2);
+     delete body.amountIdr;
+    }
+    const cleanRef=String(body.topupRef||'').trim().replace(/[^a-zA-Z0-9._-]+/g,'-');
+    body.topupRef=cleanRef.length>=5?cleanRef:`PILOT-${Date.now()}`;
+   }
    if(id==='team-paid-receipt'){if(!current?.pending)return;body.jobId=current.pending.id;}
    button.disabled=true;
-   try{render(await api('/api/hubmodel/'+path,{method:'POST',body}));notice.textContent='Tersimpan.';form.reset();}
-   catch(err){notice.textContent='Belum tersimpan: '+err.message+'. Periksa hasil di Hubmodel, nominal, referensi, dan Task ID.';}
+   try{render(await api('/api/hubmodel/'+path,{method:'POST',body}));notice.textContent='Alokasi tersimpan.';form.reset();if(idrPrev)idrPrev.textContent='';}
+   catch(err){notice.textContent='Belum tersimpan: '+err.message+'. Periksa nominal dan referensi.';}
    finally{button.disabled=false;}
   });
  }
