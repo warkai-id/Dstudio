@@ -3,7 +3,26 @@ export const IMAGE_MODELS = Object.freeze([
   {
     id: "gpt-image-2",
     label: "GPT Image 2",
-    sizes: ["1024x1024"],
+    sizes: [
+      "1024x1024",
+      "1536x864",
+      "864x1536",
+      "1280x960",
+      "960x1280",
+      "1536x1024",
+      "1024x1536",
+      "1680x720",
+    ],
+    ratios: Object.freeze({
+      "1:1": ["1024x1024"],
+      "16:9": ["1536x864"],
+      "9:16": ["864x1536"],
+      "4:3": ["1280x960"],
+      "3:4": ["960x1280"],
+      "3:2": ["1536x1024"],
+      "2:3": ["1024x1536"],
+      "21:9": ["1680x720"],
+    }),
     maxReferences: 10,
     maxReferenceBytes: 20 * 1024 * 1024,
     sourceUrls: [

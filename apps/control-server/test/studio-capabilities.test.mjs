@@ -72,9 +72,9 @@ function catalogFetch(catalogsBySecret) {
   };
 }
 
-test("Router A: tanpa key Creative, memakai key Video provider aktif", async (t) => {
+test("Isolasi kunci Foto: tanpa key Creative, layanan gambar TIDAK fallback ke key Video", async (t) => {
   const pools = await fixturePools(t);
-  const key = await pools.add({
+  await pools.add({
     group: "video",
     provider: "hubmodel",
     label: "Video-only fixture",
@@ -89,10 +89,10 @@ test("Router A: tanpa key Creative, memakai key Video provider aktif", async (t)
     routeProviders: () => ["hubmodel"],
   });
   const status = await cap.status();
-  assert.equal(status.provider, "hubmodel");
-  assert.equal(status.group, "video");
-  assert.deepEqual(status.models, ["gpt-image-2"]);
-  assert.equal((await cap.select({ service: "image" })).id, key.id);
+  assert.equal(status.configured, false);
+  assert.equal(status.provider, null);
+  assert.deepEqual(status.models, []);
+  assert.equal(await cap.select({ service: "image" }), null);
 });
 
 test("Router A: key aktif tanpa model gambar jatuh ke key berikut yang punya", async (t) => {
@@ -159,12 +159,12 @@ test("Router A: tidak ada key bermodel -> no_available_key, bukan diam-diam prov
   assert.equal(await cap.select({ service: "image" }), null);
 });
 
-test("Routing per-key: provider rute tanpa key jatuh kembali ke hubmodel", async (t) => {
+test("Routing per-key: provider rute tanpa key jatuh kembali ke hubmodel (key Foto/creative)", async (t) => {
   const pools = await fixturePools(t);
   const hubKey = await pools.add({
-    group: "video",
+    group: "creative",
     provider: "hubmodel",
-    label: "Hubmodel video fixture",
+    label: "Hubmodel photo fixture",
     secret: "router-a-hubmodel-fallback-fixture-not-real",
     dailyLimit: 5,
   });

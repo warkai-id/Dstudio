@@ -119,6 +119,6 @@ test('UI sdCatalogPriceEstimate renders clean one-line estimate without technica
 
  const uiHtml=await readFile(new URL('../ui.html',import.meta.url),'utf8');
  assert.doesNotMatch(uiHtml,/Rp548\/gambar/);
- assert.match(uiHtml,/Harga belum tersedia/);
+ assert.match(uiHtml,/Belum ada model Foto aktif/);
  assert.match(uiHtml,/Pembuatan gambar AI belum tersedia/);
 });

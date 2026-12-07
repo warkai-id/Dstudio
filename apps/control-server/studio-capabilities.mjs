@@ -10,6 +10,7 @@ import { IMAGE_MODELS } from "../../packages/providers/src/image-plan.mjs";
 // model gambar sampai Fase 0 mencatat katalognya (lihat spec Router A).
 const IMAGE_MODELS_BY_PROVIDER = Object.freeze({ hubmodel: IMAGE_MODELS });
 const CREATIVE_GROUPS = ["creative", "video"];
+const IMAGE_ONLY_GROUPS = ["creative"];
 export function isLlmModel(model) {
   return (
     typeof model === "string" &&
@@ -34,14 +35,15 @@ export function createStudioCapabilities({
     }),
     cache = new Map(),
     pending = new Map();
-  async function candidates() {
+  async function candidates(service) {
     let providers = routeProviders() || [];
     providers = [...new Set(providers.filter((p) => typeof p === "string"))];
     if (!providers.length) providers = ["hubmodel"];
+    const groups = service === "image" ? IMAGE_ONLY_GROUPS : CREATIVE_GROUPS;
     const collect = async (list) => {
       const out = [];
       for (const provider of list)
-        for (const group of CREATIVE_GROUPS) {
+        for (const group of groups) {
           const { selected } = await keyPools.preview(group, provider);
           if (selected) out.push({ ...selected, group, provider });
         }
@@ -58,7 +60,7 @@ export function createStudioCapabilities({
   // katalog live-nya berisi model untuk layanan itu yang dikembalikan
   // (fallback antar provider per A3); tanpa service, key pertama yang ada.
   async function select({ service } = {}) {
-    const list = await candidates();
+    const list = await candidates(service);
     if (!service) return list[0] ?? null;
     for (const key of list) {
       const result = await check(key);

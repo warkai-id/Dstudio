@@ -59,7 +59,7 @@ test('image HTTP: status live, generate hold -> settle Rp548 -> aset tersimpan',
  const h=await httpHarness();try{
   const status=await h.auth('/api/image/status');
   assert.equal(status.status,200);assert.equal(status.json.configured,false,'belum ada key: belum terkonfigurasi');
-  const keyRes=await h.auth('/api/key-pools',{group:'video',provider:'hubmodel',label:'Hubmodel',secret:'mock-hubmodel-image-secret-123456',dailyLimit:100,priority:1});
+  const keyRes=await h.auth('/api/key-pools',{group:'creative',provider:'hubmodel',label:'Hubmodel Foto',secret:'mock-hubmodel-image-secret-123456',dailyLimit:100,priority:1});
   assert.equal(keyRes.status,201);
   const status2=await h.auth('/api/image/status');
   assert.equal(status2.json.configured,true);assert.equal(status2.json.liveAvailable,true);assert.deepEqual(status2.json.models,['gpt-image-2']);
@@ -80,7 +80,7 @@ test('image HTTP: status live, generate hold -> settle Rp548 -> aset tersimpan',
 });
 test('image HTTP: tanpa consent 403; timeout ambigu mempertahankan hold tanpa submit ulang',async()=>{
  const h=await httpHarness({imageFetch:async()=>{throw Error('provider down');}});try{
-  await h.auth('/api/key-pools',{group:'video',provider:'hubmodel',label:'Hubmodel',secret:'mock-hubmodel-image-secret-123456',dailyLimit:100,priority:1});
+  await h.auth('/api/key-pools',{group:'creative',provider:'hubmodel',label:'Hubmodel Foto',secret:'mock-hubmodel-image-secret-123456',dailyLimit:100,priority:1});
   await h.auth('/api/credits/fund',{owner:'local-admin',kind:'allocation',amount:10000,reference:'TES-IMG-002'});
   const noConsent=await h.auth('/api/images/generate',{input:{model:'gpt-image-2',prompt:'x'},consent:'NO'});
   assert.equal(noConsent.status,403);assert.equal(noConsent.json.error,'PAID_CONSENT_REQUIRED');
@@ -103,7 +103,7 @@ test('image HTTP restores received output on reload after gallery storage failur
   return Response.json({data:[{b64_json:pngB64}]});
  }});
  try{
-  await h.auth('/api/key-pools',{group:'video',provider:'hubmodel',label:'Fixture',secret:'mock-hubmodel-recovery-fixture'});
+  await h.auth('/api/key-pools',{group:'creative',provider:'hubmodel',label:'Fixture Foto',secret:'mock-hubmodel-recovery-fixture'});
   await h.auth('/api/credits/fund',{owner:'local-admin',kind:'allocation',amount:10000,reference:'FIXTURE-RECOVERY'});
   const result=await h.auth('/api/images/generate',{input:{model:'gpt-image-2',prompt:'Test recovery'},consent:'I_ACCEPT_PROVIDER_CHARGES'});
   assert.equal(result.status,202);assert.equal(result.json.state,'result_received');

@@ -10,15 +10,102 @@
     import("/workflow-core/index.mjs"),
     import("/workflow-core/image.mjs"),
   ]);
-  const MODEL = "gpt-image-2";
-  const SIZE = "1024x1024";
-  const PRICE_RP = 548;
+  const DEFAULT_RATIOS = {
+    "1:1": ["1024x1024"],
+    "16:9": ["1536x864"],
+    "9:16": ["864x1536"],
+    "4:3": ["1280x960"],
+    "3:4": ["960x1280"],
+    "3:2": ["1536x1024"],
+    "2:3": ["1024x1536"],
+    "21:9": ["1680x720"],
+  };
   let live = null,
     sending = false;
   let slots = [{ assetId: null }],
     projectId,
     uploading = 0;
   let lastResult = null;
+  function availableModelSpecs() {
+    if (Array.isArray(live?.modelSpecs) && live.modelSpecs.length) return live.modelSpecs;
+    const ids = (live?.models || []).map((m) => (typeof m === "string" ? m : m.id)).filter(Boolean);
+    return ids.map((id) => ({
+      id,
+      label: id === "gpt-image-2" ? "GPT Image 2" : id,
+      sizes: Object.values(DEFAULT_RATIOS).flat(),
+      ratios: DEFAULT_RATIOS,
+    }));
+  }
+  function selectedModelSpec() {
+    const specs = availableModelSpecs();
+    const val = $("image-model")?.value || "";
+    return specs.find((m) => m.id === val) || null;
+  }
+  function syncModelControls() {
+    const modelEl = $("image-model"),
+      ratioEl = $("image-ratio"),
+      sizeEl = $("image-output-size");
+    if (!modelEl || !ratioEl || !sizeEl) return;
+    const specs = availableModelSpecs();
+    const prevModel = modelEl.value,
+      prevRatio = ratioEl.value,
+      prevSize = sizeEl.value;
+    modelEl.replaceChildren();
+    if (!specs.length) {
+      const opt = internalNode("option", "Belum ada model Foto aktif");
+      opt.value = "";
+      modelEl.append(opt);
+      modelEl.disabled = true;
+      ratioEl.replaceChildren(Object.assign(internalNode("option", "—"), { value: "" }));
+      ratioEl.disabled = true;
+      sizeEl.replaceChildren(Object.assign(internalNode("option", "—"), { value: "" }));
+      sizeEl.disabled = true;
+      return;
+    }
+    for (const m of specs) {
+      const opt = internalNode("option", m.label || m.id);
+      opt.value = m.id;
+      modelEl.append(opt);
+    }
+    modelEl.disabled = false;
+    modelEl.value = specs.some((m) => m.id === prevModel) ? prevModel : specs[0].id;
+    const current = specs.find((m) => m.id === modelEl.value) || specs[0];
+    const ratioMap = current.ratios && Object.keys(current.ratios).length ? current.ratios : { "1:1": current.sizes || ["1024x1024"] };
+    const ratioKeys = Object.keys(ratioMap);
+    ratioEl.replaceChildren();
+    for (const r of ratioKeys) {
+      const opt = internalNode("option", r);
+      opt.value = r;
+      ratioEl.append(opt);
+    }
+    ratioEl.disabled = ratioKeys.length < 2;
+    ratioEl.value = ratioKeys.includes(prevRatio) ? prevRatio : ratioKeys[0];
+    syncResolutionForRatio(current, ratioMap, prevSize);
+  }
+  function syncResolutionForRatio(specObj, ratioMap, prevSize) {
+    const ratioEl = $("image-ratio"),
+      sizeEl = $("image-output-size");
+    if (!ratioEl || !sizeEl) return;
+    const map = ratioMap || specObj?.ratios || { "1:1": specObj?.sizes || ["1024x1024"] };
+    const sizesForRatio = map[ratioEl.value] || specObj?.sizes || ["1024x1024"];
+    sizeEl.replaceChildren();
+    for (const sz of sizesForRatio) {
+      const opt = internalNode("option", sz);
+      opt.value = sz;
+      sizeEl.append(opt);
+    }
+    sizeEl.disabled = sizesForRatio.length < 2;
+    sizeEl.value = sizesForRatio.includes(prevSize) ? prevSize : sizesForRatio[0];
+  }
+  const proToggle = $("image-professional-toggle"),
+    proPanel = $("image-professional-settings");
+  if (proToggle && proPanel) {
+    proToggle.onclick = () => {
+      const opening = proPanel.hidden;
+      proPanel.hidden = !opening;
+      proToggle.setAttribute("aria-expanded", String(opening));
+    };
+  }
   const select = (id, label, values, selected) => {
     const box = internalNode("div"),
       caption = internalNode("label", label);
@@ -57,9 +144,7 @@
     return compileImagePrompt($("image-prompt").value, spec(), resolve);
   }
   function modelAvailable() {
-    return (live?.models || []).some(
-      (m) => (typeof m === "string" ? m : m.id) === MODEL,
-    );
+    return !!selectedModelSpec();
   }
   function preview() {
     const hasPrompt = !!$("image-prompt").value.trim();
@@ -79,6 +164,7 @@
       !modelAvailable() ||
       !hasPrompt ||
       !!error;
+    if ($("image-generate")) $("image-generate").disabled = !hasPrompt || !!uploading;
   }
   function message(e) {
     return (
@@ -380,10 +466,11 @@
       const status = await api("/api/image/status");
       if (owner !== projectId) return;
       live = status;
+      syncModelControls();
       const history=await api('/api/images/jobs');
       if(owner!==projectId)return;
       const pending=history.jobs?.find(j=>['submission_unknown','result_received'].includes(j.state));
-      if(pending)$("image-status").textContent=pending.state==='submission_unknown'?'Status provider belum pasti. Jangan Generate ulang; penanggung jawab perlu memeriksa job '+pending.id:'Hasil provider diterima; Studio sedang memulihkan aset. Jangan Generate ulang. Job '+pending.id;
+      if(pending)$("image-status").textContent=pending.state==='submission_unknown'?'Status gambar belum pasti. Jangan kirim ulang.':'Hasil gambar diterima; sedang memulihkan aset.';
       const latest=latestStudioResult(history.jobs,j=>j.state);
       if(latest?.state==='ready')showResult(sdAssets.find(a=>a.id===latest.assetId),latest.updatedAt);
       else if(latest?.state==='failed'&&!pending){
@@ -396,10 +483,17 @@
         lastResult=null;
         const hint=document.createElement("p");hint.className="hint";hint.textContent="Hasil gambar tampil selama 60 menit. Hasil tersimpan dapat dilihat di Aset (72 jam).";
         $("image-result").replaceChildren(hint);
+        if (!status.liveAvailable || !modelAvailable()) {
+          $("image-status").textContent = "Pembuatan gambar AI belum tersedia.";
+        } else {
+          $("image-status").textContent = "Siap membuat gambar.";
+        }
       }
-      $("image-engine-status").textContent = status.liveAvailable
-        ? "Generate gambar siap · " + MODEL + " · " + SIZE
-        : "Pembuatan gambar AI belum tersedia.";
+      if ($("image-engine-status")) {
+        $("image-engine-status").textContent = status.liveAvailable && modelAvailable()
+          ? "Siap membuat gambar."
+          : "Pembuatan gambar AI belum tersedia.";
+      }
       paint();
     } catch (e) {
       $("image-engine-status").textContent = message(e);
@@ -428,14 +522,16 @@
   // (pola yang sama dengan handler lama di app.js), lalu satu POST sinkron.
   // Tidak ada polling job: server mengembalikan 201 {asset, charged} sekali jalan.
   $("image-generate-ai").onclick = async () => {
-    if (sending || uploading) return;
+    const activeModel = selectedModelSpec();
+    if (sending || uploading || !live?.liveAvailable || !activeModel) return;
     sending = true;
     paint();
     try {
+      const selectedSize = $("image-output-size")?.value || activeModel.sizes?.[0] || "1024x1024";
       const input = {
-        model: MODEL,
+        model: activeModel.id,
         prompt: compiled(),
-        size: SIZE,
+        size: selectedSize,
         references: spec().references,
       };
       const body = { input, consent: "I_ACCEPT_PROVIDER_CHARGES" };
@@ -444,25 +540,23 @@
       } else if (
         !confirm(
           "Hasilkan SATU gambar melalui " +
-            MODEL +
-            " dengan " +
+            (activeModel.label || activeModel.id) +
+            " (" +
+            selectedSize +
+            ") dengan " +
             input.references.length +
-            " referensi? Biaya Rp" +
-            PRICE_RP +
-            ".",
+            " referensi?",
         )
       )
         return;
-      const { asset, charged, jobId, state } = await api("/api/images/generate", {
+      const { asset, jobId, state } = await api("/api/images/generate", {
         method: "POST",
         body,
       });
-      if(state==='result_storage_failed'){ $("image-status").textContent="Provider mengembalikan hasil, tetapi penyimpanan Studio gagal. Jangan Generate ulang; hubungi penanggung jawab. Job "+jobId; return; }
-      if(state==='result_received'){ $("image-status").textContent="Provider sudah mengembalikan hasil. Aset menunggu pemulihan lokal; jangan Generate ulang. Job "+jobId; return; }
+      if(state==='result_storage_failed'){ $("image-status").textContent="Penyimpanan hasil gagal. Jangan kirim ulang. Job "+jobId; return; }
+      if(state==='result_received'){ $("image-status").textContent="Hasil diterima; sedang memulihkan aset. Jangan kirim ulang. Job "+jobId; return; }
       showResult(asset);
-      studioNotice("image-status","Gambar AI tersimpan di Aset. Biaya Rp" +
-        (charged ?? PRICE_RP) +
-        " tercatat di Pengelolaan Kredit.");
+      studioNotice("image-status","Gambar AI tersimpan di Aset (72 jam).");
       await sdRefresh();
     } catch (e) {
       if(e.message==='IMAGE_SUBMISSION_UNKNOWN')$("image-status").textContent="Status provider belum dapat dipastikan. Jangan Generate ulang; minta penanggung jawab memeriksa job.";
@@ -528,6 +622,15 @@
     "image-prompt",
   ])
     $(id).addEventListener("input", preview);
+  $("image-model")?.addEventListener("change", () => {
+    syncModelControls();
+    preview();
+  });
+  $("image-ratio")?.addEventListener("change", () => {
+    syncResolutionForRatio(selectedModelSpec(), null, $("image-output-size")?.value);
+    preview();
+  });
+  $("image-output-size")?.addEventListener("change", preview);
   $("image-from-plan").addEventListener("click", preview);
   $("image-copy-prompt").onclick = async () => {
     try {

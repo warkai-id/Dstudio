@@ -30,6 +30,7 @@ import {openCredits} from './credit-ledger.mjs';
 import {evaluateAutoApprove,autoApproveReasonText,autoApproveFundReason} from './auto-approve.mjs';
 import {videoCatalog} from '../../packages/providers/src/video-plan.mjs';
 import {modelShortInfo,hubmodelVideoPrice,hubmodelPricingContract,IDR_PER_CNY} from './operator-view.mjs';
+import {IMAGE_MODELS} from '../../packages/providers/src/image-plan.mjs';
 import {createImageEngine} from './image-engine.mjs';
 import {testVideoLocally} from './video-local-test.mjs';
 import {createProductionStore} from './production.mjs';
@@ -584,7 +585,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
      const input=await readJson(90_000);if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['project','replace','expectedCurrentInputHash'].includes(k)))return fail(422,'PROJECT_IMPORT_INVALID');
      const imported=await edit(()=>workspace.importPortable(input.project,{replace:input.replace===true,expectedCurrentInputHash:input.expectedCurrentInputHash??null}));return send(200,{workspace:imported});
    }
-   if(req.method==='GET'&&p==='/api/image/status'){const st=await studioCapabilities.status({service:'image'});const live=st.configured&&st.state==='connected'&&st.models.length>0;return send(200,{liveAvailable:!internalTeam&&live,configured:st.configured,provider:st.provider,models:st.models,paidCalls:!!(!internalTeam&&managedVideo&&live),reason:internalTeam?'HUBMODEL_WALLET_UNVERIFIED':live?'':st.configured?'IMAGE_MODEL_NOT_AVAILABLE':'IMAGE_NO_ACTIVE_KEY'});}
+   if(req.method==='GET'&&p==='/api/image/status'){const st=await studioCapabilities.status({service:'image'});const live=st.configured&&st.state==='connected'&&st.models.length>0;const modelSpecs=IMAGE_MODELS.filter(m=>st.models.includes(m.id)).map(m=>({id:m.id,label:m.label,sizes:m.sizes,ratios:m.ratios||{'1:1':m.sizes},maxReferences:m.maxReferences}));return send(200,{liveAvailable:!internalTeam&&live,configured:st.configured,provider:st.provider,models:st.models,modelSpecs,paidCalls:!!(!internalTeam&&managedVideo&&live),reason:internalTeam?'HUBMODEL_WALLET_UNVERIFIED':live?'':st.configured?'IMAGE_MODEL_NOT_AVAILABLE':'IMAGE_NO_ACTIVE_KEY'});}
    if(req.method==='GET'&&p==='/api/images/jobs'){const projectId=await currentProject();return send(200,{jobs:(await imageResults.recoverAll()).filter(j=>!j.projectId||j.projectId===projectId)});}
    if(req.method==='POST'&&p==='/api/images/generate'){
      if(!credits)return fail(409,'CREDIT_UNAVAILABLE');
