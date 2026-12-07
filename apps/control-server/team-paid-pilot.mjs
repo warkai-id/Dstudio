@@ -2,13 +2,15 @@ import { DatabaseSync } from 'node:sqlite';
 import { closeSync, openSync } from 'node:fs';
 export const PILOT_MODEL='seedance2.5-S（全参考）';
 export const PILOT_CENTS=175;
+export const HT_PILOT_MODEL='seedance-2.5-HT（满血·官链）';
+export const HT_PILOT_CENTS=150;
 const fail=(code,status=409)=>Object.assign(Error(code),{code,status});
 function cents(value){
  if(typeof value!=='string'||!/^\d{1,6}(?:\.\d{1,2})?$/.test(value))throw fail('PILOT_CNY_INVALID',422);
  const [whole,decimal='']=value.split('.');
  return Number(whole)*100+Number(decimal.padEnd(2,'0'));
 }
-export function openTeamPaidPilot(file){
+export function openTeamPaidPilot(file,{pilotCents=PILOT_CENTS,estimateCny='1.75'}={}){
  closeSync(openSync(file,'a',0o600));
  const db=new DatabaseSync(file);
  db.exec(`PRAGMA busy_timeout=3000;
@@ -25,7 +27,7 @@ export function openTeamPaidPilot(file){
  const armKey=()=>permission&&!permission.job&&permission.until>Date.now()?permission.keyId:null;
  return {
   pending,available,armKey,
-  snapshot(){return {availableCny:(available()/100).toFixed(2),allocationSource:'admin_manual',estimateCny:'1.75',pending:pending(),enabled:!!armKey()};},
+  snapshot(){return {availableCny:(available()/100).toFixed(2),allocationSource:'admin_manual',estimateCny,pending:pending(),enabled:!!armKey()};},
   deposit({amountCny,topupRef}={}){
    const n=cents(amountCny);
    if(!n||typeof topupRef!=='string'||! /^[a-zA-Z0-9._-]{5,80}$/.test(topupRef))throw fail('PILOT_DEPOSIT_INVALID',422);
@@ -33,11 +35,11 @@ export function openTeamPaidPilot(file){
    if(old&&old.cents!==n)throw fail('PILOT_DEPOSIT_CONFLICT');
    if(!old)db.prepare('INSERT INTO deposits(ref,cents) VALUES(?,?)').run(topupRef,n);
   },
-  arm(keyId){if(pending()||available()<PILOT_CENTS)throw fail('PILOT_BUDGET_OR_PENDING'); permission={keyId,until:Date.now()+10*60_000,job:null};},
+  arm(keyId){if(pending()||available()<pilotCents)throw fail('PILOT_BUDGET_OR_PENDING'); permission={keyId,until:Date.now()+10*60_000,job:null};},
   disable(){permission=null;},
   hold(id){
-   if(!armKey()||pending()||available()<PILOT_CENTS)throw fail('PILOT_BUDGET_OR_PENDING');
-   db.prepare("INSERT INTO usage(id,state,cents) VALUES(?,'held',?)").run(id,PILOT_CENTS);
+   if(!armKey()||pending()||available()<pilotCents)throw fail('PILOT_BUDGET_OR_PENDING');
+   db.prepare("INSERT INTO usage(id,state,cents) VALUES(?,'held',?)").run(id,pilotCents);
    permission.job=id;
   },
   canSend(id){return permission?.job===id&&permission.until>Date.now()&&pending()?.state==='held';},

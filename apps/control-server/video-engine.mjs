@@ -26,7 +26,7 @@ export function approvedVideoResultUrl(value,hosts=[]){
  if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||isIP(u.hostname)||u.hostname==='localhost'||u.hostname.endsWith('.local')||u.hostname.endsWith('.internal')||!known.includes(u.hostname.toLowerCase())||!/^\/[\w%/.,~+@!$&'()*;=:-]+$/i.test(u.pathname))throw bad('VIDEO_RESULT_HOST_NOT_APPROVED',409);
  return u;
 }
-export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl,priceVideo=null,downloadIdleTimeoutMs=30000,downloadTotalTimeoutMs=900000,teamPilot=null}={}){
+export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl,priceVideo=null,downloadIdleTimeoutMs=30000,downloadTotalTimeoutMs=900000,teamPilot=null,allowHtPilot=false}={}){
  if(typeof root!=='string'||!root||!keyPool||typeof fetchImpl!=='function')throw bad('VIDEO_ENGINE_CONFIG_INVALID');
  if(priceVideo!==null&&typeof priceVideo!=='function')throw bad('VIDEO_ENGINE_CONFIG_INVALID');
  const folder=resolve(root),index=join(folder,'video-jobs.json');let jobs=[],initialized=false,chain=Promise.resolve();
@@ -189,15 +189,17 @@ async function channelCatalog(key,fresh=false){
   try{
    if(j.teamPaidPilot&&!teamPilot.canSend(j.id))throw bad('PILOT_DISPATCH_REVOKED',409);
    if(creditLedger&&!creditLedger.canSend(j.id))throw bad('CREDIT_APPROVAL_REQUIRED',409);
-   plan=compileVideo(j.input,resolveAsset,{forDispatch:true});
+   plan=compileVideo(j.input,resolveAsset,{forDispatch:true,allowHtPilot});
    if(plan.requestHash!==j.requestHash)throw bad('VIDEO_REQUEST_CHANGED',409);
-   if(dispatchAsset)plan=compileVideo(j.input,dispatchAsset,{forDispatch:true});
+   if(dispatchAsset)plan=compileVideo(j.input,dispatchAsset,{forDispatch:true,allowHtPilot});
    reserved=await keyPool.reserveForInternalDispatch('video',provider,{authorize:async key=>{
+    const htAllowed=allowHtPilot&&j.model==='seedance-2.5-HT（满血·官链）';
     // Model yang sakelar admin-nya OFF tidak dipakai dispatch (§5.3).
-    if(!modelEnabled(control.routes[provider],j.model))throw bad('VIDEO_MODEL_NOT_AVAILABLE',409);
+    if(!htAllowed&&!modelEnabled(control.routes[provider],j.model))throw bad('VIDEO_MODEL_NOT_AVAILABLE',409);
     // Model harus ada di katalog live key (Periksa Koneksi) dan sakelar
     // admin-nya ON — tidak ada fallback diam-diam ke model lain.
-    const verified=await channelModels(key,true);
+    const cat=await channelCatalog(key,true);
+    const verified=htAllowed?(cat.candidates||[]).map(c=>c.id):cat.models;
     if(!verified.includes(j.model))throw bad('VIDEO_MODEL_NOT_AVAILABLE',409);
    }});
   }catch(e){releaseWaiting(j);if(!managed)jobs.splice(jobs.indexOf(j),1);j.status='failed';j.errorCode=e.code??'VIDEO_PREFLIGHT_FAILED';await save();if(j.teamPaidPilot)teamPilot.release(j.id);else creditLedger?.release(j.id);if(!managed)throw e;return;}
@@ -330,8 +332,9 @@ async function channelCatalog(key,fresh=false){
    if(input?.model!=='dramasaku-seedance-2.5'){
     // Model yang sakelar admin-nya OFF tidak bisa dipakai (§5.3) — sama
     // seperti model yang tidak ada di katalog live key.
-    if(!modelEnabled(control.routes[modelProvider(input.model)],input.model))throw bad('VIDEO_MODEL_NOT_AVAILABLE',409);
-    return compileVideo(input,resolver,options);
+    const htAllowed=allowHtPilot&&input?.model==='seedance-2.5-HT（满血·官链）';
+    if(!htAllowed&&!modelEnabled(control.routes[modelProvider(input.model)],input.model))throw bad('VIDEO_MODEL_NOT_AVAILABLE',409);
+    return compileVideo(input,resolver,{...options,allowHtPilot});
    }
    const eligible=routeSummary(control,jobs).filter(r=>r.enabled&&r.contractReady&&r.credit>=(routeMinEstimate(r.id)??r.quote)&&(control.mode==='auto'||r.id===control.manual))
     .sort((a,b)=>Number(a.running>=a.limit)-Number(b.running>=b.limit)||a.priority-b.priority);

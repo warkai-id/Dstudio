@@ -1,5 +1,5 @@
 import {createVideoPollScheduler} from './video-poll-scheduler.mjs';
-import {openTeamPaidPilot,PILOT_MODEL,PILOT_CENTS} from './team-paid-pilot.mjs';
+import {openTeamPaidPilot,PILOT_MODEL,PILOT_CENTS,HT_PILOT_MODEL,HT_PILOT_CENTS} from './team-paid-pilot.mjs';
 import {createImageResults} from './image-results.mjs';
 import {createTeamBudgetStore} from './team-budget.mjs';
 import {hubmodelWalletStatus,hubmodelPaidControl,teamMutationError,retiredVideoModels} from './internal-team.mjs';
@@ -41,8 +41,12 @@ import {importImage} from './image-import.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 const dir=dirname(fileURLToPath(import.meta.url));
-export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBind=false,internalTeam=false,teamPilotEnabled=false,teamLogin=false,adminToken=process.env.DRAMASAKU_LOCAL_ADMIN_TOKEN,teamMemberToken=process.env.DRAMASAKU_TEAM_MEMBER_TOKEN||null,vaultKey=process.env.DRAMASAKU_VAULT_KEY_B64,vaultFile=process.env.DRAMASAKU_VAULT_FILE||resolve(dir,'../../.local-private/credentials.enc.json'),demo=null,assetRoot,videoEnabled=false,videoCapabilityVerified=false,readOnlyEnabled=false,videoFetchImpl=fetch,videoMediaHosts=[],ttsEnabled=false,ttsCapabilityVerified=false,ttsFetchImpl=fetch,keyTestFetchImpl=fetch,workflowLlmFetchImpl=fetch,imageFetchImpl=fetch,publicOrigin=null,referenceMediaOrigin=null,managedVideo=false,channelFetch=videoFetchImpl,channelMediaHosts={}}={}){
- const pilotConfigured=internalTeam&&teamPilotEnabled===true&&managedVideo&&Boolean(publicOrigin&&referenceMediaOrigin&&publicOrigin!==referenceMediaOrigin&&channelMediaHosts.hubmodel?.length);
+export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBind=false,internalTeam=false,teamPilotEnabled=false,htPilotEnabled=false,teamLogin=false,adminToken=process.env.DRAMASAKU_LOCAL_ADMIN_TOKEN,teamMemberToken=process.env.DRAMASAKU_TEAM_MEMBER_TOKEN||null,vaultKey=process.env.DRAMASAKU_VAULT_KEY_B64,vaultFile=process.env.DRAMASAKU_VAULT_FILE||resolve(dir,'../../.local-private/credentials.enc.json'),demo=null,assetRoot,videoEnabled=false,videoCapabilityVerified=false,readOnlyEnabled=false,videoFetchImpl=fetch,videoMediaHosts=[],ttsEnabled=false,ttsCapabilityVerified=false,ttsFetchImpl=fetch,keyTestFetchImpl=fetch,workflowLlmFetchImpl=fetch,imageFetchImpl=fetch,publicOrigin=null,referenceMediaOrigin=null,managedVideo=false,channelFetch=videoFetchImpl,channelMediaHosts={}}={}){
+ const activePilotModel=htPilotEnabled?HT_PILOT_MODEL:PILOT_MODEL;
+ const activePilotCents=htPilotEnabled?HT_PILOT_CENTS:PILOT_CENTS;
+ const activePilotResolution=htPilotEnabled?'480p':'720p';
+ const activePilotEstimateCny=htPilotEnabled?'1.50':'1.75';
+ const pilotConfigured=internalTeam&&managedVideo&&((teamPilotEnabled===true&&Boolean(publicOrigin&&referenceMediaOrigin&&publicOrigin!==referenceMediaOrigin&&channelMediaHosts.hubmodel?.length))||(htPilotEnabled===true&&Boolean(publicOrigin&&channelMediaHosts.hubmodel?.length)));
  if(internalTeam){
   videoEnabled=pilotConfigured;videoCapabilityVerified=pilotConfigured;ttsEnabled=false;ttsCapabilityVerified=false;readOnlyEnabled=false;
   const deny=async()=>{throw Object.assign(Error('HUBMODEL_WALLET_UNVERIFIED'),{code:'HUBMODEL_WALLET_UNVERIFIED',status:409});};
@@ -84,16 +88,17 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  const keyConnection=createProviderConnectionTester({keyPools,fetchImpl:keyTestFetchImpl});
  let paidPilot=null;
  const pilotApi={hold:id=>paidPilot.hold(id),canSend:id=>paidPilot.canSend(id),beginSend:(id,keyId)=>paidPilot.beginSend(id,keyId),release:id=>paidPilot.release(id)};
+ const hasPilotModelInCheck=check=>htPilotEnabled?(check?.catalogCandidates?.some(c=>c.id===activePilotModel)||check?.modelIds?.includes(activePilotModel)):check?.matchingVideoModels?.includes(activePilotModel);
  const paidControlStatus=async()=>{
   const key=(await keyPools.preview('video','hubmodel')).selected;
   const check=key&&keyConnection.lastResult(key.id);
   const age=check?Date.now()-Date.parse(check.checkedAt):Infinity;
-  const catalogReady=check?.state==='connected'&&age>=0&&age<=300_000&&check.matchingVideoModels.includes(PILOT_MODEL);
-  const base=hubmodelPaidControl({catalogReady,mediaHostsReady:Boolean(channelMediaHosts.hubmodel?.length),separateMediaOrigin:dedicatedMediaHost});
+  const catalogReady=Boolean(check?.state==='connected'&&age>=0&&age<=300_000&&hasPilotModelInCheck(check));
+  const base=hubmodelPaidControl({catalogReady,mediaHostsReady:Boolean(channelMediaHosts.hubmodel?.length),separateMediaOrigin:dedicatedMediaHost||htPilotEnabled});
   if(!paidPilot)return {...base,configured:false};
   const allocation=paidPilot.snapshot();
   const blockers=base.blockers.filter(code=>!['HUBMODEL_WALLET_UNVERIFIED','HUBMODEL_PRICING_CONTRACT_PENDING','HUBMODEL_DEBIT_CONTRACT_UNVERIFIED','OWNER_CANARY_APPROVAL_PENDING'].includes(code));
-  if(paidPilot.available()<PILOT_CENTS)blockers.push('PILOT_BUDGET_REQUIRED');
+  if(paidPilot.available()<activePilotCents)blockers.push('PILOT_BUDGET_REQUIRED');
   if(allocation.pending)blockers.push('PILOT_PREVIOUS_RECEIPT_PENDING');
   const enabled=Boolean(catalogReady&&key.id===paidPilot.armKey());
   return {...base,...allocation,enabled,configured:true,canEnable:!blockers.length,blockers,receipt:paidPilot.latestReceipt(),walletVerified:false};
@@ -117,8 +122,9 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   'Seedance2.5 · 720P（全参考）':{cny:0.468,perSecond:true,note:'Katalog live: ¥0,468/dtk · 30 dtk ¥14,04 ≈ Rp38.498 (di bawah batas Rp50.000/klip; tarif/dtk terbukti Tes 01)'},
   'seedance2.5-S（全参考）':{cny:0.35,perSecond:true,note:'Katalog live: ¥0,35/dtk · 30 dtk ¥10,50 ≈ Rp28.791 (terbukti Tes 02)'},
   'seedance-2.5 · 720P · 澜驰B(¥7.5)':{cny:7.5,perSecond:false,note:'Katalog live: flat ¥7,5/request · 30 dtk ¥7,50 ≈ Rp20.565 (di bawah batas Rp50.000/klip; belum terbukti job live)'},
+  ...(htPilotEnabled?{[HT_PILOT_MODEL]:{cny:0.30,perSecond:true,note:'HT 2.5 480p pilot terkendali: ¥0,30/dtk · 5 dtk ¥1,50'}}:{}),
  };
- const videoEngine=createVideoEngine({creditLedger:pilotConfigured?null:billing,teamPilot:pilotConfigured?pilotApi:null,priceVideo:({provider,model})=>{
+ const videoEngine=createVideoEngine({creditLedger:pilotConfigured?null:billing,teamPilot:pilotConfigured?pilotApi:null,allowHtPilot:htPilotEnabled&&pilotConfigured,priceVideo:({provider,model})=>{
   // Tarif Hubmodel dari hubmodelDocsPrice. Hanya dibaca saat
   // submit/settle. Provider tanpa tarif terbukti -> null -> job
   // ditandai needs_settlement.
@@ -164,10 +170,11 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
     const visibility=member?{availableAccounts:[],readOnlyEnabled:false}:{};
     if(internalTeam){
      const paid=await paidControlStatus();
-     const enabled=paid.enabled&&data.availableModels.includes(PILOT_MODEL);
+     const hasTarget=htPilotEnabled?(data.candidateModels||[]).some(c=>c.id===activePilotModel):data.availableModels.includes(activePilotModel);
+     const enabled=paid.enabled&&hasTarget;
      const catalogModels=data.availableModels.filter(id=>!retiredVideoModels.has(id));
      const jobs=data.jobs.map(j=>{const receipt=paidPilot?.receiptFor(j.id);return receipt?{...j,needsSettlement:false,settleError:null,receipt}:j;});
-     return {...data,...visibility,jobs,catalogModels,availableModels:enabled?[PILOT_MODEL]:[],enabled,paidBlockReason:enabled?null:pilotConfigured?'PILOT_NOT_ARMED':'HUBMODEL_WALLET_UNVERIFIED',wallet:hubmodelWalletStatus(),teamPaidPilot:paid.configured,serverPolling:pilotConfigured};
+     return {...data,...visibility,jobs,catalogModels,availableModels:enabled?[activePilotModel]:[],enabled,paidBlockReason:enabled?null:pilotConfigured?'PILOT_NOT_ARMED':'HUBMODEL_WALLET_UNVERIFIED',wallet:hubmodelWalletStatus(),teamPaidPilot:paid.configured,serverPolling:pilotConfigured};
     }
     if(!managedVideo)return {...data,...visibility,catalogModels:data.availableModels,serverPolling:true};
     const routes=policy.routes.filter(r=>r.enabled&&r.contractReady&&(policy.mode==='auto'||r.id===policy.manual)&&r.credit>=(videoEngine.minEstimate(r.id)??r.quote))
@@ -311,7 +318,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
        if(!control.canEnable)return send(409,{error:'HUBMODEL_PAID_NOT_READY',...control});
        const key=(await keyPools.preview('video','hubmodel')).selected;
        const checked=key&&keyConnection.lastResult(key.id);
-       if(!checked||checked.state!=='connected'||!checked.matchingVideoModels.includes(PILOT_MODEL)||Date.now()-Date.parse(checked.checkedAt)>300_000)return fail(409,'HUBMODEL_CATALOG_CHECK_REQUIRED');
+       if(!checked||checked.state!=='connected'||!hasPilotModelInCheck(checked)||Date.now()-Date.parse(checked.checkedAt)>300_000)return fail(409,'HUBMODEL_CATALOG_CHECK_REQUIRED');
        paidPilot.arm(key.id);return send(200,await paidControlStatus());
       });
      }
@@ -342,12 +349,12 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
       if(!session(req))return fail(401,'AUTH_REQUIRED');
       if(!(await paidControlStatus()).enabled)return fail(409,'PILOT_NOT_ARMED');
       const input=p.endsWith('/submit')?body?.input:body;
-      if(input?.model!==PILOT_MODEL||input.resolution!=='720p'||input.duration!==5)return fail(422,'PILOT_ONE_MODEL_FIVE_SECONDS');
+      if(input?.model!==activePilotModel||input.resolution!==activePilotResolution||input.duration!==5)return fail(422,'PILOT_ONE_MODEL_FIVE_SECONDS');
       await inspectInput(input);
       const plan=await videoEngine.prepare(input,videoAsset,{forDispatch:true});
-      const estimate=videoEngine.estimateFor('hubmodel',PILOT_MODEL,5);
+      const estimate=videoEngine.estimateFor('hubmodel',activePilotModel,5);
       if(!estimate)return fail(409,'HUBMODEL_PRICING_CONTRACT_PENDING');
-      if(p.endsWith('/preview'))return send(200,{...plan,quote:estimate,estimate,estimateCny:'1.75'});
+      if(p.endsWith('/preview'))return send(200,{...plan,quote:estimate,estimate,estimateCny:activePilotEstimateCny});
       if(!body.actionId||body.expectedQuote!==estimate||body.expectedRequestHash!==plan.requestHash)return fail(409,'PILOT_PREVIEW_REQUIRED');
       const job=await videoEngine.submit(body,await currentProject());
       void videoEngine.pump().catch(()=>{});
@@ -755,7 +762,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   await production.expireRenders();
   await production.pruneMissingAssets();
  }
- return {server,vault,keyPools,demo,seedance,workspace,videoEngine,tts,production,packages,workflow,listen:async()=>{await seedance.init();if(pilotConfigured){paidPilot=openTeamPaidPilot(join(dirname(vaultFile),'team-paid-pilot.sqlite'));paidPilot.releaseUnsentAtBoot();}await videoEngine.init();await tts.init();await production.init();
+ return {server,vault,keyPools,demo,seedance,workspace,videoEngine,tts,production,packages,workflow,listen:async()=>{await seedance.init();if(pilotConfigured){paidPilot=openTeamPaidPilot(join(dirname(vaultFile),'team-paid-pilot.sqlite'),{pilotCents:activePilotCents,estimateCny:activePilotEstimateCny});paidPilot.releaseUnsentAtBoot();}await videoEngine.init();await tts.init();await production.init();
   if(managedVideo){
    credits=openCredits(join(dirname(vaultFile),'internal-credit.sqlite'));
    credits.seedRates();

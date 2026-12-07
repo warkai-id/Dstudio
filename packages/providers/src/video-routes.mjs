@@ -173,7 +173,16 @@ export function compileVideo(input, resolveAsset, options = {}) {
       throw videoError("VIDEO_TAG_UNBOUND");
   }
   if (!model) throw videoError("VIDEO_MODEL_NOT_DOCUMENTED");
-  if (options.forDispatch && model.dispatchAllowed === false)
+  if (
+    options.forDispatch &&
+    model.dispatchAllowed === false &&
+    !(
+      options.allowHtPilot === true &&
+      model.id === HT25_OFFICIAL_CHAIN_LIVE_ID &&
+      input?.resolution === "480p" &&
+      input?.duration === 5
+    )
+  )
     throw videoError("VIDEO_MODEL_UNVERIFIED_LIVE", 403);
   validateStudioVideoReferences(input,resolveAsset);
   // Batas prompt per-profil; default 20000 karakter (Hubmodel).

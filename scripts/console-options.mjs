@@ -4,5 +4,5 @@ export function consoleOptions(env=process.env){
  const offline=env.STUDIO_OFFLINE!=='0';
  const hosts=(env.DRAMASAKU_HUBMODEL_MEDIA_HOSTS||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean);
  for(const host of hosts)if(!/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(host))throw Error('DRAMASAKU_HUBMODEL_MEDIA_HOSTS requires exact DNS hostnames');
- return {managedVideo:true,videoEnabled:!offline,videoCapabilityVerified:!offline,readOnlyEnabled:!offline,channelMediaHosts:{hubmodel:hosts},publicOrigin:env.DRAMASAKU_PUBLIC_ORIGIN||null};
+ return {managedVideo:true,videoEnabled:!offline,videoCapabilityVerified:!offline,readOnlyEnabled:!offline,htPilotEnabled:env.DRAMASAKU_HT_PILOT==='1',channelMediaHosts:{hubmodel:hosts},publicOrigin:env.DRAMASAKU_PUBLIC_ORIGIN||null};
 }

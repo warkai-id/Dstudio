@@ -223,15 +223,17 @@ function sdSyncFormats(data){
  sdCatalog.models=sdCatalog.models.filter(m=>!m.variants&&!m.candidateOnly);
  if(data.automaticFormat)sdCatalog.models.push(data.automaticFormat);
  const candidateEntries=Array.isArray(data.candidateModels)?data.candidateModels:[];
+ const liveReady=new Set(data.availableModels??[]);
  for(const cand of candidateEntries){
   if(!cand?.id||sdCatalog.models.some(m=>m.id===cand.id))continue;
+  const pilotReady=Boolean(data.enabled&&liveReady.has(cand.id));
   sdCatalog.models.push({
    id:cand.id,
    label:'HT 2.5 Full Reference',
    family:'external',
    provider:'hubmodel',
-   candidateOnly:true,
-   dispatchAllowed:false,
+   candidateOnly:!pilotReady,
+   dispatchAllowed:pilotReady,
    modes:['text_to_video','reference'],
    resolutions:['480p','720p'],
    ratioOptions:['9:16'],
@@ -245,7 +247,7 @@ function sdSyncFormats(data){
    supportsAudio:false,
    supportsWatermark:false,
    referenceAudioFormats:['audio/mpeg'],
-   shortInfo:'HT 2.5 Full Reference — 480p/720p · 4–30 detik · rasio 9:16 · maks. 30 gambar, 10 video, 10 audio (MP3) · Belum tersedia untuk pembuatan video.',
+   shortInfo:pilotReady?'HT 2.5 Full Reference — 480p · 5 detik · rasio 9:16 · maks. 30 gambar, 10 video, 10 audio (MP3) · Mode tes pilot 1x aktif.':'HT 2.5 Full Reference — 480p/720p · 4–30 detik · rasio 9:16 · maks. 30 gambar, 10 video, 10 audio (MP3) · Belum tersedia untuk pembuatan video.',
   });
  }
  const active=new Set([...(data.catalogModels??data.availableModels??[]),...candidateEntries.map(c=>c.id)]);
