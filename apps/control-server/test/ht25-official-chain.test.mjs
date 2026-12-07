@@ -17,9 +17,14 @@ test('HT-2.5（满血·官链）: exact catalog candidate supports video referen
   // Aliases / typos never match
   assert.deepEqual(catalogCandidates(['HT-2.5', 'HT-2.5(满血·官链)', 'HT2.5（满血·官链）']), []);
 
-  // Exact match updates metadata ONLY for HT-2.5（满血·官链） while legacy HT2.5-720p keeps no-video-ref metadata
-  const found = catalogCandidates(['HT2.5-720p', HT25_OFFICIAL_CHAIN_ID]);
-  assert.equal(found.length, 2);
+  // Exact match updates metadata ONLY for HT-2.5（满血·官链） and live /v1/models ID seedance-2.5-HT（满血·官链）
+  const found = catalogCandidates(['HT2.5-720p', HT25_OFFICIAL_CHAIN_ID, 'seedance-2.5-HT（满血·官链）']);
+  assert.equal(found.length, 3);
+  const liveOfficial = found.find((m) => m.id === 'seedance-2.5-HT（满血·官链）');
+  assert.equal(liveOfficial.label, 'HT 2.5 Full Reference 720p');
+  assert.equal(liveOfficial.supportsVideoReference, true);
+  assert.equal(liveOfficial.liveVerified, false);
+  assert.equal(liveOfficial.dispatchAllowed, false);
   const legacy = found.find((m) => m.id === 'HT2.5-720p');
   const official = found.find((m) => m.id === HT25_OFFICIAL_CHAIN_ID);
   assert.equal(legacy.supportsVideoReference, false);

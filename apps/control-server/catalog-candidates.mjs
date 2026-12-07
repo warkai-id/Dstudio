@@ -1,11 +1,13 @@
 // Catalog observation is not a generation contract or price authorization.
 export const HT25_OFFICIAL_CHAIN_ID='HT-2.5（满血·官链）';
+export const HT25_OFFICIAL_CHAIN_LIVE_ID='seedance-2.5-HT（满血·官链）';
 const legacyCandidates=Object.freeze(['HT2.5-480p','HT2.5-720p','HT2.5-1080p']);
-const candidates=Object.freeze([...legacyCandidates,HT25_OFFICIAL_CHAIN_ID]);
+const officialCandidates=new Set([HT25_OFFICIAL_CHAIN_ID,HT25_OFFICIAL_CHAIN_LIVE_ID]);
+const candidates=Object.freeze([...legacyCandidates,HT25_OFFICIAL_CHAIN_ID,HT25_OFFICIAL_CHAIN_LIVE_ID]);
 export function catalogCandidates(modelIds){
  const present=new Set(modelIds);
  return candidates.filter(id=>present.has(id)).map(id=>{
-  if(id===HT25_OFFICIAL_CHAIN_ID){
+  if(officialCandidates.has(id)){
    return {
     id,
     label:'HT 2.5 Full Reference 720p',

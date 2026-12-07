@@ -1295,7 +1295,7 @@
           (settings.generateAudio ? "checked" : "") +
           '>Generate audio jika didukung model</label><p class="helptext" id="wf-provider-note"></p><button type="button" id="wf-checkclip" class="ghost">Cek pengaturan lokal</button><button type="button" id="wf-send" ' +
           (!record.approvalValid || clip.issues.length ? "disabled" : "") +
-          ">Generate SATU clip · berbayar</button><p class="warning gate-warning" role="status" id="wf-gate-warning" hidden></p></details>") +
+          '>Generate SATU clip · berbayar</button><p class="warning gate-warning" role="status" id="wf-gate-warning" hidden></p></details>') +
       '<h3>Hasil dari Workflow</h3><div id="wf-results">' +
       (() => {
         const status=d=>d.job?.status||d.status;

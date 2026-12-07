@@ -12,6 +12,7 @@
  *  benar-benar terlayani 200 oleh server yang sedang jalan. */
 import test from "node:test";
 import assert from "node:assert/strict";
+import vm from "node:vm";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
@@ -44,6 +45,15 @@ async function clientScripts() {
   }
   return { srcs, dynamic: [...dynamic] };
 }
+
+test("statis: seluruh skrip klien .js bebas SyntaxError", async () => {
+  const files = (await readdir(root)).filter((f) => f.endsWith(".js"));
+  assert.ok(files.includes("workflow.js"));
+  for (const f of files) {
+    const code = await load(f);
+    assert.doesNotThrow(() => new vm.Script(code, { filename: f }), `SyntaxError di ${f}`);
+  }
+});
 
 test("statis: setiap skrip ui.html + import dinamis punya route di server.mjs", async () => {
   const server = await load("server.mjs");
