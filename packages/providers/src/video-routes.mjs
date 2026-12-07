@@ -381,12 +381,19 @@ function isDefinitiveHubmodelPromptLimitRejection(provider, status, data, prompt
     && actual === sentLen && actual > max;
 }
 
-export function channelAdapter(provider, secret, fetchImpl) {
+export const SUBMIT_TIMEOUT_MS = 90_000;
+export const POLL_TIMEOUT_MS = 30_000;
+export const CONTENT_TIMEOUT_MS = 120_000;
+
+export function channelAdapter(provider, secret, fetchImpl, options = {}) {
   const origin = origins[provider];
   if (!profiles.some((model) => model.provider === provider))
     throw videoError("VIDEO_CONTRACT_PENDING");
   const path = "/v1/video/generations";
   const endpoint = origin + path;
+  const submitTimeoutMs = options.submitTimeoutMs ?? SUBMIT_TIMEOUT_MS;
+  const pollTimeoutMs = options.pollTimeoutMs ?? POLL_TIMEOUT_MS;
+  const contentTimeoutMs = options.contentTimeoutMs ?? CONTENT_TIMEOUT_MS;
   const headers = {
     authorization: "Bearer " + secret,
     "content-type": "application/json",
@@ -401,14 +408,15 @@ export function channelAdapter(provider, secret, fetchImpl) {
     fetchImpl(url, {
       headers,
       redirect: "manual",
-      signal: AbortSignal.timeout(30000),
       ...opts,
+      signal: opts.signal ?? AbortSignal.timeout(pollTimeoutMs),
     });
   return {
     async submit(plan) {
       const res = await call(endpoint, {
           method: "POST",
           body: JSON.stringify(plan.payload),
+          signal: AbortSignal.timeout(submitTimeoutMs),
         }),
         data = await responseJson(res);
       const id = data.task_id || data.id || data.data?.task_id || data.data?.id;
@@ -473,7 +481,7 @@ export function channelAdapter(provider, secret, fetchImpl) {
       call(taskPath(id) + "/content", {
         method: "GET",
         headers: { authorization: "Bearer " + secret, accept: "video/mp4" },
-        signal: AbortSignal.timeout(120000),
+        signal: AbortSignal.timeout(contentTimeoutMs),
       }),
   };
 }

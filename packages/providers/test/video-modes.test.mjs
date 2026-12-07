@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {videoCatalog,validateProviderReference} from '../src/video-plan.mjs';
-import {profiles,compileVideo,channelAdapter} from '../src/video-routes.mjs';
+import {profiles,compileVideo,channelAdapter,SUBMIT_TIMEOUT_MS,POLL_TIMEOUT_MS} from '../src/video-routes.mjs';
 const assets={
  a:{id:'a',kind:'image',sha256:'1'.repeat(64),width:600,height:600,providerReference:'https://cdn.example.com/start.png'},
  b:{id:'b',kind:'image',sha256:'2'.repeat(64),width:600,height:600,providerReference:'https://cdn.example.com/end.png'},
@@ -48,4 +48,65 @@ test('Hubmodel status envelope recovers the documented video URL',async()=>{
  const htMeta=channelAdapter('hubmodel','x',async()=>Response.json({id:'task_ht_001',status:'completed',progress:100,metadata:{url:'https://huatianli.cc/v1/videos/task_ht_001/content?sig=test'}}));
  assert.equal((await htMeta.getStatus('task_ht_001')).state,'succeeded');
  assert.equal((await htMeta.getStatus('task_ht_001')).videoUrl,'https://huatianli.cc/v1/videos/task_ht_001/content?sig=test');
+});
+
+test('Hubmodel channelAdapter uses 90s timeout for POST submit and 30s timeout for GET poll', async () => {
+ assert.equal(SUBMIT_TIMEOUT_MS, 90_000);
+ assert.equal(POLL_TIMEOUT_MS, 30_000);
+
+ const observedTimeouts = [];
+ const origTimeout = AbortSignal.timeout;
+ AbortSignal.timeout = (ms) => {
+  observedTimeouts.push(ms);
+  return origTimeout.call(AbortSignal, ms);
+ };
+ try {
+  const adapter = channelAdapter('hubmodel', 'dummy-no-real-key-123', async (url, opts) => {
+   assert.ok(opts.signal instanceof AbortSignal);
+   if (opts.method === 'POST') return Response.json({ task_id: 'task_timeout_check_01' });
+   return Response.json({ data: { status: 'queued' } });
+  });
+  const sub = await adapter.submit({ payload: { model: 'seedance2.5-S（全参考）', prompt: 'ok' } });
+  assert.equal(sub.providerTaskId, 'task_timeout_check_01');
+  const st = await adapter.getStatus('task_timeout_check_01');
+  assert.equal(st.state, 'queued');
+ } finally {
+  AbortSignal.timeout = origTimeout;
+ }
+ assert.deepEqual(observedTimeouts, [90_000, 30_000]);
+});
+
+test('Hubmodel POST tolerates slow ACK longer than poll timeout without aborting, and times out cleanly without resend', async () => {
+ let postCalls = 0;
+ const slowFetch = (url, opts) => new Promise((resolve, reject) => {
+  if (opts.method === 'POST') postCalls++;
+  const timer = setTimeout(() => {
+   resolve(Response.json(opts.method === 'POST' ? { task_id: 'task_slow_ack_001' } : { data: { status: 'running' } }));
+  }, 80);
+  opts.signal?.addEventListener('abort', () => {
+   clearTimeout(timer);
+   reject(opts.signal.reason);
+  }, { once: true });
+ });
+
+ const adapter = channelAdapter('hubmodel', 'dummy-no-real-key-123', slowFetch, {
+  submitTimeoutMs: 160,
+  pollTimeoutMs: 40,
+ });
+ const ack = await adapter.submit({ payload: { model: 'seedance2.5-S（全参考）', prompt: 'slow ack test' } });
+ assert.equal(ack.providerTaskId, 'task_slow_ack_001');
+ assert.equal(postCalls, 1);
+ await assert.rejects(() => adapter.getStatus('task_slow_ack_001'), (e) => e?.name === 'TimeoutError');
+
+ let timeoutPostCalls = 0;
+ const hangingAdapter = channelAdapter('hubmodel', 'dummy-no-real-key-123', (url, opts) => new Promise((_, reject) => {
+  if (opts.method === 'POST') timeoutPostCalls++;
+  opts.signal?.addEventListener('abort', () => reject(opts.signal.reason), { once: true });
+ }), { submitTimeoutMs: 40, pollTimeoutMs: 20 });
+
+ await assert.rejects(
+  () => hangingAdapter.submit({ payload: { model: 'seedance2.5-S（全参考）', prompt: 'timeout test' } }),
+  (e) => e?.name === 'TimeoutError' && e?.definitelyNotAccepted !== true,
+ );
+ assert.equal(timeoutPostCalls, 1);
 });
