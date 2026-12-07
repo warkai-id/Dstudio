@@ -247,3 +247,20 @@ body[data-team-dashboard="true"] #keypool-form{display:block!important}
 .team-budget-row input{padding:7px 9px;font-size:12px;min-width:0}
 .team-budget-row button{padding:7px 10px;font-size:11px;white-space:nowrap}
 #sd-modelhint{font-size:17px;font-weight:700;color:#fafafa;margin:10px 0 6px;letter-spacing:-.2px}
+.video-compose-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.video-compose-head h2{margin:0}
+.budget-pop-pill{background:#241719;border:1px solid #4b272b;color:#fca5a5;border-radius:999px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+.budget-popover{background:#101013;border:1px solid #4b272b;border-radius:10px;padding:10px 12px;margin:8px 0 6px;font-size:12px;color:#f4f4f5;line-height:1.45}
+@media(max-width:768px){
+ .layout{flex-direction:column}
+ .sidebar{width:100%;height:auto;position:static;border-right:0;border-bottom:1px solid #27272a;padding:14px 16px}
+ .sidebar nav{display:flex;flex-wrap:wrap;gap:6px}
+ .sidebar nav .nav-group-label,.sidecap,.sideend{display:none}
+ .sidebar nav a{padding:8px 10px;font-size:12px}
+ .top{flex-direction:column;gap:10px}
+ .stats{grid-template-columns:1fr 1fr}
+}
+@media(max-width:480px){
+ .stats{grid-template-columns:1fr}
+ .budget-pop-pill{white-space:normal;text-align:left}
+}

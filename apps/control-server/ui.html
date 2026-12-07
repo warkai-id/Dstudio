@@ -88,7 +88,9 @@ Rani berjalan menjauh.</textarea>
 </section><section class="panel video-studio view-section" id="video-studio">
 <div class="simple-video-layout">
   <div class="simple-video-compose">
-    <h2>Pengaturan video</h2><p class="hint simple-intro">Ceritakan videomu dan pilih model.</p>
+    <div class="video-compose-head"><h2>Pengaturan video</h2><button type="button" class="budget-pop-pill" id="sd-budget-pill" aria-expanded="false" aria-controls="sd-budget-popover">Sisa anggaran tim: Belum diatur</button></div>
+    <div class="budget-popover" id="sd-budget-popover" role="status" hidden>Anggaran tim belum diatur.</div>
+    <p class="hint simple-intro">Ceritakan videomu dan pilih model.</p>
     <label for="sd-model">Model video</label><select disabled id="sd-model"></select>
     <div id="sd-model-info" class="model-card" hidden></div>
     <label for="sd-prompt">Prompt video</label><div class="prompt-editor"><div aria-hidden="true" data-no-translate id="sd-highlight"></div><textarea aria-controls="sd-mentions" aria-autocomplete="list" id="sd-prompt" maxlength="4000" rows="6" placeholder="Ceritakan adegan, karakter, aksi, dan gerakan kamera..."></textarea></div><div data-no-translate id="sd-mentions" role="listbox" aria-label="Referensi" hidden></div><div data-no-translate id="sd-binding" aria-live="polite"></div>

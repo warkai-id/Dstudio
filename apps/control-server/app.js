@@ -57,18 +57,29 @@ async function refresh(){const session=await api('/api/session');csrf=session.cs
 function formatBudgetCny(str){return '¥'+String(str).replace('.',',');}
 function renderTeamBudget(data){
  const val=$('team-budget-value'),det=$('team-budget-detail'),form=$('team-budget-form');
- if(!val||!det)return;
+ const pill=$('sd-budget-pill'),pop=$('sd-budget-popover');
  if(!data||!data.configured){
-  val.textContent='Anggaran tim belum diatur';
-  det.textContent='Anggaran bersama tim';
+  if(val)val.textContent='Anggaran tim belum diatur';
+  if(det)det.textContent='Anggaran bersama tim';
+  if(pill){pill.textContent='Sisa anggaran tim: Belum diatur';pill.title='Anggaran tim belum diatur';}
+  if(pop)pop.textContent='Anggaran tim belum diatur oleh Admin.';
  }else{
-  val.textContent=formatBudgetCny(data.remainingCny);
+  const rem=formatBudgetCny(data.remainingCny);
   const rp=Number.isFinite(data.remainingIdrEstimate)?` ≈ Rp${data.remainingIdrEstimate.toLocaleString('id-ID')}`:'';
   const spent=data.spentCny&&data.spentCny!=='0.00'?` · Terpakai ${formatBudgetCny(data.spentCny)}`:'';
-  det.textContent=`Alokasi ${formatBudgetCny(data.allocatedCny)}${spent}${rp}`;
+  const summary=`Alokasi ${formatBudgetCny(data.allocatedCny)}${spent}${rp}`;
+  if(val)val.textContent=rem;
+  if(det)det.textContent=summary;
+  if(pill){pill.textContent=`Sisa anggaran tim: ${rem}`;pill.title=`Sisa ${rem} (${summary})`;}
+  if(pop)pop.textContent=`Sisa anggaran tim: ${rem} (${summary}). Anggaran bersama tim, bukan saldo penyedia.`;
  }
  if(form)form.hidden=!data?.canEdit;
 }
+$('sd-budget-pill')?.addEventListener?.('click',()=>{
+ const pop=$('sd-budget-popover'),pill=$('sd-budget-pill');
+ if(!pop||!pill)return;
+ const open=pop.hidden;pop.hidden=!open;pill.setAttribute?.('aria-expanded',String(open));
+});
 async function refreshTeamBudget(){
  try{renderTeamBudget(await api('/api/team-budget'));}
  catch{/* non-blocking info card */}
