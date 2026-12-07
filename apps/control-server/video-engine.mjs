@@ -420,7 +420,7 @@ async function channelCatalog(key,fresh=false){
     return pub(j);
    });
   },
-  async submit({input,consent,expectedRequestHash,expectedQuote,actionId}={},projectId=null,source='local_generation',ownerId='local-admin'){
+  async submit({input,consent,expectedRequestHash,expectedQuote,actionId}={},projectId=null,source='local_generation',ownerId='local-admin',holdCents=undefined){
    ready();
    // One Gate (Tugas 5.1): seluruh gerbang submit jalan di videoGate.check()
    // (video-gate.mjs) — pre-serial di sini, lalu diulang di dalam serial
@@ -439,7 +439,7 @@ async function channelCatalog(key,fresh=false){
     // Dana yang ditahan = estimasi (videoCap di ledger = jumlah hold; ambang
     // overrun di settle ikut estimasi ini, bukan plafon — selisih biaya
     // aktual di atas estimasi masuk jalur approveOverrun admin yang sudah ada).
-    if(teamPilot)teamPilot.hold(j.id);else creditLedger?.hold(j.id,ownerId,{studio:source.startsWith('motion_')?'motion':'video',provider,model:j.model,videoCap:quote},expectedQuote??quote);
+    if(teamPilot)teamPilot.hold(j.id,holdCents);else creditLedger?.hold(j.id,ownerId,{studio:source.startsWith('motion_')?'motion':'video',provider,model:j.model,videoCap:quote},expectedQuote??quote);
     const price=snapshotPrice(provider,j.model);
     if(price)j.price={...price,at:now};
     if(managed&&!teamPilot){route.credit-=quote;revision++;}

@@ -63,6 +63,9 @@
   if(!status)push('session','pending',txt('Memuat status video…','Loading video status…'));
   else if(status.paidBlockReason==='HUBMODEL_WALLET_UNVERIFIED')push('session','fail',txt('Saldo dompet dan tarif Hubmodel belum terverifikasi. Generate terkunci.','Hubmodel wallet and pricing are unverified. Generate is locked.'),fixView('team-dashboard'));
   else if(status.paidBlockReason==='PILOT_NOT_ARMED')push('session','fail',txt('Aktifkan sakelar tes 1x di Dashboard Admin.','Enable the 1x test switch in Dashboard Admin.'),fixView('team-dashboard'));
+  else if(status.paidBlockReason==='PILOT_BUDGET_REQUIRED')push('session','fail',msg('PILOT_BUDGET_REQUIRED'),fixView('team-dashboard'));
+  else if(status.paidBlockReason==='PILOT_PREVIOUS_RECEIPT_PENDING')push('session','fail',msg('PILOT_PREVIOUS_RECEIPT_PENDING'),fixView('team-dashboard'));
+  else if(status.paidBlockReason==='HUBMODEL_CATALOG_CHECK_REQUIRED')push('session','fail',msg('HUBMODEL_CATALOG_CHECK_REQUIRED'),fixView('credentials'));
   else if(!status.enabled)push('session','fail',msg('VIDEO_VIDEO_DISABLED'),fixView('provider-credit'));
   else if(!(status.capabilityVerified||status.credentialVerified))push('session','fail',msg('VIDEO_MODEL_PROFILE_UNVERIFIED'),fixView('provider-credit'));
   else push('session','pass','');
@@ -77,7 +80,7 @@
   if(status?.paidBlockReason==='HUBMODEL_WALLET_UNVERIFIED')push('route','pending',txt('Hubmodel · menunggu kontrak resmi.','Hubmodel · awaiting verified contract.'),fixView('team-dashboard'));
   else if(status?.teamPaidPilot){
    if(openCount>=2)push('route','fail',msg('VIDEO_ACCOUNT_FULL'),fixView('history'));
-   else if(!status.enabled)push('route','pending',txt('Menunggu sakelar tes di Dashboard Admin.','Waiting for test switch in Dashboard Admin.'),fixView('team-dashboard'));
+   else if(!status.enabled&&!status.autoArmed)push('route','pending',txt('Menunggu sakelar tes di Dashboard Admin.','Waiting for test switch in Dashboard Admin.'),fixView('team-dashboard'));
    else push('route','pass','');
   }
   else if(!control||!status)push('route','pending',txt('Memuat route…','Loading route…'));
@@ -105,13 +108,16 @@
   // 6. Harga & saldo — estimasi ≤ plafon; kredit route ≥ estimasi;
   //    saldo operator ≥ estimasi (dua kantong).
   if(status?.paidBlockReason==='HUBMODEL_WALLET_UNVERIFIED')push('price','fail',txt('Saldo dan tarif CNY belum terverifikasi.','CNY wallet and pricing are unverified.'),fixView('team-dashboard'));
-  else if(status?.teamPaidPilot&&!status.enabled)push('price','pending',txt('Aktifkan sakelar tes di Dashboard Admin.','Enable test switch in Dashboard Admin.'),fixView('team-dashboard'));
+  else if(status?.paidBlockReason==='PILOT_BUDGET_REQUIRED')push('price','fail',msg('PILOT_BUDGET_REQUIRED'),fixView('team-dashboard'));
+  else if(status?.paidBlockReason==='PILOT_PREVIOUS_RECEIPT_PENDING')push('price','fail',msg('PILOT_PREVIOUS_RECEIPT_PENDING'),fixView('team-dashboard'));
+  else if(status?.teamPaidPilot&&!status.enabled&&!status.autoArmed)push('price','pending',txt('Aktifkan sakelar tes di Dashboard Admin.','Enable test switch in Dashboard Admin.'),fixView('team-dashboard'));
   else if(!preview)push('price','pending',txt('Menunggu estimasi…','Waiting for estimate…'));
   else{
    const quote=preview.estimate??preview.quote;
    if(quote==null)push('price','fail',msg('VIDEO_BUDGET_REQUIRED'),fixView('provider-credit'));
    else if(quote>50000)push('price','fail',msg('VIDEO_CLIP_BUDGET'),{focus:'duration',label:txt('Perbaiki','Fix')});
-   else if(status?.teamPaidPilot)push('price','pass',txt('Estimasi '+rp(quote),'Estimate '+rp(quote)));
+   else if(preview.budgetSufficient===false)push('price','fail',txt('Saldo alokasi tidak cukup (estimasi '+rp(quote)+', tersedia ≈ ¥'+String(preview.availableCny||'0.00').replace('.',',')+').','Insufficient allocation balance (estimate '+rp(quote)+', available ≈ ¥'+String(preview.availableCny||'0.00')+').'),fixView('team-dashboard'));
+   else if(status?.teamPaidPilot)push('price','pass',txt('Estimasi '+rp(quote)+' · saldo mencukupi','Estimate '+rp(quote)+' · balance sufficient'));
    else if(!route)push('price','pending',txt('Memuat route…','Loading route…'));
    else if(route.credit<quote)push('price','fail',
      txt('Kredit route kurang '+rp(quote-route.credit)+' — isi lot lewat Provider & Kredit → Sync Deposit.',
@@ -374,10 +380,12 @@
    if(inputError){state.preview=null;state.previewError=null;}
    loadData();
    if(changed)schedulePreview(!!immediate);
+   else if(immediate||(!state.preview&&state.previewError))schedulePreview(true);
    else recompute();
   }
   function refreshData(){
    state.statusAt=0;state.controlAt=0;state.balanceAt=0;
+   state.previewError=null;state.previewHash='';
    loadData();
   }
   function destroy(){

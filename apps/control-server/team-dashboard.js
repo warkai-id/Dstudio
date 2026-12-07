@@ -33,10 +33,18 @@
     : '';
   toggle.checked=control.enabled===true;
   toggle.disabled=!(control.canEnable||control.enabled);
-  status.textContent=control.enabled?'Aktif':control.canEnable?'Mati · siap diaktifkan':'Mati · belum dapat diaktifkan';
+  const switchLabel=toggle.closest('label');
+  if(switchLabel)switchLabel.hidden=control.autoArmed===true;
+  status.textContent=control.autoArmed
+    ?(control.enabled?'Aktif otomatis · siap generate selama saldo mencukupi':'Terkunci otomatis · cek saldo atau koneksi kunci di bawah')
+    :(control.enabled?'Aktif':control.canEnable?'Mati · siap diaktifkan':'Mati · belum dapat diaktifkan');
   list.replaceChildren();
   for(const code of control.blockers||[]){
-   const item=document.createElement('li');item.textContent=labels[code]||'Syarat server belum terpenuhi.';list.append(item);
+   const item=document.createElement('li');
+   item.textContent=code==='PILOT_BUDGET_REQUIRED'
+     ?`Saldo alokasi belum cukup. Minimal Rp${estRp} (≈ ¥${String(control.estimateCny).replace('.',',')}).`
+     :(labels[code]||'Syarat server belum terpenuhi.');
+   list.append(item);
   }
  }
  async function refreshWallet(){
@@ -84,7 +92,7 @@
    }
    if(id==='team-paid-receipt'){if(!current?.pending)return;body.jobId=current.pending.id;}
    button.disabled=true;
-   try{render(await api('/api/hubmodel/'+path,{method:'POST',body}));notice.textContent='Alokasi tersimpan.';form.reset();if(idrPrev)idrPrev.textContent='';if(typeof refreshTeamBudget==='function')await refreshTeamBudget();}
+   try{render(await api('/api/hubmodel/'+path,{method:'POST',body}));notice.textContent='Alokasi tersimpan.';form.reset();if(idrPrev)idrPrev.textContent='';if(typeof refreshTeamBudget==='function')await refreshTeamBudget();if(typeof sdRenderLiveJobs==='function')await sdRenderLiveJobs();if(typeof videoGatePanel!=='undefined'&&videoGatePanel){videoGatePanel.refreshData();videoGatePanel.refresh(true);}}
    catch(err){notice.textContent='Belum tersimpan: '+err.message+'. Periksa nominal dan referensi.';}
    finally{button.disabled=false;}
   });

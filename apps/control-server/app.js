@@ -185,9 +185,10 @@ function updateEngineReadinessStatus(){
  }
  if(summaryEl){
   const pilotActive=Boolean(sdLiveConfiguration?.enabled&&sdLiveConfiguration?.teamPaidPilot);
+  const autoArmed=Boolean(sdLiveConfiguration?.autoArmed);
   summaryEl.textContent=evaluated===0?videoText('Belum ada jalur yang diperiksa — buka Buat Video, Studio Gerak, atau Alur Produksi untuk memeriksa.','No path checked yet — open Generate Video, Motion Studio, or Production Flow to check.')
    :failed===0?videoText('Semua jalur siap.','All paths are ready.')
-   :pilotActive?videoText('Mode tes pilot 1x AKTIF — '+failed+' cek belum lolos di '+failedPaths+' jalur. Lengkapi prompt dan lampiran di Buat Video.','1x pilot test mode ACTIVE — '+failed+' checks not passed in '+failedPaths+' paths. Complete prompt and attachments in Generate Video.')
+   :pilotActive?videoText((autoArmed?'Alur Buat Video siap':'Mode tes pilot 1x AKTIF')+' — '+failed+' cek belum lolos di '+failedPaths+' jalur. Lengkapi prompt dan lampiran di Buat Video.',(autoArmed?'Generate Video flow ready':'1x pilot test mode ACTIVE')+' — '+failed+' checks not passed in '+failedPaths+' paths. Complete prompt and attachments in Generate Video.')
    :videoText('Mode tes lokal / Generate berbayar belum siap — '+failed+' cek belum lolos di '+failedPaths+' jalur. Alasan utama: kontrak saldo & tarif Hubmodel belum terverifikasi. Langkah berikutnya: cek detail di bawah atau Dashboard Admin.','Local test mode / Paid generation not ready — '+failed+' checks not passed in '+failedPaths+' paths. Top reason: Hubmodel wallet & pricing contract unverified. Next step: inspect checks below or Admin Dashboard.');
  }
 }
@@ -264,7 +265,7 @@ function sdSyncFormats(data){
    supportsAudio:false,
    supportsWatermark:false,
    referenceAudioFormats:['audio/mpeg'],
-   shortInfo:pilotReady?'HT 2.5 Full Reference — 480p · 5 detik · rasio 9:16 · maks. 30 gambar, 10 video, 10 audio (MP3) · Mode tes pilot 1x aktif.':'HT 2.5 Full Reference — 480p/720p · 4–30 detik · rasio 9:16 · maks. 30 gambar, 10 video, 10 audio (MP3) · Belum tersedia untuk pembuatan video.',
+   shortInfo:pilotReady?'HT 2.5 Full Reference — 480p · 5 detik · rasio 9:16 · maks. 30 gambar, 10 video, 10 audio (MP3) · Tersedia dari kunci aktif.':'HT 2.5 Full Reference — 480p/720p · 4–30 detik · rasio 9:16 · maks. 30 gambar, 10 video, 10 audio (MP3) · Belum tersedia untuk pembuatan video.',
   });
  }
  const active=new Set([...(data.catalogModels??data.availableModels??[]),...candidateEntries.map(c=>c.id)]);
@@ -519,6 +520,9 @@ function sdCanGenerate(live){const current=sdCurrent();return !!(!current?.candi
 function videoLiveHelp(live){
  if(sdCurrent()?.candidateOnly)return 'Pembuatan video belum tersedia untuk model ini.';
  if(live?.paidBlockReason==='PILOT_NOT_ARMED')return 'Pembuatan video belum tersedia.';
+ if(live?.paidBlockReason==='PILOT_BUDGET_REQUIRED')return 'Saldo alokasi tidak mencukupi. Tambahkan alokasi di Dashboard Admin.';
+ if(live?.paidBlockReason==='PILOT_PREVIOUS_RECEIPT_PENDING')return 'Satu tugas video sebelumnya masih menunggu pencocokan hasil. Jangan Generate ulang.';
+ if(live?.paidBlockReason==='HUBMODEL_CATALOG_CHECK_REQUIRED')return 'Periksa koneksi kunci Video Hubmodel di menu Kunci API.';
  if(live?.paidBlockReason==='HUBMODEL_WALLET_UNVERIFIED')return 'Pembuatan video belum tersedia.';
  if(live?.activationState==='catalog_not_supported')return 'Pembuatan video belum tersedia.';
  if(!live?.enabled)return 'Pembuatan video belum tersedia.';
@@ -703,7 +707,7 @@ $('sd-live').addEventListener('click',async()=>{
   if(plan.missingReferences.length){submitError='Pasangkan setiap lampiran dengan URL publik aset yang sama sebelum generate.';return;}
   if(window.dramasakuCredits?.quoted)window.dramasakuCredits.quoted('sd-live',plan.estimate??plan.quote,plan.estimate!=null);
   const imageWarnings=plan.warnings?.length?'\n\nPeringatan referensi:\n'+plan.warnings.join('\n'):'';
-  if(!confirm('Hasilkan satu video'+(plan.estimateCny?' · tahan ¥'+plan.estimateCny+' CNY (estimasi)':plan.estimate!=null?' · tahan Rp'+plan.estimate.toLocaleString('id-ID'):plan.quote?' · tahan hingga Rp'+plan.quote.toLocaleString('id-ID'):'')+'?'+imageWarnings))return;
+  if(!confirm('Hasilkan satu video'+(plan.estimate!=null?' · tahan Rp'+plan.estimate.toLocaleString('id-ID')+(plan.estimateCny?' (≈ ¥'+plan.estimateCny+')':''):plan.estimateCny?' · tahan ¥'+plan.estimateCny+' CNY (estimasi)':plan.quote?' · tahan hingga Rp'+plan.quote.toLocaleString('id-ID'):'')+'?'+imageWarnings))return;
   const res=await api(sdLiveBase()+'/submit',{method:'POST',body:{input,actionId:videoAction(plan.requestHash),expectedQuote:plan.estimate??plan.quote,expectedRequestHash:plan.requestHash,consent:'I_ACCEPT_PROVIDER_CHARGES'}});
   sessionStorage.removeItem('dramasaku.video.action');
   sdPollCount=0;sdPollFailures=0;

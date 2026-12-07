@@ -152,6 +152,18 @@ const feedbackMessages = {
     "Aktifkan sakelar tes 1x di Dashboard Admin terlebih dahulu.",
     "Enable the 1x test switch in Dashboard Admin first.",
   ],
+  PILOT_BUDGET_REQUIRED: [
+    "Saldo alokasi tidak mencukupi. Tambahkan alokasi di Dashboard Admin terlebih dahulu.",
+    "Team allocation balance is insufficient. Add allocation in Dashboard Admin first.",
+  ],
+  PILOT_PREVIOUS_RECEIPT_PENDING: [
+    "Satu tugas video sebelumnya masih menunggu pencocokan hasil. Jangan Generate ulang.",
+    "A previous video job is still pending receipt reconciliation. Do not Generate again.",
+  ],
+  HUBMODEL_CATALOG_CHECK_REQUIRED: [
+    "Jalankan Periksa Koneksi pada kunci Video Hubmodel di menu Kunci API terlebih dahulu.",
+    "Run Check Connection on the Hubmodel Video key in API Keys first.",
+  ],
   INVALID_PROMPT: [
     "Prompt wajib diisi, maksimal 20.000 karakter.",
     "The prompt is required, max 20,000 characters.",
