@@ -602,6 +602,7 @@ async function sdLoad(){
  ['sd-upload-btn','sd-preview','sd-generate','sd-refresh'].forEach(id=>$(id).disabled=false);
  sdRevise();await sdRefresh();await sdRenderLiveJobs({selectAvailableModel:true});
  if(sdLiveConfiguration?.autoActivation&&sdLiveConfiguration.availableModels.length&&!sdLiveConfiguration.availableModels.includes($('sd-model').value)){$('sd-model').value=sdLiveConfiguration.availableModels[0];sdRevise();sdText('sd-live-status',videoLiveHelp(sdLiveConfiguration));}
+ if(sdLiveConfiguration?.teamPaidPilot&&!$('sd-prompt').value.trim()&&historyDrafts?.[0]&&sdCatalog?.models.some(m=>m.id===historyDrafts[0].model)){await sdOpenDraft(historyDrafts[0].id,{navigate:false});}
 }
 async function sdRefresh(){
  const [a,j]=await Promise.all([api('/api/seedance/assets'),api('/api/video/drafts')]);
@@ -618,12 +619,12 @@ async function sdRefresh(){
  for(const item of j.legacyJobs||[]){const line=document.createElement('div');line.className='activity-item';const text=document.createElement('span');text.textContent=`Draf versi lama · ${item.model} · ${item.mode}`;const button=document.createElement('button');button.type='button';button.className='ghost';button.textContent='Unduh Draf Lama';button.onclick=async()=>{try{const data=await api('/api/seedance/jobs/'+item.id),url=URL.createObjectURL(new Blob([JSON.stringify(data.job,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='studio-legacy-draft-'+item.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){sdText('sd-plan-status',studioError(e));}};line.append(text,button);list.append(line);}
  if(typeof internalPaintMedia==='function')internalPaintMedia();
 }
-async function sdOpenDraft(id){try{
+async function sdOpenDraft(id,{navigate=true}={}){try{
  if($('sd-prompt').value.trim()&&!confirm('Muat draf video? Isian video yang belum disimpan akan diganti.'))return;
  const {job}=await api('/api/video/drafts/'+id),input=job.request;
  $('sd-model').value=input.model;sdChosen=[];sdRevise();$('sd-mode').value=input.mode;sdChosen=input.assets.filter(r=>sdAssets.some(a=>a.id===r.assetId)).map(x=>({...x}));sdRevise();
  for(const [field,value] of Object.entries({'sd-prompt':input.prompt,'sd-prompt-language':input.promptLanguage,'sd-ratio':input.ratio,'sd-resolution':input.resolution,'sd-duration':input.duration}))$(field).value=String(value);
- $('sd-audio').checked=input.generateAudio;$('sd-watermark').checked=input.watermark;sdRevise();openView('video-studio');const missing=input.assets.length-sdChosen.length;
+ $('sd-audio').checked=input.generateAudio;$('sd-watermark').checked=input.watermark;sdRevise();if(navigate)openView('video-studio');const missing=input.assets.length-sdChosen.length;
  if(missing){
   const counts={image:0,audio:0,video:0},original=new Map();
   for(const ref of input.assets){
