@@ -220,3 +220,20 @@ body.signed-out main{max-width:680px;margin:auto}
 
 .team-only{display:none}body[data-team-dashboard="true"] nav .team-only,body[data-team-dashboard="true"] .team-only.is-active{display:block}body[data-team-dashboard="true"] .team-only.view-section:not(.is-active){display:none}body[data-team-dashboard="true"] :is([data-view="provider-credit"],[data-view="credit-admin"],[data-view="wallet"],#provider-credit,#credit-admin,#wallet,#credit-balance-link,#pool-advanced,#quick-choice,.legacy-provider-option,#credentials .key-manager-panel:not(:has(#keypool-form))){display:none!important}
 body[data-team-dashboard="true"] #keypool-form{display:block!important}
+
+/* Single-heading clarity & narrow-viewport polish across Video, Motion, Readiness, Keys, Assets/History */
+#credentials>.sectiontitle .eyebrow,#credentials>.sectiontitle h2,
+#engine-readiness>.sectiontitle .eyebrow,#engine-readiness>.sectiontitle h2,
+#motion-studio>.sectiontitle .eyebrow,#motion-studio>.sectiontitle h2,
+#assets>.sectiontitle .eyebrow,#assets>.sectiontitle h2,
+#history>.sectiontitle .eyebrow,#history>.sectiontitle h2{display:none}
+#authbadge{white-space:normal;line-height:1.35;max-width:100%}
+@media(max-width:900px){
+ #video-studio .simple-video-layout{grid-template-columns:1fr;min-height:auto}
+ .credentiallayout{grid-template-columns:1fr}
+ main{padding:20px 16px}
+}
+@media(max-width:640px){
+ .gategrid{grid-template-columns:1fr}
+ .sectiontitle{flex-wrap:wrap}
+}

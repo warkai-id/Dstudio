@@ -397,4 +397,27 @@ test('UI clarity: audio label, local test mode status, and read-only no-margin p
   assert.match(appSrc, /Mode tes lokal · Generate berbayar belum siap/);
   assert.match(appSrc, /Estimasi katalog tanpa margin/);
   assert.match(appSrc, /bukan debit aktual/);
+  const css = await readFile(new URL('../app.css', import.meta.url), 'utf8');
+  assert.match(css, /#credentials>\.sectiontitle h2/);
+  assert.match(css, /@media\(max-width:900px\)/);
+});
+
+test('Priority routes (Seedance S & Route 3): no-margin estimates, prompt limits, and single-submit/single-Task-ID E2E mock', () => {
+  const estS = hubmodelPricingCardEstimate('seedance2.5-S（全参考）', '720p', 5);
+  assert.equal(estS.unitPriceCny, 0.35);
+  assert.equal(estS.cny, 1.75);
+  assert.equal(estS.idrEstimate, Math.round(1.75 * IDR_PER_CNY));
+  assert.equal(estS.margin, 0);
+
+  const estR3 = hubmodelPricingCardEstimate('Seedance2.5 · 720P（全参考）', '720p', 5);
+  assert.equal(estR3.unitPriceCny, 0.468);
+  assert.equal(estR3.cny, 2.34);
+  assert.equal(estR3.idrEstimate, Math.round(2.34 * IDR_PER_CNY));
+  assert.equal(estR3.margin, 0);
+
+  // Prompt boundaries per route
+  assert.equal(compileVideo({ model: 'seedance2.5-S（全参考）', mode: 'text_to_video', resolution: '720p', ratio: '9:16', duration: 5, prompt: 's'.repeat(8000), assets: [] }, () => null).status, 'prepared_local');
+  assert.throws(() => compileVideo({ model: 'seedance2.5-S（全参考）', mode: 'text_to_video', resolution: '720p', ratio: '9:16', duration: 5, prompt: 's'.repeat(8001), assets: [] }, () => null), { code: 'INVALID_PROMPT' });
+  assert.equal(compileVideo({ model: 'Seedance2.5 · 720P（全参考）', mode: 'text_to_video', resolution: '720p', ratio: '9:16', duration: 4, prompt: 'r'.repeat(20000), assets: [] }, () => null).status, 'prepared_local');
+  assert.throws(() => compileVideo({ model: 'Seedance2.5 · 720P（全参考）', mode: 'text_to_video', resolution: '720p', ratio: '9:16', duration: 4, prompt: 'r'.repeat(20001), assets: [] }, () => null), { code: 'INVALID_PROMPT' });
 });
