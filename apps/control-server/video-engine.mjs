@@ -297,10 +297,19 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
   async channelModelIds(provider){
    const {selected}=await keyPool.preview('video',provider);
    if(!selected)return [];
-   // Routing per-key (§5.4): hanya model katalog live key yang sakelar
-   // admin-nya ON yang tampil di dropdown / availableModels.
-   const live=await channelModels(selected);
-   return live.filter((id)=>modelEnabled(control.routes[provider],id));
+   // Routing per-key (§5.4): cek kunci terpilih dulu; bila kunci pertama hanya
+   // berisi model gambar (0 model video), periksa kunci aktif lain di pool
+   // Hubmodel agar key Gambar tidak menutupi key Video di katalog Studio.
+   const selectedLive=(await channelModels(selected)).filter((id)=>modelEnabled(control.routes[provider],id));
+   if(selectedLive.length||provider!=='hubmodel')return selectedLive;
+   const seen=new Set();
+   for(const key of await accounts()){
+    if(key.id===selected.id)continue;
+    for(const id of await channelModels(key)){
+     if(modelEnabled(control.routes[provider],id))seen.add(id);
+    }
+   }
+   return [...seen];
   },
   async prepare(input,resolver=resolveAsset,options={}){
    validateStudioVideoReferences(input,resolver);

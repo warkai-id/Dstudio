@@ -221,3 +221,36 @@ test('Model+mode specification summary labels limit sources clearly and error fe
   assert.equal(feedbackCode({ error: { message: 'provider generation task timed out' } }, 504), 'VIDEO_PROVIDER_RENDER_TIMEOUT');
   assert.equal(feedbackCode({ error: { message: 'prompt length 11054 exceeds 8000' } }, 400), 'VIDEO_PROMPT_TOO_LONG');
 });
+
+test('channelModelIds falls back across active Hubmodel keys when first key is image-only (0 video models)', async (t) => {
+  const { createEncryptedKeyPools } = await import('../../../packages/security/src/key-pools.mjs');
+  const { createVideoEngine } = await import('../video-engine.mjs');
+  const { randomBytes } = await import('node:crypto');
+  const root = await mkdtemp(join(tmpdir(), 'ds-key-fallback-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const keyPools = createEncryptedKeyPools({ file: join(root, 'keys.enc.json'), key: randomBytes(32) });
+  await keyPools.add({ group: 'video', provider: 'hubmodel', label: 'Key 1 Image Only', secret: 'sk-dummy-image-only-key-123456' });
+  await keyPools.add({ group: 'video', provider: 'hubmodel', label: 'Key 2 Seedance Video', secret: 'sk-dummy-video-key-123456' });
+
+  const mockFetch = async (_url, opts) => {
+    const auth = opts?.headers?.authorization || '';
+    if (auth.includes('image-only')) {
+      return Response.json({ data: [{ id: 'gpt-image-2' }, { id: 'doubao-seedream-5-5-261028' }] });
+    }
+    return Response.json({ data: [{ id: 'Seedance2.5 · 720P（全参考）' }, { id: 'seedance2.5-S（全参考）' }] });
+  };
+
+  const engine = createVideoEngine({
+    root: join(root, 'jobs'),
+    keyPool: keyPools,
+    managed: true,
+    enabled: false,
+    catalogFetch: mockFetch,
+    fetchImpl: mockFetch,
+  });
+  await engine.init();
+  t.after(() => engine.close());
+
+  const models = await engine.channelModelIds('hubmodel');
+  assert.deepEqual(models, ['Seedance2.5 · 720P（全参考）', 'seedance2.5-S（全参考）']);
+});
