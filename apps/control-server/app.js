@@ -191,20 +191,34 @@ function sdSyncFormats(data){
  if(oldModel!==$('sd-model').value||oldResolution!==$('sd-resolution').value)sdInvalidate();
 }
 const SD_ESTIMATE_RATES={
- 'seedance2.5-S（全参考）':{'480p':0.24,'720p':0.35,'1080p':0.48},
- 'Seedance2.5 · 720P（全参考）':{'720p':0.468},
- 'HT-2.5（满血·官链）':{'480p':0.30,'720p':0.45,'1080p':1.20},
- 'seedance-2.5-HT（满血·官链）':{'480p':0.30,'720p':0.45,'1080p':1.20},
+ 'seedance2.5-S（全参考）':{basis:'per-second',tiers:{'720p':0.35},minDuration:5,maxDuration:30,liveVerified:false,label:'acuan historis Tes 02'},
+ 'Seedance2.5 · 720P（全参考）':{basis:'per-second',tiers:{'720p':0.468},minDuration:4,maxDuration:30,liveVerified:false,label:'acuan historis Tes 01'},
+ 'HT-2.5（满血·官链）':{basis:'per-second',tiers:{'480p':0.30,'720p':0.45,'1080p':1.20},minDuration:4,maxDuration:30,liveVerified:false,candidateOnly:true,label:'kartu /pricing kandidat'},
+ 'seedance-2.5-HT（满血·官链）':{basis:'per-second',tiers:{'480p':0.30,'720p':0.45,'1080p':1.20},minDuration:4,maxDuration:30,liveVerified:false,candidateOnly:true,label:'kartu /pricing kandidat'},
 };
 const SD_ESTIMATE_IDR_PER_CNY=2742;
 function sdCatalogPriceEstimate(model,resolution,seconds){
- const tiers=SD_ESTIMATE_RATES[model?.id];if(!tiers)return '';
- const res=String(resolution||model?.resolutions?.[0]||'720p').toLowerCase();
- const rate=tiers[res];if(rate==null)return '';
- const sec=Math.max(model?.minBillableDuration||model?.minDuration||4,Math.min(30,Math.floor(Number(seconds)||5)));
+ if(!model?.id)return 'Estimasi belum tersedia: belum ada model aktif yang dipilih.';
+ const entry=SD_ESTIMATE_RATES[model.id];
+ if(!entry)return `Estimasi belum tersedia: tarif dan kontrak untuk ${model.label||model.id} belum terverifikasi di Hubmodel (tidak menyalin tarif rute lain).`;
+ const res=String(resolution||model.resolutions?.[0]||'').toLowerCase();
+ const rate=entry.tiers[res];
+ if(rate==null)return `Estimasi belum tersedia: tarif resolusi ${res||'terpilih'} untuk ${model.label||model.id} belum terverifikasi (tidak menyalin tarif rute lain).`;
+ const sec=Math.floor(Number(seconds));
+ if(!Number.isFinite(sec)||sec<entry.minDuration||sec>entry.maxDuration)return `Estimasi belum tersedia: durasi ${seconds} detik di luar rentang kontrak ${entry.minDuration}–${entry.maxDuration} detik.`;
  const cny=Number((rate*sec).toFixed(2));
  const rp=Math.round(cny*SD_ESTIMATE_IDR_PER_CNY);
- return `Estimasi katalog tanpa margin (${res} · ${sec} dtk): ¥${cny.toFixed(2).replace('.',',')} ≈ Rp${rp.toLocaleString('id-ID')} · bukan debit aktual.`;
+ const rateText='¥'+String(rate).replace('.',',')+'/dtk';
+ const prefix=entry.candidateOnly?`Estimasi ${entry.label} tanpa margin (belum terverifikasi live · belum siap paid`:`Estimasi ${entry.label} tanpa margin`;
+ return `${prefix} (${res} · ${sec} dtk · ${rateText}): ¥${cny.toFixed(2).replace('.',',')} ≈ Rp${rp.toLocaleString('id-ID')} · bukan klaim harga aktif / bukan debit aktual.`;
+}
+function sdUpdateEstimateDisplay(){
+ const model=sdCurrent();if(!model)return;
+ const slider=$('sd-duration'),sourceDuration=model.minDuration===-1;
+ const estNote=typeof sdCatalogPriceEstimate==='function'?sdCatalogPriceEstimate(model,$('sd-resolution').value,slider.value):'';
+ sdText('sd-duration-value',sourceDuration?'Ikuti video sumber':slider.value+' detik');
+ sdText('sd-duration-hint',(sourceDuration?'Durasi mengikuti sumber.':`Model ini: ${slider.min}–${slider.max} detik.`)+(estNote?' '+estNote:''));
+ sdText('sd-modelhint',estNote||'Pilih format dan lampirkan referensi yang diperlukan.');
 }
 function sdMode(){return $('sd-mode').value;}
 function sdRevise(){const model=sdCurrent();if(!model)return;
@@ -246,7 +260,7 @@ function sdRevise(){const model=sdCurrent();if(!model)return;
    :'Video menghasilkan audio otomatis sesuai kemampuan model (tanpa sakelar manual)';
  }
  $('sd-watermark').disabled=!model.supportsWatermark;if(!model.supportsWatermark)$('sd-watermark').checked=false;
- sdText('sd-modelhint','Pilih format dan lampirkan referensi yang diperlukan.');
+ sdText('sd-modelhint',estNote||'Pilih format dan lampirkan referensi yang diperlukan.');
  $('sd-reference-section').hidden=mode==='text_to_video'&&!sdChosen.length;
  sdRenderAssets();mountVideoGatePanel();videoGatePanel?.refresh();sdApplyLiveButton();
 }
@@ -578,9 +592,9 @@ $('sd-audio-upload').addEventListener('change',()=>sdUploadAttachments($('sd-aud
 
 
 $('sd-video-upload').addEventListener('change',()=>sdUploadAttachments($('sd-video-upload')));
-$('sd-resolution').addEventListener('change',()=>{if(sdCatalog?.models.find(m=>m.id===$('sd-model').value)?.variants)sdRevise();});
+$('sd-resolution').addEventListener('change',()=>{if(sdCatalog?.models.find(m=>m.id===$('sd-model').value)?.variants)sdRevise();else sdUpdateEstimateDisplay();});
 $('sd-upload-btn').addEventListener('click',()=>sdUploadAttachments($('sd-upload')));
-$('sd-duration').addEventListener('input',()=>{sdText('sd-duration-value',$('sd-duration').value+' detik');sdRenderAssets();});
+$('sd-duration').addEventListener('input',()=>{sdUpdateEstimateDisplay();sdRenderAssets();});
 $('sd-preview').addEventListener('click',async()=>{try{const plan=await api('/api/video/preview',{method:'POST',body:sdInput()});sdText('sd-plan-status',plan.warnings?.length?plan.warnings.join(' '):'Pengaturan sesuai untuk draf lokal. Tidak ada request provider.');}catch(e){sdText('sd-plan-status',e.message);}});
 $('sd-generate').addEventListener('click',async()=>{try{await api('/api/video/drafts',{method:'POST',body:sdInput()});await sdRefresh();sdText('sd-plan-status','Draf video tersimpan lengkap.');if(typeof internalReload==='function')await internalReload();}catch(e){sdText('sd-plan-status',studioError(e));}});
 $('sd-live').addEventListener('click',async()=>{

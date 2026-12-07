@@ -28,7 +28,7 @@ import {createStudioCapabilities,isLlmModel} from './studio-capabilities.mjs';
 import {openCredits} from './credit-ledger.mjs';
 import {evaluateAutoApprove,autoApproveReasonText,autoApproveFundReason} from './auto-approve.mjs';
 import {videoCatalog} from '../../packages/providers/src/video-plan.mjs';
-import {modelShortInfo,hubmodelVideoPrice,IDR_PER_CNY} from './operator-view.mjs';
+import {modelShortInfo,hubmodelVideoPrice,hubmodelPricingContract,IDR_PER_CNY} from './operator-view.mjs';
 import {createImageEngine} from './image-engine.mjs';
 import {testVideoLocally} from './video-local-test.mjs';
 import {createProductionStore} from './production.mjs';
@@ -154,7 +154,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  // untuk dropdown Buat Video. shortInfo dihitung server dari profil +
  // tabel harga terverifikasi; model tanpa tarif terverifikasi tidak
  // mendapat shortInfo (UI menyembunyikan baris info bila <2 model aktif).
- const catalogWithShortInfo=()=>{const c=videoCatalog();return {...c,models:c.models.filter(m=>!internalTeam||!retiredVideoModels.has(m.id)).map(m=>{const s=internalTeam?`${m.label||m.name||m.id} — Tarif dan batas kontrak belum terverifikasi; Generate terkunci.`:modelShortInfo(m);return s?{...m,shortInfo:s}:m;})};};
+ const catalogWithShortInfo=()=>{const c=videoCatalog();return {...c,models:c.models.filter(m=>!internalTeam||!retiredVideoModels.has(m.id)).map(m=>{const contract=hubmodelPricingContract(m);const s=internalTeam?`${m.label||m.name||m.id} — ${(m.resolutions||['720p']).join('/')} · ${m.minDuration??4}–${m.maxDuration??30} detik · rasio ${(m.ratioOptions||[]).join('/')} · prompt maks ${(m.promptMaxChars??20000).toLocaleString('id-ID')} karakter (${m.promptLimitVerified?'terverifikasi provider':'batas aplikasi belum terverifikasi'}) · ref ${m.maxImages??0} gambar/${m.maxVideos??0} video/${m.maxAudios??0} audio · Harga live & paid belum terverifikasi; Generate terkunci.`:modelShortInfo(m);return {...m,pricingContract:contract,...(s?{shortInfo:s}:{})};})};};
  const motion=createMotionService({videoEngine,seedance,currentProject,catalog:catalogWithShortInfo});
  async function videoStatus(owner,member=false){
     const data=await videoEngine.list(owner),policy=videoEngine.control();

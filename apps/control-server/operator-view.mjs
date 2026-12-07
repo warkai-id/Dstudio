@@ -145,35 +145,64 @@ export function modelShortInfo(m){
  const note=modelNotes[m.id];
  return `${short} — ${price?price+' · ':''}${total30!=null?`30 dtk ≈ ${fmtRp(total30)} · `:''}${res} · ${dur}${ratios} · ${refs}${note?` · ${note}`:''}`;
 }
-// Kartu tarif resmi /pricing tanpa margin (bukan bukti debit otomatis).
+// Kartu tarif acuan tanpa margin (bukan klaim harga aktif / bukan debit aktual).
 const ht25PricingCard=Object.freeze({
+ basis:'per-second',
  minDuration:4,
  maxDuration:30,
  minBillableSeconds:4,
  liveVerified:false,
+ paidReady:false,
  source:'https://huatianli.cc/pricing',
+ evidence:'Kartu /pricing resmi (kandidat belum terverifikasi live; belum siap paid)',
  tiersCnyPerSecond:Object.freeze({'480p':0.30,'720p':0.45,'1080p':1.20,'4k':3.00}),
 });
 const hubmodelPricingCards=Object.freeze({
  'HT-2.5（满血·官链）':ht25PricingCard,
  'seedance-2.5-HT（满血·官链）':ht25PricingCard,
  'seedance2.5-S（全参考）':Object.freeze({
+  basis:'per-second',
   minDuration:5,
   maxDuration:30,
   minBillableSeconds:5,
   liveVerified:false,
-  source:'https://huatianli.cc/pricing',
-  tiersCnyPerSecond:Object.freeze({'480p':0.24,'720p':0.35,'1080p':0.48}),
+  paidReady:false,
+  source:'aragi-hubmodel-tes-02',
+  evidence:'Acuan historis Tes 02 (Aragi/Hubmodel): 720p ¥0,35/dtk · 5 dtk ¥1,75 (30 dtk ¥10,50) — bukan klaim harga aktif',
+  tiersCnyPerSecond:Object.freeze({'720p':0.35}),
  }),
  'Seedance2.5 · 720P（全参考）':Object.freeze({
+  basis:'per-second',
   minDuration:4,
   maxDuration:30,
   minBillableSeconds:4,
   liveVerified:false,
-  source:'https://huatianli.cc/pricing',
+  paidReady:false,
+  source:'aragi-hubmodel-tes-01',
+  evidence:'Acuan historis Tes 01 (Aragi/Hubmodel): 720p ¥0,468/dtk · 5 dtk ¥2,34 (30 dtk ¥14,04) — bukan klaim harga aktif',
   tiersCnyPerSecond:Object.freeze({'720p':0.468}),
  }),
 });
+export function hubmodelPricingContract(model){
+ const id=typeof model==='string'?model:model?.id;
+ const card=hubmodelPricingCards[id];
+ if(!card)return {exactId:id||null,available:false,basis:null,livePriceVerified:false,paidReady:false,reason:'Tarif dan kontrak model ini belum terverifikasi di Hubmodel (tidak menyalin tarif rute lain).'};
+ return {
+  exactId:id,
+  available:true,
+  basis:card.basis,
+  minDuration:card.minDuration,
+  maxDuration:card.maxDuration,
+  minBillableSeconds:card.minBillableSeconds,
+  tiersCnyPerSecond:card.tiersCnyPerSecond,
+  idrPerCny:IDR_PER_CNY,
+  margin:0,
+  livePriceVerified:card.liveVerified,
+  paidReady:card.paidReady,
+  source:card.source,
+  evidence:card.evidence,
+ };
+}
 export function hubmodelPricingCardEstimate(id,resolution='720p',seconds=5){
  const card=hubmodelPricingCards[id];
  if(!card)return null;
@@ -186,6 +215,7 @@ export function hubmodelPricingCardEstimate(id,resolution='720p',seconds=5){
  const cny=Number((rate*billableSeconds).toFixed(2));
  return {
   id,
+  basis:card.basis,
   resolution:res,
   seconds:sec,
   billableSeconds,
@@ -195,8 +225,19 @@ export function hubmodelPricingCardEstimate(id,resolution='720p',seconds=5){
   idrPerCny:IDR_PER_CNY,
   margin:0,
   liveVerified:card.liveVerified,
+  paidReady:card.paidReady,
   source:card.source,
+  evidence:card.evidence,
  };
+}
+export function hubmodelPricingEstimateOrReason(id,resolution='720p',seconds=5){
+ const card=hubmodelPricingCards[id];
+ if(!card)return {available:false,id:id||null,reason:`Estimasi belum tersedia: tarif dan kontrak untuk ${id||'model ini'} belum terverifikasi di Hubmodel (tidak menyalin tarif rute lain).`};
+ const res=String(resolution||'').toLowerCase();
+ if(card.tiersCnyPerSecond[res]==null)return {available:false,id,resolution:res,reason:`Estimasi belum tersedia: tarif resolusi ${res||'terpilih'} untuk ${id} belum terverifikasi (tidak menyalin tarif rute lain).`};
+ const sec=Number(seconds);
+ if(!Number.isInteger(sec)||sec<card.minDuration||sec>card.maxDuration)return {available:false,id,resolution:res,seconds:sec,reason:`Estimasi belum tersedia: durasi ${seconds} detik di luar rentang kontrak ${card.minDuration}–${card.maxDuration} detik.`};
+ return {available:true,...hubmodelPricingCardEstimate(id,res,sec)};
 }
 export function researchPrice(id,resolution,seconds=5){
  if(id==='seedance-2.5 · 720P · 澜驰B(¥7.5)')return Math.round(7.5*IDR_PER_CNY);
