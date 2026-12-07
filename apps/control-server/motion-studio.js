@@ -479,7 +479,7 @@
       root.append(card);
     }
     if (!root.children.length)
-      root.textContent = "Belum ada task Studio Gerak.";
+      root.textContent = "Hasil gerak tampil selama 60 menit. Hasil tersimpan dapat dilihat di Aset (72 jam).";
 
   }
   async function load() {

@@ -392,14 +392,14 @@
         const node=$("image-status"),notice="Gambar AI gagal dibuat.";
         node.textContent=notice;
         studioResultTimer('image-history-status',latest,()=>{if(node.textContent===notice)node.textContent='';});
+      }else if(!pending){
+        lastResult=null;
+        const hint=document.createElement("p");hint.className="hint";hint.textContent="Hasil gambar tampil selama 60 menit. Hasil tersimpan dapat dilihat di Aset (72 jam).";
+        $("image-result").replaceChildren(hint);
       }
       $("image-engine-status").textContent = status.liveAvailable
-        ? "Generate gambar siap · " + MODEL + " · " + SIZE + " · Rp" + PRICE_RP + "/gambar."
-        : status.reason==='HUBMODEL_WALLET_UNVERIFIED'
-          ? "Saldo dompet dan tarif Hubmodel belum terverifikasi. Generate terkunci."
-          : status.configured
-          ? "Kunci gambar belum terhubung. Periksa Kunci API."
-          : "Generate gambar belum tersedia. Periksa Kunci API.";
+        ? "Generate gambar siap · " + MODEL + " · " + SIZE
+        : "Pembuatan gambar AI belum tersedia.";
       paint();
     } catch (e) {
       $("image-engine-status").textContent = message(e);

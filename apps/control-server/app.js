@@ -271,7 +271,7 @@ function sdCatalogPriceEstimate(model,resolution,seconds){
  if(!Number.isFinite(sec)||sec<entry.minDuration||sec>entry.maxDuration)return 'Harga belum tersedia.';
  const cny=Number((rate*sec).toFixed(2));
  const rp=Math.round(cny*SD_ESTIMATE_IDR_PER_CNY);
- return `Perkiraan biaya: Rp${rp.toLocaleString('id-ID')} untuk ${sec} detik (perkiraan, bukan harga pasti).`;
+ return `Perkiraan biaya: Rp${rp.toLocaleString('id-ID')} untuk ${sec} detik`;
 }
 function sdUpdateEstimateDisplay(){
  const model=sdCurrent();if(!model)return;
@@ -729,10 +729,11 @@ function sdPaintStudioJobs(allJobs){
  if(current){sdText('sd-viewer-tag',current.status==='download_pending'?(current.downloadActive?'Mengunduh hasil...':'Render selesai · menunggu unduhan'):'Membuat video...');if(!ready)sdText('sd-viewer-note','Sedang diproses. Hasil muncul otomatis.');}
  if(!ready&&!current){
   sdText('sd-viewer-tag','Belum ada video');
-  sdText('sd-viewer-note','Hasil baru akan muncul di sini. Hasil tersimpan dapat dibuka di Aset.');
+  sdText('sd-viewer-note','Hasil video tampil selama 60 menit. Hasil tersimpan dapat dilihat di Aset (72 jam).');
  }
- if(!jobs.length){const p=document.createElement('p');p.className='hint';p.textContent='Belum ada hasil video.';list.append(p);}
- for(const j of jobs.filter(j=>!['ready','failed','cancelled','expired'].includes(j.status)).slice(0,6).concat(latest?[latest]:[])){
+ const visibleJobs=jobs.filter(j=>!['ready','failed','cancelled','expired'].includes(j.status)).slice(0,6).concat(latest?[latest]:[]);
+ if(!visibleJobs.length){const p=document.createElement('p');p.className='hint';p.textContent='Hasil video dapat dilihat di menu Aset.';list.append(p);}
+ for(const j of visibleJobs){
   const row=document.createElement('div');row.className='simple-job-row';const text=document.createElement('span');
   text.textContent=j.status==='ready'?'✓ MP4 siap diputar':j.status==='submission_unknown'?'⚠ Cek tugas di Hubmodel':j.status==='download_pending'?(j.downloadActive?'Render selesai · mengunduh MP4':'Render selesai · menunggu MP4'):j.status==='running'?'Sedang membuat video':j.status==='submitted'||j.status==='queued'?'Dalam antrean':j.status;
   row.append(text);
@@ -742,7 +743,7 @@ function sdPaintStudioJobs(allJobs){
    if(j.assetError)row.append(document.createTextNode('MP4 siap diunduh. Penyimpanan ke pustaka belum berhasil.'));
    const attach=document.createElement('button');attach.type='button';attach.className='ghost';attach.textContent='Simpan ke Aset proyek aktif';attach.onclick=async()=>{attach.disabled=true;try{await api(`/api/video/jobs/${j.id}/attach`,{method:'POST',body:{}});await sdRefresh();await internalReload();await sdRenderLiveJobs();sdText('sd-live-status','Video tersimpan di Aset proyek (72 jam).');}catch(e){sdText('sd-live-status',studioError(e));}finally{attach.disabled=false;}};row.append(attach);}
   else if(j.status==='download_pending'&&j.errorCode){const desc=document.createElement('small');desc.textContent=j.errorCode==='VIDEO_RESULT_HOST_NOT_APPROVED'?`Alamat hasil ${j.resultHost||''} belum diizinkan; verifikasi domain CDN sebelum mengaktifkan unduhan.`:sdLiveError(j.errorCode);row.append(desc);}
-  else if(j.status==='failed'){text.textContent=j.errorCode==='VIDEO_REFERENCE_IMAGE_DIMENSIONS'?'Gagal · '+sdLiveError(j.errorCode):j.errorCode==='VIDEO_INVALID_PARAMETER'?'Gagal · Hubmodel menolak parameter permintaan':'Gagal di Hubmodel';}
+  else if(j.status==='failed'){text.textContent=j.errorCode==='VIDEO_REFERENCE_IMAGE_DIMENSIONS'?'Gagal · '+sdLiveError(j.errorCode):'Pembuatan video gagal.';}
   else if(j.status==='submission_unknown'){const desc=document.createElement('small');desc.textContent='Cek Task Logs di Hubmodel; jangan klik Generate lagi.';row.append(desc);}
   list.append(row);
  }

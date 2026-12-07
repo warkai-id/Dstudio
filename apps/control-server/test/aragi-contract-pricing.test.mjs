@@ -99,17 +99,17 @@ test('UI sdCatalogPriceEstimate renders clean one-line estimate without technica
  const fn=ctx.sdCatalogPriceEstimate;
 
  const s5=fn({id:ROUTE_S,label:'Seedance 2.5 Full Reference S 720p',resolutions:['720p']},'720p',5);
- assert.equal(s5,'Perkiraan biaya: Rp4.799 untuk 5 detik (perkiraan, bukan harga pasti).');
- assert.doesNotMatch(s5,/Tes 02|tanpa margin|debit aktual|paid|provider/i);
+ assert.equal(s5,'Perkiraan biaya: Rp4.799 untuk 5 detik');
+ assert.doesNotMatch(s5,/Tes 02|tanpa margin|debit aktual|paid|provider|bukan harga pasti/i);
 
  const s10=fn({id:ROUTE_S,label:'Seedance 2.5 Full Reference S 720p',resolutions:['720p']},'720p',10);
- assert.equal(s10,'Perkiraan biaya: Rp9.597 untuk 10 detik (perkiraan, bukan harga pasti).');
+ assert.equal(s10,'Perkiraan biaya: Rp9.597 untuk 10 detik');
 
  const r3_5=fn({id:ROUTE_3,label:'Seedance 2.5 Route 3',resolutions:['720p']},'720p',5);
- assert.equal(r3_5,'Perkiraan biaya: Rp6.416 untuk 5 detik (perkiraan, bukan harga pasti).');
+ assert.equal(r3_5,'Perkiraan biaya: Rp6.416 untuk 5 detik');
 
  const ht480=fn({id:HT25_OFFICIAL_CHAIN_LIVE_ID,label:'HT 2.5 Full Reference',resolutions:['480p','720p']},'480p',5);
- assert.equal(ht480,'Perkiraan biaya: Rp4.113 untuk 5 detik (perkiraan, bukan harga pasti).');
+ assert.equal(ht480,'Perkiraan biaya: Rp4.113 untuk 5 detik');
 
  const s480=fn({id:ROUTE_S,label:'Seedance 2.5 Full Reference S 720p',resolutions:['720p']},'480p',5);
  assert.equal(s480,'Harga belum tersedia.');
