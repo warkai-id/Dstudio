@@ -52,8 +52,43 @@ async function refresh(){const session=await api('/api/session');csrf=session.cs
     return;
   }
   Promise.resolve().then(()=>window.dramasakuCredits?.session(session)).catch(()=>{});
-  if(session.authenticated){await Promise.all([refreshDemo(),refreshSlots(),sdLoad(),keyPoolsLoad()]);}
+  if(session.authenticated){await Promise.all([refreshDemo(),refreshSlots(),refreshTeamBudget(),sdLoad(),keyPoolsLoad()]);}
 }
+function formatBudgetCny(str){return '¥'+String(str).replace('.',',');}
+function renderTeamBudget(data){
+ const val=$('team-budget-value'),det=$('team-budget-detail'),form=$('team-budget-form');
+ if(!val||!det)return;
+ if(!data||!data.configured){
+  val.textContent='Anggaran tim belum diatur';
+  det.textContent='Anggaran bersama tim';
+ }else{
+  val.textContent=formatBudgetCny(data.remainingCny);
+  const rp=Number.isFinite(data.remainingIdrEstimate)?` ≈ Rp${data.remainingIdrEstimate.toLocaleString('id-ID')}`:'';
+  const spent=data.spentCny&&data.spentCny!=='0.00'?` · Terpakai ${formatBudgetCny(data.spentCny)}`:'';
+  det.textContent=`Alokasi ${formatBudgetCny(data.allocatedCny)}${spent}${rp}`;
+ }
+ if(form)form.hidden=!data?.canEdit;
+}
+async function refreshTeamBudget(){
+ try{renderTeamBudget(await api('/api/team-budget'));}
+ catch{/* non-blocking info card */}
+}
+$('team-budget-form')?.addEventListener?.('submit',async(e)=>{
+ e.preventDefault();
+ const input=$('team-budget-input'),btn=$('team-budget-submit'),msg=$('team-budget-message');
+ const amountCny=(input?.value||'').trim();
+ if(!amountCny)return;
+ if(btn)btn.disabled=true;
+ if(msg)msg.textContent='Menyimpan alokasi…';
+ try{
+  const updated=await api('/api/team-budget/allocate',{method:'POST',body:{amountCny}});
+  renderTeamBudget(updated);
+  if(input)input.value='';
+  if(msg)msg.textContent='Alokasi ditambahkan.';
+ }catch(err){
+  if(msg)msg.textContent=err.message==='ADMIN_REQUIRED'?'Hanya Admin yang dapat menambah alokasi.':'Periksa nominal yuan (contoh: 5 atau 2.50).';
+ }finally{if(btn)btn.disabled=false;}
+});
 async function refreshDemo(){const d=await api('/api/demo/state');$('stage').textContent=stages[d.step]||d.step;$('shots').textContent=String(d.plan?.shots?.length??'—');
   $('stagedetail').textContent=d.events?.length?'Proses terbaru berhasil disimpan.':'Belum ada proses';$('manifest').textContent=JSON.stringify({planHash:d.plan?.planHash,scenes:d.plan?.story?.scenes,shotList:d.plan?.shots,manifest:d.manifest,publish:d.publishing},null,2);
   $('videolink').hidden=!d.render;$('player').hidden=!d.render;if(d.render&&!$('player').getAttribute('src')){$('player').src='/api/demo/final.mp4';}

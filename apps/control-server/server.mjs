@@ -1,6 +1,7 @@
 import {createVideoPollScheduler} from './video-poll-scheduler.mjs';
 import {openTeamPaidPilot,PILOT_MODEL,PILOT_CENTS} from './team-paid-pilot.mjs';
 import {createImageResults} from './image-results.mjs';
+import {createTeamBudgetStore} from './team-budget.mjs';
 import {hubmodelWalletStatus,hubmodelPaidControl,teamMutationError,retiredVideoModels} from './internal-team.mjs';
 import {createWorkflowStore,localWorkflowPlan,validateWorkflow,workflowTimeline} from './workflow-store.mjs';
 import {extractWorkflowDocument} from './workflow-documents.mjs';
@@ -39,7 +40,7 @@ import {importImage} from './image-import.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 const dir=dirname(fileURLToPath(import.meta.url));
-export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBind=false,internalTeam=false,teamPilotEnabled=false,teamLogin=false,adminToken=process.env.DRAMASAKU_LOCAL_ADMIN_TOKEN,vaultKey=process.env.DRAMASAKU_VAULT_KEY_B64,vaultFile=process.env.DRAMASAKU_VAULT_FILE||resolve(dir,'../../.local-private/credentials.enc.json'),demo=null,assetRoot,videoEnabled=false,videoCapabilityVerified=false,readOnlyEnabled=false,videoFetchImpl=fetch,videoMediaHosts=[],ttsEnabled=false,ttsCapabilityVerified=false,ttsFetchImpl=fetch,keyTestFetchImpl=fetch,workflowLlmFetchImpl=fetch,imageFetchImpl=fetch,publicOrigin=null,referenceMediaOrigin=null,managedVideo=false,channelFetch=videoFetchImpl,channelMediaHosts={}}={}){
+export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBind=false,internalTeam=false,teamPilotEnabled=false,teamLogin=false,adminToken=process.env.DRAMASAKU_LOCAL_ADMIN_TOKEN,teamMemberToken=process.env.DRAMASAKU_TEAM_MEMBER_TOKEN||null,vaultKey=process.env.DRAMASAKU_VAULT_KEY_B64,vaultFile=process.env.DRAMASAKU_VAULT_FILE||resolve(dir,'../../.local-private/credentials.enc.json'),demo=null,assetRoot,videoEnabled=false,videoCapabilityVerified=false,readOnlyEnabled=false,videoFetchImpl=fetch,videoMediaHosts=[],ttsEnabled=false,ttsCapabilityVerified=false,ttsFetchImpl=fetch,keyTestFetchImpl=fetch,workflowLlmFetchImpl=fetch,imageFetchImpl=fetch,publicOrigin=null,referenceMediaOrigin=null,managedVideo=false,channelFetch=videoFetchImpl,channelMediaHosts={}}={}){
  const pilotConfigured=internalTeam&&teamPilotEnabled===true&&managedVideo&&Boolean(publicOrigin&&referenceMediaOrigin&&publicOrigin!==referenceMediaOrigin&&channelMediaHosts.hubmodel?.length);
  if(internalTeam){
   videoEnabled=pilotConfigured;videoCapabilityVerified=pilotConfigured;ttsEnabled=false;ttsCapabilityVerified=false;readOnlyEnabled=false;
@@ -101,6 +102,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  const delivery=referenceDelivery(deliveryOrigin?.origin??null,vaultKey,seedance);
  const videoAsset=id=>delivery.resolve(seedance.resolveAsset(id));
  const workspace=createWorkspaceStore({file:resolve(dirname(vaultFile),'creative-workspace.json')});
+ const teamBudget=createTeamBudgetStore({file:resolve(dirname(vaultFile),'team-budget.json')});
  // Harga docs Hubmodel (https://huatianli.cc/docs/, dibaca 25 Nov 2026), kurs ¥1=Rp2.742.
  // Flat per-submit; konflik flat vs per-detik katalog ditampilkan sebagai catatan.
  const hubmodelDocsPrice={
@@ -251,17 +253,19 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
    if(req.method==='GET'&&p==='/motion-studio.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'motion-studio.js')));return;}
    if(req.method==='GET'&&/^\/workflow-core\/(index|profile|intent|camera|image|motion)\.mjs$/.test(p)){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(resolve(dir,'../../packages/workflow/src',p.split('/').at(-1))));return;}
    const s=session(req);
-   if(req.method==='GET'&&p==='/api/session')return send(200,{authenticated:!!s,creditEnabled:internalTeam?false:!!credits,internalTeam,role:s?'admin':null,interfaceMode:s?'admin':null,csrf:s?.csrf??null,offlineOnly:!videoEnabled&&!ttsEnabled});
+   if(req.method==='GET'&&p==='/api/session')return send(200,{authenticated:!!s,creditEnabled:internalTeam?false:!!credits,internalTeam,role:s?'admin':null,interfaceMode:s?'admin':null,...(s?.role==='member'?{role:'member',interfaceMode:'member'}:{}),csrf:s?.csrf??null,offlineOnly:!videoEnabled&&!ttsEnabled});
    if(req.method==='POST'&&p==='/api/login'){
      if(publicRequest&&(!password||!await password.configured()))return fail(403,'PUBLIC_PASSWORD_SETUP_REQUIRED');
      const body=await readJson();
      return await edit(async()=>{
      const a=failed.get('local')??{count:0,until:0};if(a.count>=5&&a.until>Date.now())return fail(429,'RATE_LIMITED');
-     if(typeof body?.token!=='string'||(password?!await password.verify(body.token):denyKey(body.token,adminToken))){
+     const isMember=typeof body?.token==='string'&&typeof teamMemberToken==='string'&&teamMemberToken.length>=6&&!denyKey(body.token,teamMemberToken);
+     const isAdmin=!isMember&&typeof body?.token==='string'&&(password?await password.verify(body.token):!denyKey(body.token,adminToken));
+     if(!isAdmin&&!isMember){
        failed.set('local',{count:a.count+1,until:Date.now()+5*60_000});return fail(401,'INVALID_CREDENTIALS');
      }
-     failed.delete('local');const sid=randomBytes(32).toString('hex');const csrf=randomBytes(24).toString('hex');sessions.set(sid,{csrf,expires:Date.now()+60*60*1000});
-     return send(200,{authenticated:true,csrf},{'set-cookie':`ds_session=${sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=3600${publicRequest?'; Secure':''}`});
+     failed.delete('local');const sid=randomBytes(32).toString('hex');const csrf=randomBytes(24).toString('hex');const role=isAdmin?'admin':'member';sessions.set(sid,{csrf,role,expires:Date.now()+60*60*1000});
+     return send(200,{authenticated:true,role,csrf},{'set-cookie':`ds_session=${sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=3600${publicRequest?'; Secure':''}`});
      });
    }
    if(!s)return fail(401,'AUTH_REQUIRED');
@@ -274,6 +278,23 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
    if(req.method==='GET'&&p==='/video-gate-panel.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'video-gate-panel.js')));return;}
    if(req.method==='POST'||req.method==='DELETE'||req.method==='PATCH'){
      if(!req.headers['x-dramasaku-csrf']||denyKey(req.headers['x-dramasaku-csrf'],s.csrf))return fail(403,'CSRF_DENIED');
+   }
+   const isAdmin=(s.role||'admin')==='admin';
+   if(req.method==='GET'&&p==='/api/team-budget')return send(200,teamBudget.snapshot({canEdit:isAdmin}));
+   if(req.method==='POST'&&p==='/api/team-budget/allocate'){
+     if(!isAdmin)return fail(403,'ADMIN_REQUIRED');
+     const body=await readJson(1024);
+     return await edit(async()=>send(200,teamBudget.allocate({amountCny:body?.amountCny,note:body?.note})));
+   }
+   if(req.method==='POST'&&p==='/api/team-budget/usage'){
+     if(!isAdmin)return fail(403,'ADMIN_REQUIRED');
+     const body=await readJson(1024);
+     return await edit(async()=>send(200,teamBudget.recordUsage({jobId:body?.jobId,verifiedCostCny:body?.verifiedCostCny,evidenceRef:body?.evidenceRef})));
+   }
+   if(req.method==='POST'&&p==='/api/team-budget/refund'){
+     if(!isAdmin)return fail(403,'ADMIN_REQUIRED');
+     const body=await readJson(1024);
+     return await edit(async()=>send(200,teamBudget.recordRefund({jobId:body?.jobId,refundCny:body?.refundCny,evidenceRef:body?.evidenceRef})));
    }
    if(internalTeam){
     if(req.method==='GET'&&p==='/api/hubmodel/wallet')return send(200,hubmodelWalletStatus());

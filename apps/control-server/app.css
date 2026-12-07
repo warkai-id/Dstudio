@@ -242,3 +242,7 @@ body[data-team-dashboard="true"] #keypool-form{display:block!important}
  .gategrid{grid-template-columns:1fr}
  .sectiontitle{flex-wrap:wrap}
 }
+.team-budget-form{margin-top:10px;display:grid;gap:6px;min-width:0}
+.team-budget-row{display:flex;gap:6px;align-items:center}
+.team-budget-row input{padding:7px 9px;font-size:12px;min-width:0}
+.team-budget-row button{padding:7px 10px;font-size:11px;white-space:nowrap}
