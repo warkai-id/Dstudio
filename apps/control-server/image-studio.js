@@ -336,8 +336,16 @@
       $("image-status").textContent = message(e);
     }
   }
-  function showResult(asset) {
+  function showResult(asset, finishedAt) {
     if (!asset?.id) return;
+    const result={updatedAt:finishedAt||asset.createdAt||new Date().toISOString()};
+    if(!latestStudioResult([{...result,status:"ready"}]))return;
+    studioResultTimer('image-result',result,()=>{
+      if(lastResult?.id!==asset.id)return;
+      lastResult=null;
+      $("image-result").replaceChildren(internalButton("Buka Aset",()=>openView("assets")));
+    });
+    if(lastResult?.id===asset.id&&$("image-result").querySelector("img"))return;
     lastResult = asset;
     const target = $("image-result");
     target.replaceChildren();
@@ -376,6 +384,15 @@
       if(owner!==projectId)return;
       const pending=history.jobs?.find(j=>['submission_unknown','result_received'].includes(j.state));
       if(pending)$("image-status").textContent=pending.state==='submission_unknown'?'Status provider belum pasti. Jangan Generate ulang; penanggung jawab perlu memeriksa job '+pending.id:'Hasil provider diterima; Studio sedang memulihkan aset. Jangan Generate ulang. Job '+pending.id;
+      const latest=latestStudioResult(history.jobs,j=>j.state);
+      if(latest?.state==='ready')showResult(sdAssets.find(a=>a.id===latest.assetId),latest.updatedAt);
+      else if(latest?.state==='failed'&&!pending){
+        lastResult=null;
+        $("image-result").replaceChildren();
+        const node=$("image-status"),notice="Gambar AI gagal dibuat.";
+        node.textContent=notice;
+        studioResultTimer('image-history-status',latest,()=>{if(node.textContent===notice)node.textContent='';});
+      }
       $("image-engine-status").textContent = status.liveAvailable
         ? "Generate gambar siap · " + MODEL + " · " + SIZE + " · Rp" + PRICE_RP + "/gambar."
         : status.reason==='HUBMODEL_WALLET_UNVERIFIED'
@@ -443,15 +460,17 @@
       if(state==='result_storage_failed'){ $("image-status").textContent="Provider mengembalikan hasil, tetapi penyimpanan Studio gagal. Jangan Generate ulang; hubungi penanggung jawab. Job "+jobId; return; }
       if(state==='result_received'){ $("image-status").textContent="Provider sudah mengembalikan hasil. Aset menunggu pemulihan lokal; jangan Generate ulang. Job "+jobId; return; }
       showResult(asset);
-      $("image-status").textContent =
-        "Gambar AI tersimpan di Aset. Biaya Rp" +
+      studioNotice("image-status","Gambar AI tersimpan di Aset. Biaya Rp" +
         (charged ?? PRICE_RP) +
-        " tercatat di Pengelolaan Kredit.";
+        " tercatat di Pengelolaan Kredit.");
       await sdRefresh();
     } catch (e) {
-      $("image-status").textContent =
-        (e.message==='IMAGE_SUBMISSION_UNKNOWN'?"Status provider belum dapat dipastikan. Jangan Generate ulang; minta penanggung jawab memeriksa job. ":"Gambar AI belum selesai: ") +
-        (window.dramasakuCredits?.error?.(e.message) || message(e));
+      if(e.message==='IMAGE_SUBMISSION_UNKNOWN')$("image-status").textContent="Status provider belum dapat dipastikan. Jangan Generate ulang; minta penanggung jawab memeriksa job.";
+      else {
+        lastResult=null;
+        $("image-result").replaceChildren();
+        studioNotice("image-status","Gambar AI belum selesai: "+(window.dramasakuCredits?.error?.(e.message)||message(e)));
+      }
     } finally {
       sending = false;
       paint();

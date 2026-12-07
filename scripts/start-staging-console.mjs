@@ -19,7 +19,7 @@ try{
  console.log(instance.admin.provisioned
   ?'Admin password: provisioned from DRAMASAKU_INITIAL_TEAM_PASSWORD (remove that env var after first boot).'
   :'Admin password: using existing persisted hash in data volume.');
- console.log('Paid generation: LOCKED (HUBMODEL_WALLET_UNVERIFIED).');
+ console.log('Paid generation: OFF at startup; see Admin readiness for the optional single-job test.');
 }catch(error){
  console.error(`Staging console refused to start: ${error.message}`);
  process.exit(1);

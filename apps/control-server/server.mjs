@@ -1,5 +1,7 @@
+import {createVideoPollScheduler} from './video-poll-scheduler.mjs';
+import {openTeamPaidPilot,PILOT_MODEL,PILOT_CENTS} from './team-paid-pilot.mjs';
 import {createImageResults} from './image-results.mjs';
-import {hubmodelWalletStatus,teamMutationError,retiredVideoModels} from './internal-team.mjs';
+import {hubmodelWalletStatus,hubmodelPaidControl,teamMutationError,retiredVideoModels} from './internal-team.mjs';
 import {createWorkflowStore,localWorkflowPlan,validateWorkflow,workflowTimeline} from './workflow-store.mjs';
 import {extractWorkflowDocument} from './workflow-documents.mjs';
 import {runWorkflowLlm} from './workflow-llm.mjs';
@@ -21,7 +23,7 @@ import {createLocalTtsEngine} from './tts-engine.mjs';
 import {keyOnboardingInput} from './key-onboarding.mjs';
 import {createProviderConnectionTester} from './provider-connection.mjs';
 import {referenceDelivery} from './reference-delivery.mjs';
-import {profiles,routedModelId,compileVideo} from '../../packages/providers/src/video-routes.mjs';
+import {profiles,routedModelId,compileVideo,resolveVideoPayloadShape} from '../../packages/providers/src/video-routes.mjs';
 import {createStudioCapabilities,isLlmModel} from './studio-capabilities.mjs';
 import {openCredits} from './credit-ledger.mjs';
 import {evaluateAutoApprove,autoApproveReasonText,autoApproveFundReason} from './auto-approve.mjs';
@@ -37,11 +39,12 @@ import {importImage} from './image-import.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 const dir=dirname(fileURLToPath(import.meta.url));
-export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBind=false,internalTeam=false,teamLogin=false,adminToken=process.env.DRAMASAKU_LOCAL_ADMIN_TOKEN,vaultKey=process.env.DRAMASAKU_VAULT_KEY_B64,vaultFile=process.env.DRAMASAKU_VAULT_FILE||resolve(dir,'../../.local-private/credentials.enc.json'),demo=null,assetRoot,videoEnabled=false,videoCapabilityVerified=false,readOnlyEnabled=false,videoFetchImpl=fetch,videoMediaHosts=[],ttsEnabled=false,ttsCapabilityVerified=false,ttsFetchImpl=fetch,keyTestFetchImpl=fetch,workflowLlmFetchImpl=fetch,imageFetchImpl=fetch,publicOrigin=null,managedVideo=false,channelFetch=videoFetchImpl,channelMediaHosts={}}={}){
+export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBind=false,internalTeam=false,teamPilotEnabled=false,teamLogin=false,adminToken=process.env.DRAMASAKU_LOCAL_ADMIN_TOKEN,vaultKey=process.env.DRAMASAKU_VAULT_KEY_B64,vaultFile=process.env.DRAMASAKU_VAULT_FILE||resolve(dir,'../../.local-private/credentials.enc.json'),demo=null,assetRoot,videoEnabled=false,videoCapabilityVerified=false,readOnlyEnabled=false,videoFetchImpl=fetch,videoMediaHosts=[],ttsEnabled=false,ttsCapabilityVerified=false,ttsFetchImpl=fetch,keyTestFetchImpl=fetch,workflowLlmFetchImpl=fetch,imageFetchImpl=fetch,publicOrigin=null,referenceMediaOrigin=null,managedVideo=false,channelFetch=videoFetchImpl,channelMediaHosts={}}={}){
+ const pilotConfigured=internalTeam&&teamPilotEnabled===true&&managedVideo&&Boolean(publicOrigin&&referenceMediaOrigin&&publicOrigin!==referenceMediaOrigin&&channelMediaHosts.hubmodel?.length);
  if(internalTeam){
-  videoEnabled=false;videoCapabilityVerified=false;ttsEnabled=false;ttsCapabilityVerified=false;readOnlyEnabled=false;
+  videoEnabled=pilotConfigured;videoCapabilityVerified=pilotConfigured;ttsEnabled=false;ttsCapabilityVerified=false;readOnlyEnabled=false;
   const deny=async()=>{throw Object.assign(Error('HUBMODEL_WALLET_UNVERIFIED'),{code:'HUBMODEL_WALLET_UNVERIFIED',status:409});};
-  channelFetch=deny;videoFetchImpl=deny;ttsFetchImpl=deny;workflowLlmFetchImpl=deny;imageFetchImpl=deny;
+  if(!pilotConfigured)channelFetch=deny;videoFetchImpl=deny;ttsFetchImpl=deny;workflowLlmFetchImpl=deny;imageFetchImpl=deny;
  }
  const allowedHosts=allowContainerBind?['127.0.0.1','::1','0.0.0.0']:['127.0.0.1','::1'];
  if(!allowedHosts.includes(host))throw Error('Local operator console refuses public bind');
@@ -55,7 +58,17 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   if(!managedVideo)originProblems.push('managedVideo mati');
   if(originProblems.length)throw Error('PUBLIC_ORIGIN_INVALID: '+originProblems.join('; '));
  }
- // Kredit internal hanya aktif bila managedVideo: lot kosong di awal,
+ let mediaExternal=null;
+ if(referenceMediaOrigin){
+  mediaExternal=new URL(referenceMediaOrigin);
+  const mediaProblems=[];
+  if(mediaExternal.protocol!=='https:')mediaProblems.push('origin harus https');
+  if(mediaExternal.origin!==referenceMediaOrigin)mediaProblems.push('origin harus sama persis dengan DRAMASAKU_REFERENCE_MEDIA_ORIGIN (tanpa path atau / di akhir)');
+  if(!managedVideo)mediaProblems.push('managedVideo mati');
+  if(mediaProblems.length)throw Error('REFERENCE_MEDIA_ORIGIN_INVALID: '+mediaProblems.join('; '));
+ }
+ const deliveryOrigin=mediaExternal??external;
+ const dedicatedMediaHost=Boolean(mediaExternal&&(!external||mediaExternal.host!==external.host));
  // admin mengisi lewat Sync Deposit. Tanpa managedVideo, billing null
  // dan engine video berjalan seperti sebelumnya (mode lama).
  let credits;
@@ -67,8 +80,25 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  const vault=createEncryptedVault({file:vaultFile,key:vaultKey});
  const keyPools=createEncryptedKeyPools({file:resolve(dirname(vaultFile),'key-pools.enc.json'),key:vaultKey});
  const keyConnection=createProviderConnectionTester({keyPools,fetchImpl:keyTestFetchImpl});
+ let paidPilot=null;
+ const pilotApi={hold:id=>paidPilot.hold(id),canSend:id=>paidPilot.canSend(id),beginSend:(id,keyId)=>paidPilot.beginSend(id,keyId),release:id=>paidPilot.release(id)};
+ const paidControlStatus=async()=>{
+  const key=(await keyPools.preview('video','hubmodel')).selected;
+  const check=key&&keyConnection.lastResult(key.id);
+  const age=check?Date.now()-Date.parse(check.checkedAt):Infinity;
+  const catalogReady=check?.state==='connected'&&age>=0&&age<=300_000&&check.matchingVideoModels.includes(PILOT_MODEL);
+  const base=hubmodelPaidControl({catalogReady,mediaHostsReady:Boolean(channelMediaHosts.hubmodel?.length),separateMediaOrigin:dedicatedMediaHost});
+  if(!paidPilot)return {...base,configured:false};
+  const allocation=paidPilot.snapshot();
+  const blockers=base.blockers.filter(code=>!['HUBMODEL_WALLET_UNVERIFIED','HUBMODEL_PRICING_CONTRACT_PENDING','HUBMODEL_DEBIT_CONTRACT_UNVERIFIED','OWNER_CANARY_APPROVAL_PENDING'].includes(code));
+  if(paidPilot.available()<PILOT_CENTS)blockers.push('PILOT_BUDGET_REQUIRED');
+  if(allocation.pending)blockers.push('PILOT_PREVIOUS_RECEIPT_PENDING');
+  const enabled=Boolean(catalogReady&&key.id===paidPilot.armKey());
+  return {...base,...allocation,enabled,configured:true,canEnable:!blockers.length,blockers,receipt:paidPilot.latestReceipt(),walletVerified:false};
+ };
+
  const seedance=createSeedanceLocalStore({root:assetRoot||resolve(dirname(vaultFile),'seedance-assets')});
- const delivery=referenceDelivery(external?.origin??null,vaultKey,seedance);
+ const delivery=referenceDelivery(deliveryOrigin?.origin??null,vaultKey,seedance);
  const videoAsset=id=>delivery.resolve(seedance.resolveAsset(id));
  const workspace=createWorkspaceStore({file:resolve(dirname(vaultFile),'creative-workspace.json')});
  // Harga docs Hubmodel (https://huatianli.cc/docs/, dibaca 25 Nov 2026), kurs ¥1=Rp2.742.
@@ -85,7 +115,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   'seedance2.5-S（全参考）':{cny:0.35,perSecond:true,note:'Katalog live: ¥0,35/dtk · 30 dtk ¥10,50 ≈ Rp28.791 (terbukti Tes 02)'},
   'seedance-2.5 · 720P · 澜驰B(¥7.5)':{cny:7.5,perSecond:false,note:'Katalog live: flat ¥7,5/request · 30 dtk ¥7,50 ≈ Rp20.565 (di bawah batas Rp50.000/klip; belum terbukti job live)'},
  };
- const videoEngine=createVideoEngine({creditLedger:billing,priceVideo:({provider,model})=>{
+ const videoEngine=createVideoEngine({creditLedger:pilotConfigured?null:billing,teamPilot:pilotConfigured?pilotApi:null,priceVideo:({provider,model})=>{
   // Tarif Hubmodel dari hubmodelDocsPrice. Hanya dibaca saat
   // submit/settle. Provider tanpa tarif terbukti -> null -> job
   // ditandai needs_settlement.
@@ -93,7 +123,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   const hub=hubmodelDocsPrice[model];
   if(!hub)return null;
   return {unitPrice:String(hub.cny),blockSize:1,basis:hub.perSecond?'per-second':'per-submit',source:hub.perSecond?'hubmodel-catalog-live':'hubmodel-docs-flat'};
- },root:resolve(dirname(vaultFile),'video'),managed:managedVideo,catalogFetch:keyTestFetchImpl,channelFetch,channelMediaHosts,keyPool:keyPools,fetchImpl:videoFetchImpl,enabled:videoEnabled,capabilityVerified:videoCapabilityVerified,readOnlyEnabled:readOnlyEnabled,allowedMediaHosts:videoMediaHosts,archiveVideo:async(path,id,projectId)=>seedance.addAsset(await readFile(path),'dramasaku-'+id+'.mp4',{projectId,generatedJobId:id}),resolveAsset:videoAsset,dispatchAsset:external?id=>delivery.resolve(seedance.resolveAsset(id),true):null});
+ },root:resolve(dirname(vaultFile),'video'),managed:managedVideo,catalogFetch:keyTestFetchImpl,channelFetch,channelMediaHosts,keyPool:keyPools,fetchImpl:videoFetchImpl,enabled:videoEnabled,capabilityVerified:videoCapabilityVerified,readOnlyEnabled:readOnlyEnabled,allowedMediaHosts:videoMediaHosts,archiveVideo:async(path,id,projectId)=>seedance.addAsset(await readFile(path),'dramasaku-'+id+'.mp4',{projectId,generatedJobId:id}),resolveAsset:videoAsset,dispatchAsset:deliveryOrigin?id=>delivery.resolve(seedance.resolveAsset(id),true):null});
  // Router A Fase 1: layanan kreatif mengikuti urutan route video yang aktif
  // (Aktif + contractReady + mode auto/manual, urut prioritas). Kalau tidak
  // ada route aktif, dipakai provider manual yang dipilih admin.
@@ -129,7 +159,13 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  async function videoStatus(owner,member=false){
     const data=await videoEngine.list(owner),policy=videoEngine.control();
     const visibility=member?{availableAccounts:[],readOnlyEnabled:false}:{};
-    if(internalTeam)return {...data,...visibility,catalogModels:data.availableModels.filter(id=>!retiredVideoModels.has(id)),availableModels:[],enabled:false,paidBlockReason:'HUBMODEL_WALLET_UNVERIFIED',wallet:hubmodelWalletStatus(),serverPolling:false};
+    if(internalTeam){
+     const paid=await paidControlStatus();
+     const enabled=paid.enabled&&data.availableModels.includes(PILOT_MODEL);
+     const catalogModels=data.availableModels.filter(id=>!retiredVideoModels.has(id));
+     const jobs=data.jobs.map(j=>{const receipt=paidPilot?.receiptFor(j.id);return receipt?{...j,needsSettlement:false,settleError:null,receipt}:j;});
+     return {...data,...visibility,jobs,catalogModels,availableModels:enabled?[PILOT_MODEL]:[],enabled,paidBlockReason:enabled?null:pilotConfigured?'PILOT_NOT_ARMED':'HUBMODEL_WALLET_UNVERIFIED',wallet:hubmodelWalletStatus(),teamPaidPilot:paid.configured,serverPolling:pilotConfigured};
+    }
     if(!managedVideo)return {...data,...visibility,catalogModels:data.availableModels,serverPolling:true};
     const routes=policy.routes.filter(r=>r.enabled&&r.contractReady&&(policy.mode==='auto'||r.id===policy.manual)&&r.credit>=(videoEngine.minEstimate(r.id)??r.quote))
       .sort((a,b)=>a.priority-b.priority);
@@ -164,17 +200,31 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   const fail=(status,code)=>send(status,{error:code});
   try{
    const u=new URL(req.url,'http://localhost');const p=u.pathname;
-   const hostHeader=req.headers.host??'';const publicRequest=external&&hostHeader===external.host;if(!publicRequest&&!originSet.has(`http://${hostHeader}`))return fail(403,'HOST_DENIED');
+   const hostHeader=req.headers.host??'';
+   const mediaRequest=Boolean(dedicatedMediaHost&&hostHeader===mediaExternal.host);
+   if(mediaRequest){
+    // Origin signed-media terpisah: HANYA GET/HEAD /reference-media/<id>/<until>/<sig>.
+    // Dashboard, API, listing, dan metode tulis ditutup total pada host ini.
+    if(p.startsWith('/reference-media/')&&['HEAD','GET'].includes(req.method)){
+     const asset=delivery.authorize(p);
+     if(!asset)return fail(404,'MEDIA_UNAVAILABLE');
+     const {bytes}=await seedance.readAsset(asset.id);
+     res.writeHead(200,{...security,'cache-control':'private, no-store, max-age=0','x-robots-tag':'noindex, nofollow','content-type':asset.mime,'content-length':bytes.length});
+     res.end(req.method==='HEAD'?undefined:bytes);return;
+    }
+    return fail(404,'MEDIA_UNAVAILABLE');
+   }
+   const publicRequest=external&&hostHeader===external.host;if(!publicRequest&&!originSet.has(`http://${hostHeader}`))return fail(403,'HOST_DENIED');
    if(req.method!=='GET'&&req.method!=='HEAD'){
      if(!req.headers.origin||!originSet.has(req.headers.origin)||(publicRequest?req.headers.origin!==external.origin:req.headers.origin===external?.origin)||!['same-origin','none',undefined].includes(req.headers['sec-fetch-site']))return fail(403,'ORIGIN_DENIED');
    }
-   // Pengiriman referensi publik: hanya lewat host public origin, hanya
-   // URL bertanda tangan (1 jam) yang lolos authorize().
-   if(publicRequest&&p.startsWith('/reference-media/')&&['HEAD','GET'].includes(req.method)){
+   // Pengiriman referensi publik: hanya lewat host signed-media (atau public origin bila belum dipisah),
+   // hanya URL bertanda tangan (maks 1 jam) yang lolos authorize().
+   if(publicRequest&&!dedicatedMediaHost&&p.startsWith('/reference-media/')&&['HEAD','GET'].includes(req.method)){
     const asset=delivery.authorize(p);
     if(!asset)return fail(404,'MEDIA_UNAVAILABLE');
     const {bytes}=await seedance.readAsset(asset.id);
-    res.writeHead(200,{...security,'content-type':asset.mime,'content-length':bytes.length});
+    res.writeHead(200,{...security,'cache-control':'private, no-store, max-age=0','x-robots-tag':'noindex, nofollow','content-type':asset.mime,'content-length':bytes.length});
     res.end(req.method==='HEAD'?undefined:bytes);return;
    }
    const readBinary=async()=>{
@@ -195,7 +245,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
    if(req.method==='GET'&&p==='/internal.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'internal.js')));return;}
    if(req.method==='GET'&&p==='/app.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'app.js')));return;}
    if(req.method==='GET'&&p==='/video-mentions.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'video-mentions.js')));return;}
-   if(req.method==='GET'&&p==='/api/health')return send(200,{ok:true,mode:'local_operator',production:false,paidCallsEnabled:managedVideo?Boolean(videoEnabled&&videoEngine.control().routes.some(r=>r.enabled&&r.contractReady&&r.quote&&r.credit>=(videoEngine.minEstimate(r.id)??r.quote))):(videoEnabled&&videoCapabilityVerified)||(ttsEnabled&&ttsCapabilityVerified)});
+   if(req.method==='GET'&&p==='/api/health')return send(200,{ok:true,mode:'local_operator',production:false,paidCallsEnabled:internalTeam?Boolean(paidPilot?.armKey()):managedVideo?Boolean(videoEnabled&&videoEngine.control().routes.some(r=>r.enabled&&r.contractReady&&r.quote&&r.credit>=(videoEngine.minEstimate(r.id)??r.quote))):(videoEnabled&&videoCapabilityVerified)||(ttsEnabled&&ttsCapabilityVerified)});
    if(req.method==='GET'&&p==='/workflow.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'workflow.js')));return;}
    if(req.method==='GET'&&p==='/image-studio.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'image-studio.js')));return;}
    if(req.method==='GET'&&p==='/motion-studio.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'motion-studio.js')));return;}
@@ -226,8 +276,96 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
      if(!req.headers['x-dramasaku-csrf']||denyKey(req.headers['x-dramasaku-csrf'],s.csrf))return fail(403,'CSRF_DENIED');
    }
    if(internalTeam){
-    const error=teamMutationError(req.method,p);if(error)return fail(409,error);
     if(req.method==='GET'&&p==='/api/hubmodel/wallet')return send(200,hubmodelWalletStatus());
+    if(p==='/api/hubmodel/paid-control'){
+     if(req.method==='GET')return send(200,await paidControlStatus());
+     if(req.method==='POST'){
+      const body=await readJson(256);
+      if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).join(',')!=='enabled'||typeof body.enabled!=='boolean')return fail(422,'HUBMODEL_PAID_CONTROL_BAD_INPUT');
+      return await edit(async()=>{
+       if(!session(req))return fail(401,'AUTH_REQUIRED');
+       if(!body.enabled){paidPilot?.disable();return send(200,await paidControlStatus());}
+       const control=await paidControlStatus();
+       if(!control.canEnable)return send(409,{error:'HUBMODEL_PAID_NOT_READY',...control});
+       const key=(await keyPools.preview('video','hubmodel')).selected;
+       const checked=key&&keyConnection.lastResult(key.id);
+       if(!checked||checked.state!=='connected'||!checked.matchingVideoModels.includes(PILOT_MODEL)||Date.now()-Date.parse(checked.checkedAt)>300_000)return fail(409,'HUBMODEL_CATALOG_CHECK_REQUIRED');
+       paidPilot.arm(key.id);return send(200,await paidControlStatus());
+      });
+     }
+    }
+    if(req.method==='POST'&&p==='/api/hubmodel/paid-allocation'){
+     if(!paidPilot)return fail(409,'PILOT_NOT_CONFIGURED');
+     const body=await readJson(350);
+     return await edit(async()=>{
+      if(!session(req))return fail(401,'AUTH_REQUIRED');
+      if(!body||Object.keys(body).sort().join(',')!=='amountCny,topupRef')return fail(422,'PILOT_DEPOSIT_INVALID');
+      paidPilot.deposit(body);
+      return send(200,await paidControlStatus());
+     });
+    }
+    if(req.method==='POST'&&p==='/api/hubmodel/paid-receipt'){
+     if(!paidPilot)return fail(409,'PILOT_NOT_CONFIGURED');
+     const body=await readJson(600);
+     return await edit(async()=>{
+      if(!session(req))return fail(401,'AUTH_REQUIRED');
+      if(!body||Object.keys(body).sort().join(',')!=='actualCny,evidenceRef,jobId,outcome,taskId')return fail(422,'PILOT_RECEIPT_INPUT_INVALID');
+      paidPilot.reconcile(videoEngine.creditJob(body.jobId),body);
+      return send(200,await paidControlStatus());
+     });
+    }
+    if(paidPilot&&req.method==='POST'&&['/api/video/preview','/api/video/submit'].includes(p)){
+     const body=await readJson(100000);
+     return await edit(async()=>{
+      if(!session(req))return fail(401,'AUTH_REQUIRED');
+      if(!(await paidControlStatus()).enabled)return fail(409,'PILOT_NOT_ARMED');
+      const input=p.endsWith('/submit')?body?.input:body;
+      if(input?.model!==PILOT_MODEL||input.resolution!=='720p'||input.duration!==5)return fail(422,'PILOT_ONE_MODEL_FIVE_SECONDS');
+      await inspectInput(input);
+      const plan=await videoEngine.prepare(input,videoAsset,{forDispatch:true});
+      const estimate=videoEngine.estimateFor('hubmodel',PILOT_MODEL,5);
+      if(!estimate)return fail(409,'HUBMODEL_PRICING_CONTRACT_PENDING');
+      if(p.endsWith('/preview'))return send(200,{...plan,quote:estimate,estimate,estimateCny:'1.75'});
+      if(!body.actionId||body.expectedQuote!==estimate||body.expectedRequestHash!==plan.requestHash)return fail(409,'PILOT_PREVIEW_REQUIRED');
+      const job=await videoEngine.submit(body,await currentProject());
+      void videoEngine.pump().catch(()=>{});
+      return send(201,{job});
+     });
+    }
+    const error=teamMutationError(req.method,p);if(error)return fail(409,error);
+
+   }
+   if(req.method==='GET'&&p==='/api/hubmodel/readiness'){
+    const mediaHosts=channelMediaHosts?.hubmodel??[];
+    const paidCallsEnabled=internalTeam?Boolean(paidPilot?.armKey()):managedVideo?Boolean(videoEnabled&&videoEngine.control().routes.some(r=>r.enabled&&r.contractReady&&r.quote&&r.credit>=(videoEngine.minEstimate(r.id)??r.quote))):(videoEnabled&&videoCapabilityVerified)||(ttsEnabled&&ttsCapabilityVerified);
+    const blockers=[];
+    if(internalTeam)blockers.push('HUBMODEL_WALLET_UNVERIFIED');
+    blockers.push('HUBMODEL_PRICING_CONTRACT_PENDING');
+    if(!mediaHosts.length)blockers.push('HUBMODEL_MEDIA_HOSTS_UNCONFIGURED');
+    if(!dedicatedMediaHost)blockers.push('SIGNED_MEDIA_ORIGIN_NOT_SEPARATED');
+    blockers.push('OWNER_CANARY_APPROVAL_PENDING');
+    return send(200,{
+     provider:'hubmodel',
+     productionReady:false,
+     paidCallsEnabled,
+     internalTeam,
+     primaryProductionCandidate:'seedance2.5-S（全参考）',
+     wallet:hubmodelWalletStatus(),
+     signedMedia:{
+      mode:dedicatedMediaHost?'dedicated_origin':external?'shared_origin':'unconfigured',
+      dashboardBlockedOnMediaHost:dedicatedMediaHost,
+      maxTtlSeconds:3600,
+      maxRetentionHours:72,
+     },
+     mediaHostsAllowlist:{configured:mediaHosts.length>0,count:mediaHosts.length},
+     payloadShape:resolveVideoPayloadShape(),
+     models:{
+      verifiedProfiles:profiles.filter(m=>!retiredVideoModels.has(m.id)&&m.dispatchAllowed!==false).map(m=>m.id),
+      retired:[...retiredVideoModels],
+      catalogCandidates:['HT2.5-480p','HT2.5-720p','HT2.5-1080p','HT-2.5（满血·官链）'],
+     },
+     blockers,
+    });
    }
    if(req.method==='POST'&&p==='/api/team/password'){
      if(!password)return fail(409,'TEAM_LOGIN_DISABLED');
@@ -464,7 +602,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
    }
    if(req.method==='GET'&&p==='/api/video/catalog')return send(200,catalogWithShortInfo());
    if(req.method==='POST'&&p==='/api/video/preview'){const input=await inspectInput(await readJson(100000));if(managedVideo){const plan=await videoEngine.prepare(input,videoAsset);return send(200,{...plan,quote:videoEngine.control().routes.find(r=>r.id===plan.provider)?.quote,estimate:videoEngine.estimateFor(plan.provider,plan.model,plan.input.duration)});}return send(200,compileVideo(input,id=>seedance.resolveAsset(id)));}
-   if(req.method==='POST'&&p==='/api/video/test'){const input=await inspectInput(await readJson(100000));if(managedVideo&&(profiles.some(m=>m.id===input.model)||input.model==='dramasaku-seedance-2.5')){const plan=await videoEngine.prepare(input,videoAsset);return send(200,{plan,checks:['contract'],outboundRequests:0});}return send(200,await testVideoLocally(input,seedance));}
+   if(req.method==='POST'&&p==='/api/video/test'){const input=await inspectInput(await readJson(100000));if(internalTeam){const plan=compileVideo(input,id=>seedance.resolveAsset(id),{payloadShape:resolveVideoPayloadShape()});return send(200,{plan:{mode:plan.mode,model:plan.model,missingReferences:plan.missingReferences},checks:['Prompt, pengaturan dan referensi lokal valid'],outboundRequests:0,paidCalls:0,liveVerified:false});}if(managedVideo&&(profiles.some(m=>m.id===input.model)||input.model==='dramasaku-seedance-2.5')){const plan=await videoEngine.prepare(input,videoAsset);return send(200,{plan,checks:['contract'],outboundRequests:0});}return send(200,await testVideoLocally(input,seedance));}
    if(req.method==='GET'&&p==='/api/video/drafts'){const projectId=await currentProject(),jobs=seedance.listJobs().filter(j=>!j.projectId||j.projectId===projectId);return send(200,{jobs:jobs.filter(j=>j.provider==='hubmodel'),legacyJobs:jobs.filter(j=>j.provider!=='hubmodel')});}
    if(req.method==='POST'&&p==='/api/video/drafts'){const input=await inspectInput(await readJson(100000));return send(201,await seedance.createJob(input,{provider:'hubmodel',projectId:await currentProject()}));}
    if(req.method==='GET'&&/^\/api\/video\/drafts\/[a-f0-9]{24}$/.test(p)){const job=await seedance.getJob(p.split('/')[4]);if(job.provider!=='hubmodel')return fail(404,'JOB_NOT_FOUND');return send(200,{job});}
@@ -595,7 +733,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   await production.expireRenders();
   await production.pruneMissingAssets();
  }
- return {server,vault,keyPools,demo,seedance,workspace,videoEngine,tts,production,packages,workflow,listen:async()=>{await seedance.init();await videoEngine.init();await tts.init();await production.init();
+ return {server,vault,keyPools,demo,seedance,workspace,videoEngine,tts,production,packages,workflow,listen:async()=>{await seedance.init();if(pilotConfigured){paidPilot=openTeamPaidPilot(join(dirname(vaultFile),'team-paid-pilot.sqlite'));paidPilot.releaseUnsentAtBoot();}await videoEngine.init();await tts.init();await production.init();
   if(managedVideo){
    credits=openCredits(join(dirname(vaultFile),'internal-credit.sqlite'));
    credits.seedRates();
@@ -619,19 +757,16 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
    timer.unref();
   }
   schedule();
-  let pollTimer;
-  const retryAt=new Map();
-  async function pollResults(){
-   if(managedVideo){try{await videoEngine.pump();}catch{console.error('Video queue temporarily unavailable');}}
-   for(const id of videoEngine.pendingIds()){
-    if(!server.listening||Date.now()<(retryAt.get(id)||0))continue;
-    try{await videoEngine.check(id);retryAt.delete(id);}
-    catch{retryAt.set(id,Date.now()+60_000);}
-   }
-   if(server.listening){pollTimer=setTimeout(pollResults,10_000);pollTimer.unref();}
-  }
-  if(videoEnabled||readOnlyEnabled){pollTimer=setTimeout(pollResults,10_000);pollTimer.unref();}
-  server.once('close',()=>{clearTimeout(timer);clearTimeout(pollTimer);void videoEngine.close().catch(()=>{});credits?.close();});
+  const resultPoll=createVideoPollScheduler({
+   pump:()=>managedVideo?videoEngine.pump():undefined,
+   pendingIds:()=>videoEngine.pendingIds(),
+   check:id=>videoEngine.check(id),
+  },{maxChecks:managedVideo?4:1});
+  if(videoEnabled||readOnlyEnabled)resultPoll.start();
+  server.once('close',()=>{
+   clearTimeout(timer);resultPoll.stop();
+   void videoEngine.close().catch(()=>{}).finally(()=>{paidPilot?.close();credits?.close();});
+  });
  }};
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){

@@ -419,8 +419,10 @@
     paint();
   }
   function show(job) {
-    if (job.status !== "ready") return;
     const root = $("motion-result");
+    if (job?.status !== "ready") { root.replaceChildren(); return; }
+    if(root.dataset.jobId===job.id&&root.querySelector("video"))return;
+    root.dataset.jobId=job.id;
     root.replaceChildren();
     const video = internalNode("video");
     video.controls = true;
@@ -436,9 +438,11 @@
   function paintJobs() {
     const root = $("motion-jobs");
     root.replaceChildren();
-    for (const job of (state?.live.jobs || []).filter(
-      (j) => j.source === "motion_" + mode,
-    )) {
+    const jobs=(state?.live.jobs||[]).filter(j=>j.source==="motion_"+mode);
+    const latest=latestStudioResult(jobs);
+    studioResultTimer('motion-result',latest,paintJobs);
+    show(latest);
+    for (const job of jobs.filter(j=>!['ready','failed','cancelled','expired'].includes(j.status)).concat(latest?.status==='failed'?[latest]:[])) {
       const card = internalNode("article", undefined, "internal-media-card");
       card.append(
         internalNode(
@@ -458,9 +462,7 @@
       );
       if (state.live.managed && typeof videoProgress === "function")
         card.replaceChildren(card.firstElementChild, videoProgress(job));
-      if (job.status === "ready")
-        card.append(internalButton("Lihat hasil", () => show(job)));
-      else if (job.canCheck || job.providerTaskId)
+      if (job.status!=="failed"&&(job.canCheck||job.providerTaskId))
         card.append(
           internalButton("Periksa task yang sama", async () => {
             try {
@@ -478,10 +480,7 @@
     }
     if (!root.children.length)
       root.textContent = "Belum ada task Studio Gerak.";
-    const latest = state?.live.jobs.find(
-      (j) => j.status === "ready" && j.source === "motion_" + mode,
-    );
-    if (latest && !document.querySelector("#motion-result video")) show(latest);
+
   }
   async function load() {
     clearTimeout(poll);
@@ -694,7 +693,7 @@
           : "Task gerak dikirim. Hasil akan muncul di Studio Gerak.";
       await load();
     } catch (e) {
-      $("motion-status").textContent = message(e);
+      studioNotice("motion-status",message(e));
     } finally {
       busy = false;
       paint();

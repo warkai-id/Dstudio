@@ -1,4 +1,4 @@
-import {validateStudioVideoReferences} from './studio-video-limits.mjs';
+import {studioReferenceImageReport,validateStudioVideoReferences} from './studio-video-limits.mjs';
 import {
   feedbackCode,
   providerProgress,
@@ -26,16 +26,20 @@ const hubRoute3Id = "Seedance2.5 · 720P（全参考）";
 // 30 Nov 2026). Tarif flat dicatat di hubmodelDocsPrice (server.mjs) —
 // profil di sini tidak menyimpan harga.
 const hubLanchiBId = "seedance-2.5 · 720P · 澜驰B(¥7.5)";
+export const HT25_OFFICIAL_CHAIN_ID = "HT-2.5（满血·官链）";
 export const profiles = [
-  // Batas prompt Hubmodel = 20000 karakter, sama dengan batas compileVideo
-  // di bawah (INVALID_PROMPT); batas upstream Doubao/Seedance 2.5 terverifikasi
-  // 20000 karakter (29 Nov 2026), khusus Hubmodel belum terverifikasi — dibuktikan tes live.
+  // Batas prompt per exact model:
+  // - seedance2.5-S（全参考）: TERVERIFIKASI 8.000 karakter (bukti tes Aragi:
+  //   11.054 karakter ditolak HTTP 400 batas 8.000, biaya ¥0, tanpa Task ID;
+  //   6.196 karakter diterima).
+  // - Route 3 & Lanchi B: batas aplikasi 20.000 (belum terverifikasi provider).
   {
     ...base,
     id: hubRoute3Id,
     label: "Seedance 2.5 Route 3",
     provider: "hubmodel",
     promptMaxChars: 20000,
+    promptLimitVerified: false,
     minDuration: 4,
     resolutions: ["720p"],
     ratioOptions: ["9:16", "16:9", "1:1"],
@@ -49,6 +53,7 @@ export const profiles = [
     label: "Seedance 2.5 Lanchi B 720p",
     provider: "hubmodel",
     promptMaxChars: 20000,
+    promptLimitVerified: false,
     minDuration: 5,
     resolutions: ["720p"],
     ratioOptions: ["9:16", "16:9", "1:1"],
@@ -60,13 +65,38 @@ export const profiles = [
     id: "seedance2.5-S（全参考）",
     label: "Seedance 2.5 Full Reference S 720p",
     provider: "hubmodel",
-    promptMaxChars: 20000,
+    promptMaxChars: 8000,
+    promptLimitVerified: true,
     minDuration: 5,
     resolutions: ["720p"],
     ratioOptions: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"],
     referenceAudioFormats: ["audio/mpeg"],
   },
 ];
+
+// Kandidat profil belum terverifikasi live (terpisah dari `profiles` agar tidak
+// pernah masuk switch routing admin, matchingVideoModels, atau Auto fallback).
+// HT-2.5（满血·官链）: kartu resmi https://huatianli.cc/pricing (4–30 dtk, min tagih
+// 4 dtk, 9:16, maks 30 gambar/10 video/10 audio — mendukung referensi video;
+// 480p ¥0.30 / 720p ¥0.45 / 1080p ¥1.20 / 4K ¥3.00). Gate dispatch tetap tertutup.
+export const candidateProfiles = Object.freeze([
+  Object.freeze({
+    ...base,
+    id: HT25_OFFICIAL_CHAIN_ID,
+    label: "HT 2.5 Full Reference 720p",
+    provider: "hubmodel",
+    liveVerified: false,
+    dispatchAllowed: false,
+    promptMaxChars: 20000,
+    promptLimitVerified: false,
+    minDuration: 4,
+    minBillableDuration: 4,
+    resolutions: ["720p"],
+    ratioOptions: ["9:16"],
+    referenceAudioFormats: ["audio/mpeg"],
+    note: "Kartu /pricing resmi (belum terverifikasi live): 4–30 dtk (min tagih 4 dtk), 9:16, maks 30 gambar/10 video/10 audio (mendukung referensi video), 720p ¥0,45/dtk (5 dtk ¥2,25). Gate terkunci.",
+  }),
+]);
 export function routedModelId(provider) {
   return profiles.find(model => model.provider === provider)?.id;
 }
@@ -101,7 +131,9 @@ export function resolveVideoPayloadShape(options = {}) {
   );
 }
 export function compileVideo(input, resolveAsset, options = {}) {
-  const model = profiles.find((m) => m.id === input?.model);
+  const model =
+    profiles.find((m) => m.id === input?.model) ??
+    candidateProfiles.find((m) => m.id === input?.model);
   if (String(input?.prompt ?? "").includes("[missing-reference:"))
     throw videoError("VIDEO_TAG_UNBOUND");
   const counts = { image: 0, audio: 0, video: 0 };
@@ -118,6 +150,8 @@ export function compileVideo(input, resolveAsset, options = {}) {
       throw videoError("VIDEO_TAG_UNBOUND");
   }
   if (!model) throw videoError("VIDEO_MODEL_NOT_DOCUMENTED");
+  if (options.forDispatch && model.dispatchAllowed === false)
+    throw videoError("VIDEO_MODEL_UNVERIFIED_LIVE", 403);
   validateStudioVideoReferences(input,resolveAsset);
   // Batas prompt per-profil; default 20000 karakter (Hubmodel).
   // (Hubmodel/upstream). Profil tanpa promptMaxChars -> 20000.
@@ -244,10 +278,12 @@ export function compileVideo(input, resolveAsset, options = {}) {
     draft: false,
     assets: refs.map((r) => ({ assetId: r.assetId, role: r.role })),
   };
+  const imageReport=studioReferenceImageReport(input,resolveAsset);
   return {
     input: normalized,
     status: "prepared_local",
-    warnings: [],
+    warnings: imageReport.warnings,
+    referenceImageDimensions: imageReport.images,
     attachmentCount: refs.length,
     model: model.id,
     mode: input.mode,
@@ -256,6 +292,61 @@ export function compileVideo(input, resolveAsset, options = {}) {
     payload,
     missingReferences,
   };
+}
+
+const LIVE_TASK_STATES = new Set([
+  "queued",
+  "submitted",
+  "pending",
+  "not_start",
+  "running",
+  "processing",
+  "in_progress",
+  "succeeded",
+  "completed",
+  "success",
+]);
+
+function findAnyTaskId(value, depth = 0) {
+  if (!value || typeof value !== "object" || depth > 4) return null;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findAnyTaskId(item, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  for (const key of ["task_id", "taskId", "id"]) {
+    const v = value[key];
+    if ((typeof v === "string" && v.trim()) || (typeof v === "number" && Number.isFinite(v))) {
+      return String(v);
+    }
+  }
+  for (const v of Object.values(value)) {
+    const found = findAnyTaskId(v, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
+function isDefinitiveHubmodelPromptLimitRejection(provider, status, data, prompt) {
+  if (provider !== "hubmodel" || status !== 400) return false;
+  if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+  if (findAnyTaskId(data)) return false;
+  const topStatus = String(data.status ?? data.data?.status ?? "").toLowerCase();
+  if (LIVE_TASK_STATES.has(topStatus)) return false;
+  const err = data.error;
+  if (!err || typeof err !== "object" || Array.isArray(err)) return false;
+  if (err.type !== "invalid_request_error" || err.code !== "upstream_error") return false;
+  if (typeof err.message !== "string") return false;
+  // Match the confirmed Hubmodel rejection, not arbitrary numbers in error text.
+  const m = /^当前视频模型提示词最多\s*([1-9]\d*)\s*个字符[，,]\s*完整提示词为\s*([1-9]\d*)\s*个字符[。.]\s*系统不会自动截断[，,]\s*请精简当前输入、连线内容或技能上下文后重试[。.]?$/u.exec(err.message.trim());
+  if (!m) return false;
+  const max = Number(m[1]);
+  const actual = Number(m[2]);
+  const sentLen = [...String(prompt ?? "")].length;
+  return Number.isSafeInteger(max) && Number.isSafeInteger(actual)
+    && actual === sentLen && actual > max;
 }
 
 export function channelAdapter(provider, secret, fetchImpl) {
@@ -289,8 +380,15 @@ export function channelAdapter(provider, secret, fetchImpl) {
         }),
         data = await responseJson(res);
       const id = data.task_id || data.id || data.data?.task_id || data.data?.id;
+      if (isDefinitiveHubmodelPromptLimitRejection(provider, res.status, data, plan.payload?.prompt)) {
+        const e = videoError("VIDEO_PROVIDER_REJECTED", res.status);
+        e.definitelyNotAccepted = true;
+        e.feedback = "VIDEO_PROMPT_TOO_LONG";
+        throw e;
+      }
       if (!res.ok || !id) {
         const e = videoError("VIDEO_SUBMISSION_UNKNOWN", res.ok ? 502 : res.status);
+        e.definitelyNotAccepted = false;
         e.feedback = feedbackCode(data, res.status);
         throw e;
       }
