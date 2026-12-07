@@ -182,8 +182,8 @@ test('ringkasan lampiran memakai batas Dramasaku + grup audio terpisah',()=>{
  ctx.sdChosen=[{assetId:'a1',role:'reference_image'},{assetId:'b1',role:'reference_audio'},{assetId:'v1',role:'reference_video'}];
  vm.runInContext('sdRenderAssets()',ctx);
  assert.match(ctx.el('sd-attachment-summary').textContent,/1 \/ 30 gambar · batas Dramasaku/);
- assert.match(ctx.el('sd-audio-summary').textContent,/1 \/ 10 audio · .* s · MP3/);
- assert.match(ctx.el('sd-video-summary').textContent,/Aturan internal Studio: gabungan .*10 MB/);
+ assert.match(ctx.el('sd-audio-summary').textContent,/1 \/ 10 audio · .* detik · MP3/);
+ assert.match(ctx.el('sd-video-summary').textContent,/Batas berkas: total video .*10 MB/);
  assert.equal(ctx.el('sd-audio-group').hidden,false);
  // Kartu audio masuk wadah audio sendiri, bukan wadah gambar.
  assert.equal(ctx.el('sd-audio-assets').children.length,1);

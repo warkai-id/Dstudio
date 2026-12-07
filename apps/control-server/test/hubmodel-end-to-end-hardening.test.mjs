@@ -97,7 +97,7 @@ test('Stage 2 (Test 2): UI prompt counter enforces 8,000 for S, marks Route 3 ap
   $('sd-prompt').value = 'a'.repeat(9000);
   ctx.sdRevise();
   assert.equal($('sd-prompt').validity.customError, false);
-  assert.match($('sd-prompt-count').textContent, /batas aplikasi \(belum terverifikasi provider\)/);
+  assert.match($('sd-prompt-count').textContent, /9\.000 \/ 20\.000 karakter/);
 
   // Switch to Seedance S (8,000 verified limit): text MUST NOT be truncated, validity turns invalid
   $('sd-model').value = MODEL_S;
@@ -105,7 +105,7 @@ test('Stage 2 (Test 2): UI prompt counter enforces 8,000 for S, marks Route 3 ap
   assert.equal($('sd-prompt').value.length, 9000);
   assert.equal($('sd-prompt').validity.customError, true);
   assert.match($('sd-prompt-count').textContent, /8\.000/);
-  assert.match($('sd-prompt-count').textContent, /batas provider terverifikasi/);
+  assert.match($('sd-prompt-count').textContent, /9\.000 \/ 8\.000 karakter/);
 
   // Exact boundary 8,000 valid vs 8,001 invalid
   $('sd-prompt').value = 'b'.repeat(8000);

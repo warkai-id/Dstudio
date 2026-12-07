@@ -395,10 +395,10 @@ test('UI clarity: audio label, local test mode status, and read-only no-margin p
   assert.match(html, /Video menghasilkan audio otomatis/);
   assert.doesNotMatch(html, /> Buat audio<\/label>/);
   assert.match(appSrc, /Mode tes lokal · Generate berbayar belum siap/);
-  assert.match(appSrc, /acuan historis Tes 02/);
-  assert.match(appSrc, /acuan historis Tes 01/);
-  assert.match(appSrc, /tanpa margin/);
-  assert.match(appSrc, /bukan klaim harga aktif \/ bukan debit aktual/);
+  assert.match(appSrc, /Perkiraan biaya: Rp/);
+  assert.match(appSrc, /perkiraan, bukan harga pasti/);
+  assert.match(appSrc, /Harga belum tersedia\./);
+  assert.match(appSrc, /Pembuatan video belum tersedia\./);
   const css = await readFile(new URL('../app.css', import.meta.url), 'utf8');
   assert.match(css, /#credentials>\.sectiontitle h2/);
   assert.match(css, /@media\(max-width:900px\)/);

@@ -89,7 +89,7 @@ test('Missing proof returns explicit specific reason, never empty or copied from
  assert.equal(ht.paidReady,false);
 });
 
-test('UI sdCatalogPriceEstimate renders CNY + IDR without margin, non-debit label, and explicit missing reasons',async()=>{
+test('UI sdCatalogPriceEstimate renders clean one-line estimate without technical jargon',async()=>{
  const appSrc=await readFile(new URL('../app.js',import.meta.url),'utf8');
  const start=appSrc.indexOf('const SD_ESTIMATE_RATES=');
  const end=appSrc.indexOf('function sdUpdateEstimateDisplay()');
@@ -99,26 +99,26 @@ test('UI sdCatalogPriceEstimate renders CNY + IDR without margin, non-debit labe
  const fn=ctx.sdCatalogPriceEstimate;
 
  const s5=fn({id:ROUTE_S,label:'Seedance 2.5 Full Reference S 720p',resolutions:['720p']},'720p',5);
- assert.match(s5,/acuan historis Tes 02 tanpa margin/);
- assert.match(s5,/¥0,35\/dtk/);
- assert.match(s5,/¥1,75/);
- assert.match(s5,/Rp4\.799/);
- assert.match(s5,/bukan klaim harga aktif \/ bukan debit aktual/);
+ assert.equal(s5,'Perkiraan biaya: Rp4.799 untuk 5 detik (perkiraan, bukan harga pasti).');
+ assert.doesNotMatch(s5,/Tes 02|tanpa margin|debit aktual|paid|provider/i);
+
+ const s10=fn({id:ROUTE_S,label:'Seedance 2.5 Full Reference S 720p',resolutions:['720p']},'720p',10);
+ assert.equal(s10,'Perkiraan biaya: Rp9.597 untuk 10 detik (perkiraan, bukan harga pasti).');
 
  const r3_5=fn({id:ROUTE_3,label:'Seedance 2.5 Route 3',resolutions:['720p']},'720p',5);
- assert.match(r3_5,/acuan historis Tes 01 tanpa margin/);
- assert.match(r3_5,/¥0,468\/dtk/);
- assert.match(r3_5,/¥2,34/);
- assert.match(r3_5,/Rp6\.416/);
- assert.match(r3_5,/bukan klaim harga aktif \/ bukan debit aktual/);
+ assert.equal(r3_5,'Perkiraan biaya: Rp6.416 untuk 5 detik (perkiraan, bukan harga pasti).');
+
+ const ht480=fn({id:HT25_OFFICIAL_CHAIN_LIVE_ID,label:'HT 2.5 Full Reference',resolutions:['480p','720p']},'480p',5);
+ assert.equal(ht480,'Perkiraan biaya: Rp4.113 untuk 5 detik (perkiraan, bukan harga pasti).');
 
  const s480=fn({id:ROUTE_S,label:'Seedance 2.5 Full Reference S 720p',resolutions:['720p']},'480p',5);
- assert.match(s480,/Estimasi belum tersedia: tarif resolusi 480p.*belum terverifikasi/);
+ assert.equal(s480,'Harga belum tersedia.');
 
  const unk=fn({id:'unverified-route',label:'Rute Baru',resolutions:['720p']},'720p',5);
- assert.match(unk,/Estimasi belum tersedia: tarif dan kontrak untuk Rute Baru belum terverifikasi/);
+ assert.equal(unk,'Harga belum tersedia.');
 
  const uiHtml=await readFile(new URL('../ui.html',import.meta.url),'utf8');
- assert.match(uiHtml,/Estimasi bawaan: <strong>Rp548\/gambar<\/strong> \(belum harga terverifikasi\)/);
- assert.match(uiHtml,/Studio Gambar belum siap paid/);
+ assert.doesNotMatch(uiHtml,/Rp548\/gambar/);
+ assert.match(uiHtml,/Harga belum tersedia/);
+ assert.match(uiHtml,/Pembuatan gambar AI belum tersedia/);
 });

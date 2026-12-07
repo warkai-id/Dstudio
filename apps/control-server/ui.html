@@ -51,10 +51,10 @@ Rani berjalan menjauh.</textarea>
 <div id="image-direction"></div>
 <label for="image-prompt">Deskripsi gambar</label><textarea class="full-textarea" id="image-prompt" maxlength="20000" placeholder="Describe subject, wardrobe, lighting and composition…" rows="5"></textarea>
 <div class="prompt-tools"><small id="image-prompt-count">0 / 20000</small><button class="ghost" type="button" data-expand-prompt="image-prompt" aria-controls="image-prompt" aria-expanded="false">Perluas prompt</button></div>
-<div class="panel-inner"><h3>Model &amp; ukuran</h3><p>Model: <strong id="image-model">gpt-image-2</strong> · Ukuran: <strong id="image-output-size">1024x1024</strong> · Estimasi bawaan: <strong>Rp548/gambar</strong> (belum harga terverifikasi)</p><p class="hint">Estimasi bawaan referensi docs (bukan harga live / bukan debit aktual). Butuh kunci Foto (Teks &amp; Gambar) terpisah; kunci Video tidak dipakai untuk Gambar.</p></div>
+<div class="panel-inner"><h3>Model &amp; ukuran</h3><p>Model: <strong id="image-model">gpt-image-2</strong> · Ukuran: <strong id="image-output-size">1024x1024</strong> · <strong>Harga belum tersedia</strong></p><p class="hint">Pembuatan gambar AI belum tersedia. Draf dan impor gambar lokal tetap tersedia.</p></div>
 <div class="panel-inner"><h3>Prompt terstruktur</h3><pre id="image-compiled-prompt">Isi deskripsi gambar untuk menyusun prompt.</pre><div class="work-actions"><button class="ghost" id="image-copy-prompt" type="button">Salin Prompt Terstruktur</button></div></div>
 <div class="work-actions"><button type="button" id="image-generate" class="primary-generate" disabled>Simpan Draf Gambar</button><button type="button" id="image-generate-ai" class="primary-generate" disabled>Hasilkan Gambar AI</button><button class="ghost" id="image-save-draft" type="button">Simpan Draf</button><button class="ghost" id="image-from-plan" type="button">Gunakan Storyboard</button><button class="ghost" data-action="image-to-video" id="image-to-video" type="button">Lanjut ke Video →</button></div>
-<p class="status" id="image-status">Studio Gambar belum siap paid (kunci Foto terpisah belum terverifikasi · estimasi bawaan gpt-image-2 Rp548/gambar bukan harga live). Draf dan impor gambar lokal tetap tersedia.</p>
+<p class="status" id="image-status">Pembuatan gambar AI belum tersedia. Draf dan impor gambar lokal tetap tersedia.</p>
 <div class="panel-inner"><h3>Referensi Gambar</h3><p class="hint">Maksimal 10 gambar referensi. Referensi yang ditambahkan di menu Buat Video juga muncul di sini.</p><div id="image-reference-slots"></div><div class="work-actions"><button class="ghost" id="image-add-reference" type="button">+ Tambahkan gambar</button></div><p class="status" id="image-reference-status" role="status"></p><label for="image-upload">Impor gambar dari komputer</label><input id="image-upload" type="file" accept="image/png,image/jpeg,image/webp" multiple><button id="image-upload-button" type="button">Impor Gambar Lokal</button><div id="image-briefs" class="activity-list"></div><div class="image-library" id="image-library"><p class="hint">Masuk untuk melihat referensi tersimpan.</p></div><button class="ghost" data-go="video-studio" type="button">Tambahkan Referensi di Studio Video →</button></div>
 <div class="panel-inner"><h3>Hasil Gambar</h3><div id="image-result"><p class="hint">Gambar hasil generate akan tampil di sini.</p></div></div>
 <div class="panel-inner"><h3>Status Engine Gambar</h3><p class="status" id="image-engine-status" role="status">Memeriksa status engine gambar…</p><div class="work-actions"><button class="ghost" id="image-engine-refresh" type="button">Periksa Ulang Status</button></div></div>
@@ -66,7 +66,7 @@ Rani berjalan menjauh.</textarea>
 <div class="work-row"><div><label for="motion-camera">Gerakan kamera</label><select id="motion-camera"></select><p class="hint" id="motion-camera-guide"></p></div><div><label for="motion-model">Model video</label><select id="motion-model"></select></div></div>
 <div class="work-row"><div><label for="motion-duration">Durasi</label><input id="motion-duration" type="range" min="4" max="30" step="1" value="5"><output id="motion-duration-value" for="motion-duration">5 detik</output></div><div><label for="motion-ratio">Rasio</label><select id="motion-ratio"></select></div><div><label for="motion-resolution">Resolusi</label><select id="motion-resolution"></select></div></div>
 <label><input id="motion-audio" type="checkbox"> Video menghasilkan audio otomatis</label>
-<p class="hint">Model Hubmodel tidak mendukung audio — klip gerak praktis bisu; audio hanya bisa berasal dari referensi.</p>
+<p class="hint">Klip gerak tidak membuat audio otomatis; tambahkan audio referensi bila diperlukan.</p>
 <label for="motion-prompt">Arahan gerak dan kamera</label><textarea id="motion-prompt" maxlength="3000" rows="5" placeholder="Aksi subjek, arah gerak, kamera, dan kontinuitas..."></textarea>
 <div class="prompt-tools"><small id="motion-prompt-count">0 / 3000</small></div>
 <div class="work-actions"><button type="button" id="motion-preview">Cek pengaturan lokal</button><button type="button" id="motion-save">Simpan Draf Gerak</button><button type="button" class="primary-generate" id="motion-generate" disabled>Hasilkan Gerak</button></div>
@@ -98,7 +98,7 @@ Rani berjalan menjauh.</textarea>
        <label for="sd-library-asset">Media yang dapat dilampirkan</label><select id="sd-library-asset"></select>
        <button type="button" class="ghost" id="sd-library-add" disabled>Lampirkan media</button></details>
        <p class="status" id="sd-upload-status" role="status"></p>
-       <p class="hint">Ketik @ di prompt untuk memilih lampiran. Untuk live, pasangkan file dengan URL publik aset yang sama.</p>
+       <p class="hint">Ketik @ di prompt untuk memilih lampiran.</p>
     </div>
     <div class="simple-settings">
       <div><label for="sd-duration">Durasi</label><input id="sd-duration" type="range" min="4" max="30" step="1" value="5" aria-describedby="sd-duration-hint"/><output id="sd-duration-value" for="sd-duration">5 detik</output></div>

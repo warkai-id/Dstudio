@@ -38,14 +38,15 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
  let ledger=null;let control=initialControl(),revision=0;const sending=new Set(),polling=new Map(),outbound=new Set(),transfers=new Map();let closing=false;
  const tester=createProviderConnectionTester({keyPools:keyPool,fetchImpl:catalogFetch,cooldownMs:0});
  const catalogs=new Map();
- async function channelModels(key,fresh=false){
+async function channelCatalog(key,fresh=false){
   const cached=catalogs.get(key.id);
   if(cached?.pending)return cached.pending;
-  if(!fresh&&cached&&Date.now()-cached.checked<30000)return cached.models;
-  const pending=tester.test({keyId:key.id}).then(result=>result.matchingVideoModels??[],()=>[]);
+  if(!fresh&&cached&&Date.now()-cached.checked<30000)return cached;
+  const pending=tester.test({keyId:key.id}).then(result=>({models:result.matchingVideoModels??[],candidates:result.catalogCandidates??[],checked:Date.now()}),()=>({models:[],candidates:[],checked:Date.now()}));
   catalogs.set(key.id,{pending});
-  const models=await pending;catalogs.set(key.id,{models,checked:Date.now()});return models;
+  const entry=await pending;catalogs.set(key.id,entry);return entry;
  }
+ async function channelModels(key,fresh=false){return (await channelCatalog(key,fresh)).models;}
  // Batas waktu hasil: 72 jam sejak job berstatus ready (jangkar updatedAt —
  // download() mengisinya tepat saat transisi ke ready, dan init() sudah
  // memakai jangkar yang sama untuk arsip ulang). Setelah itu file MP4
@@ -311,6 +312,19 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
    }
    return [...seen];
   },
+  async channelCandidateModels(provider){
+   if(provider!=='hubmodel')return [];
+   const {selected}=await keyPool.preview('video',provider);
+   if(!selected)return [];
+   const found=new Map();
+   for(const key of await accounts()){
+    const entry=await channelCatalog(key);
+    for(const c of entry.candidates||[]){
+     if(c?.id&&!found.has(c.id))found.set(c.id,{id:c.id,label:c.label||'HT 2.5 Full Reference',state:'catalog_only',liveVerified:false,dispatchAllowed:false,supportsVideoReference:c.supportsVideoReference!==false});
+    }
+   }
+   return [...found.values()];
+  },
   async prepare(input,resolver=resolveAsset,options={}){
    validateStudioVideoReferences(input,resolver);
    if(input?.model!=='dramasaku-seedance-2.5'){
@@ -384,7 +398,7 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
   creditJob(id){const job=jobs.find(j=>j.id===id);return job?{id:job.id,released:job.released===true,state:sending.has(id)?'sending':job.status,taskId:job.providerTaskId}:null;},
   pendingIds(){return jobs.filter(j=>!(transfers.size&&j.status==='download_pending')&&j.providerTaskId&&['submitted','queued','running','download_pending'].includes(j.status)&&Date.now()>=(j.retryAt??0)).map(j=>j.id);},
   motionJobs(projectId){ready();return jobs.filter(j=>j.projectId===projectId&&['motion_camera','motion_reference'].includes(j.source)).slice(-30).reverse().map(pub);},
-  async list(owner=null){ready();const keys=await accounts();return {provider:'hubmodel',enabled,readOnlyEnabled,capabilityVerified,credentialVerified:keys.length>0,activationState:'manual',availableModels:await this.channelModelIds('hubmodel'),autoActivation:false,configured:keys.length>0,autoRetry:false,costEstimate:'provider_quote_required',modelCompatibility:'Hubmodel Seedance 2.5 · katalog live; kontrak terverifikasi 2026-12-01',availableAccounts:keys.map(k=>({id:k.id,label:k.label})),managed,occupied:jobs.filter(j=>ownerOf(j)===(owner??'local-admin')&&openJob(j)).length,jobs:[...new Set([...jobs.filter(j=>(!owner||ownerOf(j)===owner)&&openJob(j)),...jobs.filter(j=>!owner||ownerOf(j)===owner).slice(-30)])].filter(j=>j.status!=='expired').sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(pub)};},
+  async list(owner=null){ready();const keys=await accounts();return {provider:'hubmodel',enabled,readOnlyEnabled,capabilityVerified,credentialVerified:keys.length>0,activationState:'manual',availableModels:await this.channelModelIds('hubmodel'),candidateModels:await this.channelCandidateModels('hubmodel'),autoActivation:false,configured:keys.length>0,autoRetry:false,costEstimate:'provider_quote_required',modelCompatibility:'Hubmodel Seedance 2.5 · katalog live; kontrak terverifikasi 2026-12-01',availableAccounts:keys.map(k=>({id:k.id,label:k.label})),managed,occupied:jobs.filter(j=>ownerOf(j)===(owner??'local-admin')&&openJob(j)).length,jobs:[...new Set([...jobs.filter(j=>(!owner||ownerOf(j)===owner)&&openJob(j)),...jobs.filter(j=>!owner||ownerOf(j)===owner).slice(-30)])].filter(j=>j.status!=='expired').sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(pub)};},
   // Import a task already created on Hubmodel. Only GET status and GET media; no billable POST.
   async importTask({providerTaskId,keyId}={},projectId=null){ready();if(!readOnlyEnabled)throw bad('VIDEO_READ_ONLY_IMPORT_DISABLED',403);
    if(typeof providerTaskId!=='string'||!importedTaskId.test(providerTaskId))throw bad('VIDEO_TASK_ID_INVALID',422);
