@@ -442,7 +442,7 @@ export function channelAdapter(provider, secret, fetchImpl) {
           state: "succeeded",
           videoUrl:
             provider === "hubmodel"
-              ? (body.url ?? d.url ?? body.data?.[0]?.url ?? d.data?.[0]?.url)
+              ? (body.url ?? d.url ?? body.metadata?.url ?? d.metadata?.url ?? body.data?.[0]?.url ?? d.data?.[0]?.url)
               : (body.result_url ??
                 body.video_url ??
                 body.data?.video_url ??

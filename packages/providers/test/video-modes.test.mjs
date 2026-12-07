@@ -45,4 +45,7 @@ test('Hubmodel status envelope recovers the documented video URL',async()=>{
  assert.equal((await queued.getStatus('task-status-002')).state,'queued');
  const failed=channelAdapter('hubmodel','x',async()=>Response.json({data:{status:'failed'}}));
  assert.equal((await failed.getStatus('task-status-003')).state,'failed');
+ const htMeta=channelAdapter('hubmodel','x',async()=>Response.json({id:'task_ht_001',status:'completed',progress:100,metadata:{url:'https://huatianli.cc/v1/videos/task_ht_001/content?sig=test'}}));
+ assert.equal((await htMeta.getStatus('task_ht_001')).state,'succeeded');
+ assert.equal((await htMeta.getStatus('task_ht_001')).videoUrl,'https://huatianli.cc/v1/videos/task_ht_001/content?sig=test');
 });

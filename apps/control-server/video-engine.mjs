@@ -162,6 +162,7 @@ async function channelCatalog(key,fresh=false){
    }
    for(let redirects=0;r.status>=300&&r.status<400&&redirects<3;redirects++){
     const location=r.headers.get('location');await r.body?.cancel();
+    try{j.resultHost=new URL(location).hostname.toLowerCase();}catch{}
     const next=approvedVideoResultUrl(location,hosts);
     r=await transport(next.href,{method:'GET',headers:{accept:'video/mp4'},redirect:'manual',signal});
    }
