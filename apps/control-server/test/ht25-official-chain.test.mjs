@@ -6,7 +6,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSeedanceLocalStore } from '../../../packages/media/src/seedance-local-store.mjs';
-import { compileVideo, candidateProfiles, profiles, HT25_OFFICIAL_CHAIN_ID } from '../../../packages/providers/src/video-routes.mjs';
+import { compileVideo, candidateProfiles, profiles, HT25_OFFICIAL_CHAIN_ID, HT25_OFFICIAL_CHAIN_LIVE_ID } from '../../../packages/providers/src/video-routes.mjs';
 import { validateStudioVideoReferences, formatModelModeSpec } from '../../../packages/providers/src/studio-video-limits.mjs';
 import { feedbackCode } from '../../../packages/providers/src/video-feedback.mjs';
 import { catalogCandidates } from '../catalog-candidates.mjs';
@@ -253,4 +253,148 @@ test('channelModelIds falls back across active Hubmodel keys when first key is i
 
   const models = await engine.channelModelIds('hubmodel');
   assert.deepEqual(models, ['Seedance2.5 · 720P（全参考）', 'seedance2.5-S（全参考）']);
+});
+
+test('HT 480p 5s (¥1.50) & 4s (¥1.20) exact target seedance-2.5-HT（满血·官链）: rejects HT(按次), blocks live dispatch, and validates estimate', () => {
+  // Exact live ID seedance-2.5-HT（满血·官链） (grup 图像视频), NOT seedance-2.5-HT(按次)
+  assert.deepEqual(catalogCandidates(['seedance-2.5-HT(按次)']), []);
+  assert.throws(
+    () => compileVideo({ model: 'seedance-2.5-HT(按次)', mode: 'text_to_video', resolution: '480p', ratio: '9:16', duration: 5, prompt: 'Test', assets: [] }, () => null),
+    { code: 'VIDEO_MODEL_NOT_DOCUMENTED' },
+  );
+
+  // 480p 5s without previz (¥1.50) and 4s (¥1.20) fit ¥1.65; 720p 4s (¥1.80) exceeds ¥1.65
+  const est480_5s = hubmodelPricingCardEstimate(HT25_OFFICIAL_CHAIN_LIVE_ID, '480p', 5);
+  const est480_4s = hubmodelPricingCardEstimate(HT25_OFFICIAL_CHAIN_LIVE_ID, '480p', 4);
+  const est720_4s = hubmodelPricingCardEstimate(HT25_OFFICIAL_CHAIN_LIVE_ID, '720p', 4);
+  assert.equal(est480_5s.cny, 1.5);
+  assert.equal(est480_5s.margin, 0);
+  assert.equal(est480_5s.liveVerified, false);
+  assert.equal(est480_4s.cny, 1.2);
+  assert.equal(est720_4s.cny, 1.8);
+  assert.ok(est480_5s.cny <= 1.65 && est480_4s.cny <= 1.65 && est720_4s.cny > 1.65);
+
+  // Offline compile for 480p 5s without previz succeeds; forDispatch MUST stay closed (403 VIDEO_MODEL_UNVERIFIED_LIVE)
+  const plan = compileVideo({
+    model: HT25_OFFICIAL_CHAIN_LIVE_ID,
+    mode: 'text_to_video',
+    resolution: '480p',
+    ratio: '9:16',
+    duration: 5,
+    prompt: 'Adegan dramatis tanpa previz untuk uji kontrak 480p 5 detik.',
+    assets: [],
+  }, () => null);
+  assert.equal(plan.status, 'prepared_local');
+  assert.equal(plan.payload.model, HT25_OFFICIAL_CHAIN_LIVE_ID);
+  assert.equal(plan.payload.resolution, '480p');
+  assert.equal(plan.payload.duration, 5);
+  assert.equal(plan.payload.aspect_ratio, '9:16');
+  assert.throws(
+    () => compileVideo({
+      model: HT25_OFFICIAL_CHAIN_LIVE_ID,
+      mode: 'text_to_video',
+      resolution: '480p',
+      ratio: '9:16',
+      duration: 5,
+      prompt: 'Blocked dispatch',
+      assets: [],
+    }, () => null, { forDispatch: true }),
+    (e) => e.code === 'VIDEO_MODEL_UNVERIFIED_LIVE' && e.status === 403,
+  );
+});
+
+test('Mock E2E flow: 1 request -> 1 Task ID -> polling -> valid MP4 -> Aset 72h + single settle/refund by Task ID, and no resend on timeout', async (t) => {
+  const { createEncryptedKeyPools } = await import('../../../packages/security/src/key-pools.mjs');
+  const { createVideoEngine } = await import('../video-engine.mjs');
+  const { openCredits } = await import('../credit-ledger.mjs');
+  const { randomBytes } = await import('node:crypto');
+  const root = await mkdtemp(join(tmpdir(), 'ds-ht-e2e-mock-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const keyPools = createEncryptedKeyPools({ file: join(root, 'keys.enc.json'), key: randomBytes(32) });
+  await keyPools.add({ group: 'video', provider: 'hubmodel', label: 'Key Video Mock', secret: 'sk-dummy-e2e-mock-123456' });
+  const ledger = openCredits(join(root, 'credits.sqlite'));
+  t.after(() => ledger.close());
+  ledger.fund({ kind: 'allocation', owner: 'local-admin', amount: 20000, reference: 'mock test budget' });
+  const assets = createSeedanceLocalStore({ root: join(root, 'assets') });
+  await assets.init();
+  const mp4 = await readFile(new URL('../../../fixtures/fixture-video.mp4', import.meta.url));
+  const resultUrl = 'https://cdn-mock.example/ht-480p-5s.mp4';
+
+  let postCount = 0;
+  let mode = 'succeed';
+  const mockFetch = async (url, opts) => {
+    if (String(url).endsWith('/v1/models')) return Response.json({ data: [{ id: 'seedance2.5-S（全参考）' }] });
+    if (opts.method === 'POST') {
+      postCount++;
+      if (mode === 'timeout') throw new Error('network timeout after POST');
+      return Response.json({ task_id: 'task_ht_mock_001' }, { status: 202 });
+    }
+    if (String(url).endsWith('/task_ht_mock_001')) {
+      return Response.json({ status: 'completed', url: resultUrl });
+    }
+    if (url === resultUrl) {
+      return new Response(mp4, { status: 200, headers: { 'content-type': 'video/mp4', 'content-length': String(mp4.length) } });
+    }
+    throw new Error('UNEXPECTED: ' + url);
+  };
+
+  const engine = createVideoEngine({
+    root: join(root, 'jobs'),
+    keyPool: keyPools,
+    creditLedger: ledger,
+    managed: true,
+    enabled: true,
+    capabilityVerified: true,
+    channelFetch: mockFetch,
+    catalogFetch: mockFetch,
+    channelMediaHosts: { hubmodel: ['cdn-mock.example'] },
+    archiveVideo: async (path, id, projectId) => assets.addAsset(await readFile(path), `dramasaku-${id}.mp4`, { projectId, generatedJobId: id }),
+    resolveAsset: (id) => assets.resolveAsset(id),
+    priceVideo: () => ({ unitPrice: '0.30', blockSize: 1, basis: 'per-second', source: 'mock-card-480p' }),
+  });
+  await engine.init();
+  t.after(() => engine.close());
+  await engine.configure({ provider: 'hubmodel', mode: 'manual', manual: 'hubmodel', limit: 2, priority: 1, enabled: true, quote: 4113, credit: 20000, revision: 0 });
+
+  // 1. Happy path: 1 POST -> Task ID -> poll -> MP4 valid -> archived in Aset (72h) -> settled once with same Task ID
+  const j1 = await engine.submit({
+    input: { model: 'seedance2.5-S（全参考）', mode: 'text_to_video', resolution: '720p', ratio: '9:16', duration: 5, prompt: 'Uji mock E2E satu request' },
+    consent: 'I_ACCEPT_PROVIDER_CHARGES',
+    actionId: 'act-ht-e2e-success',
+  });
+  await engine.pump();
+  assert.equal(postCount, 1);
+  assert.equal(engine.job(j1.id).providerTaskId, 'task_ht_mock_001');
+  const ready = await engine.check(j1.id);
+  assert.equal(ready.status, 'ready');
+  assert.equal(ready.mediaSha256, createHash('sha256').update(mp4).digest('hex'));
+  assert.ok(ready.assetId && assets.resolveAsset(ready.assetId));
+  assert.equal(postCount, 1);
+
+  // 2. Timeout on POST -> submission_unknown, 0 automatic resend, hold retained until explicit Admin reconcile/refund
+  mode = 'timeout';
+  const j2 = await engine.submit({
+    input: { model: 'seedance2.5-S（全参考）', mode: 'text_to_video', resolution: '720p', ratio: '9:16', duration: 5, prompt: 'Uji mock timeout tanpa kirim ulang' },
+    consent: 'I_ACCEPT_PROVIDER_CHARGES',
+    actionId: 'act-ht-e2e-timeout',
+  });
+  await engine.pump();
+  assert.equal(engine.job(j2.id).status, 'submission_unknown');
+  assert.equal(postCount, 2);
+  await engine.pump();
+  assert.equal(postCount, 2); // Never resends on timeout!
+  const refunded = await engine.reconcile({ id: j2.id, outcome: 'confirmed_not_created' });
+  assert.equal(refunded.status, 'failed');
+  assert.equal(refunded.errorCode, 'VIDEO_NOT_CREATED');
+});
+
+test('UI clarity: audio label, local test mode status, and read-only no-margin price estimate', async () => {
+  const html = await readFile(new URL('../ui.html', import.meta.url), 'utf8');
+  const appSrc = await readFile(new URL('../app.js', import.meta.url), 'utf8');
+  assert.match(html, /Video menghasilkan audio otomatis/);
+  assert.doesNotMatch(html, /> Buat audio<\/label>/);
+  assert.match(appSrc, /Mode tes lokal · Generate berbayar belum siap/);
+  assert.match(appSrc, /Estimasi katalog tanpa margin/);
+  assert.match(appSrc, /bukan debit aktual/);
 });

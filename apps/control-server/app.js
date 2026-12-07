@@ -40,7 +40,7 @@ async function api(path,{method='GET',body=null,timeoutMs=10000}={}){
   }finally{clearTimeout(timer);}
 }
 async function refresh(){const session=await api('/api/session');csrf=session.csrf;document.body.classList.toggle('signed-out',!session.authenticated);
-  $('authbadge').textContent=session.authenticated?'● Siap digunakan':'● Belum masuk';
+  $('authbadge').textContent=session.authenticated?(session.offlineOnly?'● Mode tes lokal · Generate berbayar belum siap':'● Siap digunakan'):'● Belum masuk';
   $('auth').hidden=session.authenticated;document.querySelectorAll('[data-run]').forEach(b=>b.disabled=!session.authenticated);
   $('savekey').querySelector('button').disabled=!session.authenticated;
   const keyToolsReady=typeof keyPoolsLoad==='function';
@@ -125,7 +125,7 @@ function updateEngineReadinessStatus(){
  if(summaryEl){
   summaryEl.textContent=evaluated===0?videoText('Belum ada jalur yang diperiksa — buka Buat Video, Studio Gerak, atau Alur Produksi untuk memeriksa.','No path checked yet — open Generate Video, Motion Studio, or Production Flow to check.')
    :failed===0?videoText('Semua jalur siap.','All paths are ready.')
-   :videoText(failed+' cek belum lolos di '+failedPaths+' jalur — klik cek yang gagal untuk memperbaikinya.',failed+' checks not passed in '+failedPaths+' paths — click a failed check to fix it.');
+   :videoText('Mode tes lokal / Generate berbayar belum siap — '+failed+' cek belum lolos di '+failedPaths+' jalur. Alasan utama: kontrak saldo & tarif Hubmodel belum terverifikasi. Langkah berikutnya: cek detail di bawah atau Dashboard Admin.','Local test mode / Paid generation not ready — '+failed+' checks not passed in '+failedPaths+' paths. Top reason: Hubmodel wallet & pricing contract unverified. Next step: inspect checks below or Admin Dashboard.');
  }
 }
 if(typeof window!=='undefined')window.dramasakuEngineReadinessUpdate=updateEngineReadinessStatus;
@@ -190,6 +190,22 @@ function sdSyncFormats(data){
  }else sdRevise();
  if(oldModel!==$('sd-model').value||oldResolution!==$('sd-resolution').value)sdInvalidate();
 }
+const SD_ESTIMATE_RATES={
+ 'seedance2.5-S（全参考）':{'480p':0.24,'720p':0.35,'1080p':0.48},
+ 'Seedance2.5 · 720P（全参考）':{'720p':0.468},
+ 'HT-2.5（满血·官链）':{'480p':0.30,'720p':0.45,'1080p':1.20},
+ 'seedance-2.5-HT（满血·官链）':{'480p':0.30,'720p':0.45,'1080p':1.20},
+};
+const SD_ESTIMATE_IDR_PER_CNY=2742;
+function sdCatalogPriceEstimate(model,resolution,seconds){
+ const tiers=SD_ESTIMATE_RATES[model?.id];if(!tiers)return '';
+ const res=String(resolution||model?.resolutions?.[0]||'720p').toLowerCase();
+ const rate=tiers[res];if(rate==null)return '';
+ const sec=Math.max(model?.minBillableDuration||model?.minDuration||4,Math.min(30,Math.floor(Number(seconds)||5)));
+ const cny=Number((rate*sec).toFixed(2));
+ const rp=Math.round(cny*SD_ESTIMATE_IDR_PER_CNY);
+ return `Estimasi katalog tanpa margin (${res} · ${sec} dtk): ¥${cny.toFixed(2).replace('.',',')} ≈ Rp${rp.toLocaleString('id-ID')} · bukan debit aktual.`;
+}
 function sdMode(){return $('sd-mode').value;}
 function sdRevise(){const model=sdCurrent();if(!model)return;
  sdRenderModelCard(sdCatalog?.models.find(m=>m.id===model.id));
@@ -216,12 +232,19 @@ function sdRevise(){const model=sdCurrent();if(!model)return;
  slider.min=sourceDuration?-1:Math.max(4,model.minDuration);slider.max=sourceDuration?-1:Math.min(30,model.maxDuration);slider.step=model.durationStep||1;
  slider.value=sourceDuration?-1:Math.max(Number(slider.min),Math.min(Number(slider.max),Number(slider.value)||5));
  slider.disabled=slider.min===slider.max;
- sdText('sd-duration-value',sourceDuration?'Ikuti video sumber':slider.value+' detik');
- sdText('sd-duration-hint',sourceDuration?'Durasi mengikuti sumber.':`Model ini: ${slider.min}–${slider.max} detik. `);
  sdOptions('sd-resolution',model.resolutions.map(id=>({id,label:id==='provider_default'?videoText('Otomatis','Auto'):id})),$('sd-resolution').value);
  $('sd-resolution').disabled=model.resolutions.length<2;
+ const estNote=typeof sdCatalogPriceEstimate==='function'?sdCatalogPriceEstimate(model,$('sd-resolution').value,slider.value):'';
+ sdText('sd-duration-value',sourceDuration?'Ikuti video sumber':slider.value+' detik');
+ sdText('sd-duration-hint',(sourceDuration?'Durasi mengikuti sumber.':`Model ini: ${slider.min}–${slider.max} detik.`)+(estNote?' '+estNote:''));
  $('sd-draft').disabled=true;$('sd-draft').checked=false;$('sd-seed').disabled=true;$('sd-seed').value='';
  $('sd-audio').disabled=!model.supportsAudio;if(!model.supportsAudio)$('sd-audio').checked=false;
+ const audioLabel=typeof document!=='undefined'?document.getElementById?.('sd-audio-label'):null;
+ if(audioLabel){
+  audioLabel.textContent=model.supportsAudio
+   ?'Video menghasilkan audio otomatis (dapat diatur)'
+   :'Video menghasilkan audio otomatis sesuai kemampuan model (tanpa sakelar manual)';
+ }
  $('sd-watermark').disabled=!model.supportsWatermark;if(!model.supportsWatermark)$('sd-watermark').checked=false;
  sdText('sd-modelhint','Pilih format dan lampirkan referensi yang diperlukan.');
  $('sd-reference-section').hidden=mode==='text_to_video'&&!sdChosen.length;
@@ -393,7 +416,10 @@ function sdRenderAssets(){
 function sdCanGenerate(live){return !!(!$('sd-prompt').validity?.customError&&live?.enabled&&(live.capabilityVerified||live.credentialVerified)&&live.configured&&(!(live.managed||live.autoActivation)||live.availableModels.includes($('sd-model').value)));}
 function videoLiveHelp(live){
  if(live?.paidBlockReason==='PILOT_NOT_ARMED')return 'Aktifkan satu tes dari Dashboard Admin. Khusus Seedance S 720p, 5 detik.';
- if(live?.paidBlockReason==='HUBMODEL_WALLET_UNVERIFIED')return 'Saldo dompet Hubmodel belum terverifikasi. Model katalog dapat dipilih; Generate tetap terkunci.';
+ if(live?.paidBlockReason==='HUBMODEL_WALLET_UNVERIFIED'){
+  const gateVisible=$('sd-gate-warning')&&!$('sd-gate-warning').hidden;
+  return gateVisible?'Langkah berikutnya: pilih model & siapkan draf lokal; verifikasi kontrak saldo & tarif di Dashboard Admin sebelum Generate.':'Mode tes lokal · Generate berbayar belum siap. Alasan utama: saldo & tarif Hubmodel belum terverifikasi. Langkah berikutnya: siapkan draf lokal atau cek Dashboard Admin.';
+ }
  if(live?.activationState==='catalog_not_supported')return 'Key terhubung, tetapi model akun belum memiliki profil request yang didukung engine. Generate tetap terkunci; lihat daftar model melalui Periksa Koneksi.';
  if(!live?.enabled)return live?.autoActivation?'Engine belum siap ('+live.activationState+'). Tambahkan key Video Hubmodel yang valid dan memiliki model video. Uji Mode Lokal tetap tersedia.':'Mode offline: generate berbayar OFF.';
  if(!live?.configured)return 'Akun Hubmodel belum terhubung. Periksa Kunci API sebelum membuat video.';
@@ -410,7 +436,7 @@ function showEngineState(live){
   rejected:'Key ditolak Hubmodel',rate_limited:'Pemeriksaan katalog dibatasi Hubmodel',unavailable:'Status Hubmodel belum dapat diperiksa'
  };
  const connected=live?.enabled&&live.configured&&(live.credentialVerified||live.capabilityVerified);
- const label=connected?'Engine Hubmodel terhubung':states[live?.activationState]||(live?.autoActivation===false?'Mode video offline':'Status Hubmodel belum dapat diperiksa');
+ const label=connected?'Engine Hubmodel terhubung':states[live?.activationState]||(live?.autoActivation===false?'Mode tes lokal · Generate berbayar belum siap':'Status Hubmodel belum dapat diperiksa');
  sdText('engine-state',label);
  // Banner: hitung profil katalog yang cocok saja — pseudo-model
  // 'dramasaku-seedance-2.5' (pilihan Otomatis) bukan profil katalog,

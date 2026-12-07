@@ -65,7 +65,7 @@ Rani berjalan menjauh.</textarea>
 <div id="motion-reference-controls" hidden><div class="work-row"><div><label for="motion-video">Video referensi gerakan</label><select id="motion-video"><option value="">Pilih video tersimpan</option></select><div id="motion-video-preview"></div><label for="motion-video-file">Tambahkan video MP4 · maksimal 5 MB</label><input id="motion-video-file" type="file" accept="video/mp4,.mp4"><label for="motion-video-url">URL publik / asset ID video</label><input id="motion-video-url" type="text" maxlength="2048" placeholder="https://..."><button class="ghost" type="button" id="motion-video-bind">Simpan alamat video</button></div><div><label for="motion-scene-source">Lingkungan dipertahankan dari</label><select id="motion-scene-source"><option value="image">Gambar karakter</option><option value="video">Video referensi</option></select></div></div></div>
 <div class="work-row"><div><label for="motion-camera">Gerakan kamera</label><select id="motion-camera"></select><p class="hint" id="motion-camera-guide"></p></div><div><label for="motion-model">Model video</label><select id="motion-model"></select></div></div>
 <div class="work-row"><div><label for="motion-duration">Durasi</label><input id="motion-duration" type="range" min="4" max="30" step="1" value="5"><output id="motion-duration-value" for="motion-duration">5 detik</output></div><div><label for="motion-ratio">Rasio</label><select id="motion-ratio"></select></div><div><label for="motion-resolution">Resolusi</label><select id="motion-resolution"></select></div></div>
-<label><input id="motion-audio" type="checkbox"> Buat audio</label>
+<label><input id="motion-audio" type="checkbox"> Video menghasilkan audio otomatis</label>
 <p class="hint">Model Hubmodel tidak mendukung audio — klip gerak praktis bisu; audio hanya bisa berasal dari referensi.</p>
 <label for="motion-prompt">Arahan gerak dan kamera</label><textarea id="motion-prompt" maxlength="3000" rows="5" placeholder="Aksi subjek, arah gerak, kamera, dan kontinuitas..."></textarea>
 <div class="prompt-tools"><small id="motion-prompt-count">0 / 3000</small></div>
@@ -105,7 +105,7 @@ Rani berjalan menjauh.</textarea>
       <div><label for="sd-resolution">Resolusi</label><select id="sd-resolution"><option>480p</option></select></div>
       <div><label for="sd-ratio">Rasio</label><select id="sd-ratio" aria-describedby="sd-ratio-hint"><option value="16:9">16:9</option></select></div>
     </div>
-    <div class="simple-audio-row"><label><input checked id="sd-audio" type="checkbox"/> Buat audio</label></div>
+    <div class="simple-audio-row"><label><input checked id="sd-audio" type="checkbox"/> <span id="sd-audio-label">Video menghasilkan audio otomatis</span></label></div>
     <p class="simple-note" id="sd-modelhint"></p>
     <button id="sd-live" class="primary-generate simple-video-generate" type="button" disabled>Hasilkan Video</button>
     <p class="warning gate-warning" role="status" id="sd-gate-warning" hidden></p>

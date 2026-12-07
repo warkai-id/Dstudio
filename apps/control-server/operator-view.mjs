@@ -146,14 +146,32 @@ export function modelShortInfo(m){
  return `${short} — ${price?price+' · ':''}${total30!=null?`30 dtk ≈ ${fmtRp(total30)} · `:''}${res} · ${dur}${ratios} · ${refs}${note?` · ${note}`:''}`;
 }
 // Kartu tarif resmi /pricing tanpa margin (bukan bukti debit otomatis).
+const ht25PricingCard=Object.freeze({
+ minDuration:4,
+ maxDuration:30,
+ minBillableSeconds:4,
+ liveVerified:false,
+ source:'https://huatianli.cc/pricing',
+ tiersCnyPerSecond:Object.freeze({'480p':0.30,'720p':0.45,'1080p':1.20,'4k':3.00}),
+});
 const hubmodelPricingCards=Object.freeze({
- 'HT-2.5（满血·官链）':Object.freeze({
+ 'HT-2.5（满血·官链）':ht25PricingCard,
+ 'seedance-2.5-HT（满血·官链）':ht25PricingCard,
+ 'seedance2.5-S（全参考）':Object.freeze({
+  minDuration:5,
+  maxDuration:30,
+  minBillableSeconds:5,
+  liveVerified:false,
+  source:'https://huatianli.cc/pricing',
+  tiersCnyPerSecond:Object.freeze({'480p':0.24,'720p':0.35,'1080p':0.48}),
+ }),
+ 'Seedance2.5 · 720P（全参考）':Object.freeze({
   minDuration:4,
   maxDuration:30,
   minBillableSeconds:4,
   liveVerified:false,
   source:'https://huatianli.cc/pricing',
-  tiersCnyPerSecond:Object.freeze({'480p':0.30,'720p':0.45,'1080p':1.20,'4k':3.00}),
+  tiersCnyPerSecond:Object.freeze({'720p':0.468}),
  }),
 });
 export function hubmodelPricingCardEstimate(id,resolution='720p',seconds=5){

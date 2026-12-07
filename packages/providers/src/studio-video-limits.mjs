@@ -1,4 +1,4 @@
-export const studioVideoModels=Object.freeze(['Seedance2.5 · 720P（全参考）','seedance2.5-S（全参考）','HT-2.5（满血·官链）']);
+export const studioVideoModels=Object.freeze(['Seedance2.5 · 720P（全参考）','seedance2.5-S（全参考）','HT-2.5（满血·官链）','seedance-2.5-HT（满血·官链）']);
 const HUBMODEL_ROUTE_3=studioVideoModels[0];
 // Upstream Doubao reference only, not a verified Hubmodel Route 3 contract.
 // https://docs.volcengine.com/docs/ark/seedance-2-5?lang=en

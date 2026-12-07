@@ -27,6 +27,7 @@ const hubRoute3Id = "Seedance2.5 · 720P（全参考）";
 // profil di sini tidak menyimpan harga.
 const hubLanchiBId = "seedance-2.5 · 720P · 澜驰B(¥7.5)";
 export const HT25_OFFICIAL_CHAIN_ID = "HT-2.5（满血·官链）";
+export const HT25_OFFICIAL_CHAIN_LIVE_ID = "seedance-2.5-HT（满血·官链）";
 export const profiles = [
   // Batas prompt per exact model:
   // - seedance2.5-S（全参考）: TERVERIFIKASI 8.000 karakter (bukti tes Aragi:
@@ -85,16 +86,34 @@ export const candidateProfiles = Object.freeze([
     id: HT25_OFFICIAL_CHAIN_ID,
     label: "HT 2.5 Full Reference 720p",
     provider: "hubmodel",
+    hubmodelGroup: "图像视频",
     liveVerified: false,
     dispatchAllowed: false,
     promptMaxChars: 20000,
     promptLimitVerified: false,
     minDuration: 4,
     minBillableDuration: 4,
-    resolutions: ["720p"],
+    resolutions: ["480p", "720p"],
     ratioOptions: ["9:16"],
     referenceAudioFormats: ["audio/mpeg"],
-    note: "Kartu /pricing resmi (belum terverifikasi live): 4–30 dtk (min tagih 4 dtk), 9:16, maks 30 gambar/10 video/10 audio (mendukung referensi video), 720p ¥0,45/dtk (5 dtk ¥2,25). Gate terkunci.",
+    note: "Kartu /pricing resmi (belum terverifikasi live): 4–30 dtk (min tagih 4 dtk), 9:16, maks 30 gambar/10 video/10 audio (mendukung referensi video), 480p ¥0,30/dtk (5 dtk ¥1,50) · 720p ¥0,45/dtk (5 dtk ¥2,25). Gate terkunci.",
+  }),
+  Object.freeze({
+    ...base,
+    id: HT25_OFFICIAL_CHAIN_LIVE_ID,
+    label: "HT 2.5 Full Reference 720p",
+    provider: "hubmodel",
+    hubmodelGroup: "图像视频",
+    liveVerified: false,
+    dispatchAllowed: false,
+    promptMaxChars: 20000,
+    promptLimitVerified: false,
+    minDuration: 4,
+    minBillableDuration: 4,
+    resolutions: ["480p", "720p"],
+    ratioOptions: ["9:16"],
+    referenceAudioFormats: ["audio/mpeg"],
+    note: "Exact ID katalog live /v1/models (grup 图像视频, belum terverifikasi live): 4–30 dtk (min tagih 4 dtk), 9:16, maks 30 gambar/10 video/10 audio, 480p ¥0,30/dtk (5 dtk ¥1,50 · 4 dtk ¥1,20) · 720p ¥0,45/dtk (4 dtk ¥1,80). Bukan HT(按次). Gate terkunci.",
   }),
 ]);
 export function routedModelId(provider) {
