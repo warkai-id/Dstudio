@@ -52,7 +52,10 @@ async function refresh(){const session=await api('/api/session');csrf=session.cs
     return;
   }
   Promise.resolve().then(()=>window.dramasakuCredits?.session(session)).catch(()=>{});
-  if(session.authenticated){await Promise.all([refreshDemo(),refreshSlots(),refreshTeamBudget(),sdLoad(),keyPoolsLoad()]);}
+  if(session.authenticated){
+    if($('pool-message')?.textContent==='Masuk untuk menambahkan kunci.')$('pool-message').textContent='Siap mengelola kunci Hubmodel.';
+    await Promise.all([refreshDemo(),refreshSlots(),refreshTeamBudget(),sdLoad(),keyPoolsLoad()]);
+  }else if($('pool-message')){$('pool-message').textContent='Masuk untuk menambahkan kunci.';}
 }
 function formatBudgetCny(str){return '¥'+String(str).replace('.',',');}
 function formatBudgetIdr(n){return 'Rp'+Math.round(Number(n)||0).toLocaleString('id-ID');}
@@ -181,8 +184,10 @@ function updateEngineReadinessStatus(){
    :videoText('Gerbang: '+failed+' cek belum lolos','Gate: '+failed+' checks not passed');
  }
  if(summaryEl){
+  const pilotActive=Boolean(sdLiveConfiguration?.enabled&&sdLiveConfiguration?.teamPaidPilot);
   summaryEl.textContent=evaluated===0?videoText('Belum ada jalur yang diperiksa — buka Buat Video, Studio Gerak, atau Alur Produksi untuk memeriksa.','No path checked yet — open Generate Video, Motion Studio, or Production Flow to check.')
    :failed===0?videoText('Semua jalur siap.','All paths are ready.')
+   :pilotActive?videoText('Mode tes pilot 1x AKTIF — '+failed+' cek belum lolos di '+failedPaths+' jalur. Lengkapi prompt dan lampiran di Buat Video.','1x pilot test mode ACTIVE — '+failed+' checks not passed in '+failedPaths+' paths. Complete prompt and attachments in Generate Video.')
    :videoText('Mode tes lokal / Generate berbayar belum siap — '+failed+' cek belum lolos di '+failedPaths+' jalur. Alasan utama: kontrak saldo & tarif Hubmodel belum terverifikasi. Langkah berikutnya: cek detail di bawah atau Dashboard Admin.','Local test mode / Paid generation not ready — '+failed+' checks not passed in '+failedPaths+' paths. Top reason: Hubmodel wallet & pricing contract unverified. Next step: inspect checks below or Admin Dashboard.');
  }
 }

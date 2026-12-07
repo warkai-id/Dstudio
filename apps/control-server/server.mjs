@@ -288,7 +288,16 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
      if(!req.headers['x-dramasaku-csrf']||denyKey(req.headers['x-dramasaku-csrf'],s.csrf))return fail(403,'CSRF_DENIED');
    }
    const isAdmin=(s.role||'admin')==='admin';
-   if(req.method==='GET'&&p==='/api/team-budget')return send(200,teamBudget.snapshot({canEdit:isAdmin}));
+   if(req.method==='GET'&&p==='/api/team-budget'){
+     const snap=teamBudget.snapshot({canEdit:isAdmin});
+     if(!snap.configured&&paidPilot&&paidPilot.available()>0){
+       const cents=paidPilot.available();
+       const idr=Math.round((cents/100)*IDR_PER_CNY);
+       const cny=(cents/100).toFixed(2);
+       return send(200,{...snap,configured:true,label:null,allocatedIdr:idr,spentIdr:0,refundedIdr:0,remainingIdr:idr,allocatedCny:cny,spentCny:'0.00',refundedCny:'0.00',remainingCny:cny,remainingIdrEstimate:idr});
+     }
+     return send(200,snap);
+   }
    if(req.method==='POST'&&p==='/api/team-budget/allocate'){
      if(!isAdmin)return fail(403,'ADMIN_REQUIRED');
      const body=await readJson(1024);
@@ -330,6 +339,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
       if(!session(req))return fail(401,'AUTH_REQUIRED');
       if(!body||Object.keys(body).sort().join(',')!=='amountCny,topupRef')return fail(422,'PILOT_DEPOSIT_INVALID');
       paidPilot.deposit(body);
+      if(teamBudget.snapshot().configured)teamBudget.allocate({amountCny:body.amountCny,note:body.topupRef});
       return send(200,await paidControlStatus());
      });
     }

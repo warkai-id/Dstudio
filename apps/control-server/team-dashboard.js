@@ -84,7 +84,7 @@
    }
    if(id==='team-paid-receipt'){if(!current?.pending)return;body.jobId=current.pending.id;}
    button.disabled=true;
-   try{render(await api('/api/hubmodel/'+path,{method:'POST',body}));notice.textContent='Alokasi tersimpan.';form.reset();if(idrPrev)idrPrev.textContent='';}
+   try{render(await api('/api/hubmodel/'+path,{method:'POST',body}));notice.textContent='Alokasi tersimpan.';form.reset();if(idrPrev)idrPrev.textContent='';if(typeof refreshTeamBudget==='function')await refreshTeamBudget();}
    catch(err){notice.textContent='Belum tersimpan: '+err.message+'. Periksa nominal dan referensi.';}
    finally{button.disabled=false;}
   });
