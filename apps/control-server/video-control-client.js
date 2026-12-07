@@ -144,6 +144,14 @@ const feedbackMessages = {
     "Model ini belum punya profil Hubmodel yang didokumentasikan.",
     "This model has no documented Hubmodel profile.",
   ],
+  PILOT_ONE_MODEL_FIVE_SECONDS: [
+    "Mode tes pilot 1x hanya untuk model pilot (HT 2.5 · 480p · 5 detik).",
+    "1x pilot test mode only allows the configured pilot model (HT 2.5 · 480p · 5s).",
+  ],
+  PILOT_NOT_ARMED: [
+    "Aktifkan sakelar tes 1x di Dashboard Admin terlebih dahulu.",
+    "Enable the 1x test switch in Dashboard Admin first.",
+  ],
   INVALID_PROMPT: [
     "Prompt wajib diisi, maksimal 20.000 karakter.",
     "The prompt is required, max 20,000 characters.",

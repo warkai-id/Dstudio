@@ -636,7 +636,7 @@ async function sdOpenDraft(id){try{
  }catch(e){sdText('sd-plan-status',studioError(e));}}
 function sdInput(){const seed=$('sd-seed').value.trim();return {model:$('sd-model').value,mode:sdMode(),prompt:$('sd-prompt').value,promptLanguage:$('sd-prompt-language').value,ratio:$('sd-ratio').value,resolution:$('sd-resolution').value,duration:Number($('sd-duration').value),generateAudio:$('sd-audio').checked,watermark:$('sd-watermark').checked,draft:$('sd-draft').checked,...(seed===''?{}:{seed:Number(seed)}),assets:sdChosen.map(x=>({...x}))};}
 $('sd-provider')?.addEventListener('change',async()=>{sdStopPolling();sdPollCount=0;await sdRenderLiveJobs().catch(e=>sdText('sd-live-status',e.message));});
-function sdInvalidate(){sdPromptPaint();updatePromptCount('sd-prompt');sdText('sd-plan-status','Pengaturan berubah. Jalankan Uji Mode Lokal atau simpan draf terbaru.');$('sd-request').textContent='';sdText('sd-upload-status',`${sdChosen.length} referensi dipilih.`);}
+function sdInvalidate(){sdPromptPaint();updatePromptCount('sd-prompt');sdText('sd-plan-status','Pengaturan berubah. Jalankan Uji Mode Lokal atau simpan draf terbaru.');$('sd-request').textContent='';sdText('sd-upload-status',`${sdChosen.length} referensi dipilih.`);videoGatePanel?.refresh();}
 for(const control of ['sd-model','sd-mode']){
  $(control).addEventListener('change',()=>{
   const before=sdTags();
@@ -678,9 +678,9 @@ $('sd-audio-upload').addEventListener('change',()=>sdUploadAttachments($('sd-aud
 
 
 $('sd-video-upload').addEventListener('change',()=>sdUploadAttachments($('sd-video-upload')));
-$('sd-resolution').addEventListener('change',()=>{if(sdCatalog?.models.find(m=>m.id===$('sd-model').value)?.variants)sdRevise();else sdUpdateEstimateDisplay();});
+$('sd-resolution').addEventListener('change',()=>{if(sdCatalog?.models.find(m=>m.id===$('sd-model').value)?.variants)sdRevise();else{sdUpdateEstimateDisplay();videoGatePanel?.refresh();}});
 $('sd-upload-btn').addEventListener('click',()=>sdUploadAttachments($('sd-upload')));
-$('sd-duration').addEventListener('input',()=>{sdUpdateEstimateDisplay();sdRenderAssets();});
+$('sd-duration').addEventListener('input',()=>{sdUpdateEstimateDisplay();sdRenderAssets();videoGatePanel?.refresh();});
 $('sd-preview').addEventListener('click',async()=>{try{const plan=await api('/api/video/preview',{method:'POST',body:sdInput()});sdText('sd-plan-status',plan.warnings?.length?plan.warnings.join(' '):'Pengaturan sesuai untuk draf lokal. Tidak ada request provider.');}catch(e){sdText('sd-plan-status',e.message);}});
 $('sd-generate').addEventListener('click',async()=>{try{await api('/api/video/drafts',{method:'POST',body:sdInput()});await sdRefresh();sdText('sd-plan-status','Draf video tersimpan lengkap.');if(typeof internalReload==='function')await internalReload();}catch(e){sdText('sd-plan-status',studioError(e));}});
 $('sd-live').addEventListener('click',async()=>{
