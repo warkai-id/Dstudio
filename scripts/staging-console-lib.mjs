@@ -75,6 +75,19 @@ export function parseStagingEnv(env=process.env){
    throw Error('DRAMASAKU_HUBMODEL_MEDIA_HOSTS requires exact DNS hostnames');
   }
  }
+ const api888Hosts=(env.DRAMASAKU_888API_MEDIA_HOSTS||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean);
+ for(const h of api888Hosts){
+  if(!/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(h)){
+   throw Error('DRAMASAKU_888API_MEDIA_HOSTS requires exact DNS hostnames');
+  }
+ }
+ const rawMemberToken=(env.DRAMASAKU_TEAM_MEMBER_TOKEN||'').trim();
+ let teamMemberToken=null;
+ if(rawMemberToken){
+  if(rawMemberToken.length<12)throw Error('DRAMASAKU_TEAM_MEMBER_TOKEN must be at least 12 characters');
+  if(rawMemberToken===adminToken)throw Error('DRAMASAKU_TEAM_MEMBER_TOKEN must be distinct from DRAMASAKU_LOCAL_ADMIN_TOKEN');
+  teamMemberToken=rawMemberToken;
+ }
 
  const payloadShape=resolveVideoPayloadShape({payloadShape:env.DRAMASAKU_PAYLOAD_SHAPE});
 
@@ -86,8 +99,9 @@ export function parseStagingEnv(env=process.env){
   publicOrigin,
   referenceMediaOrigin,
   adminToken,
+  teamMemberToken,
   vaultKey:vaultKey.trim(),
-  channelMediaHosts:{hubmodel:hosts},
+  channelMediaHosts:{hubmodel:hosts,'888api':api888Hosts},
   initialTeamPassword:env.DRAMASAKU_INITIAL_TEAM_PASSWORD??'',
   payloadShape,
   teamPilotEnabled:env.DRAMASAKU_TEAM_PAID_CANARY==='1'&&env.STUDIO_OFFLINE==='0',
@@ -175,6 +189,7 @@ export async function startStagingConsole({env=process.env,keyTestFetchImpl}={})
    teamLogin:true,
    managedVideo:true,
    adminToken:config.adminToken,
+   teamMemberToken:config.teamMemberToken,
    vaultKey:config.vaultKey,
    vaultFile:join(config.dataDir,'credentials.enc.json'),
    assetRoot:join(config.dataDir,'seedance-assets'),

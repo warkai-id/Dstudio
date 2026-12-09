@@ -11,7 +11,7 @@ try{
  instance=await startStagingConsole({env:process.env});
  // Clear one-time bootstrap password from process env immediately after provisioning.
  delete process.env.DRAMASAKU_INITIAL_TEAM_PASSWORD;
- console.log('DRAMASAKU STAGING CONSOLE READY (HUBMODEL-ONLY · PAID OFF)');
+ console.log('DRAMASAKU STAGING CONSOLE READY (HUBMODEL + 888API CATALOG READY · PAID OFF)');
  console.log(`Bind: http://${instance.config.host}:${instance.config.port}`);
  console.log(`Public origin: ${instance.config.publicOrigin}`);
  console.log(`Data dir: ${instance.config.dataDir}`);

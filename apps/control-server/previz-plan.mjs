@@ -2,13 +2,13 @@ import { createHash } from "node:crypto";
 import { profiles } from "../../packages/providers/src/video-routes.mjs";
 
 // Rasio yang didukung renderer lokal.
-const renderRatios = ["16:9", "9:16", "4:3", "1:1", "21:9", "48:9"];
+const renderRatios = ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9", "48:9"];
 const models = [...profiles];
 export function previzTargets() {
   return models
     .filter(
       (m) =>
-        m.provider === "hubmodel" &&
+        ["hubmodel", "888api"].includes(m.provider) &&
         m.maxDuration >= 1 &&
         m.maxVideos > 0 &&
         m.modes.includes("reference"),

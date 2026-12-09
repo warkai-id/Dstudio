@@ -200,3 +200,179 @@ test('Linux staging console: POSIX 0700/0600, single-instance lock, unique admin
   await rm(dir,{recursive:true,force:true});
  }
 });
+
+test('Staging entrypoint (Coolify): 888API HappyWan-720p catalog ready (non-XD), price preview, Previz, 15.000 prompt, paid OFF, Admin/Member isolated, Hubmodel intact',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'ds-staging-888api-'));
+ const port=await freePort();
+ const MEMBER_TOKEN='staging-member-view-only-2026';
+ const env={
+  ...baseEnv(dir,port),
+  DRAMASAKU_HUBMODEL_MEDIA_HOSTS:'cdn.hubmodel.example.com',
+  DRAMASAKU_888API_MEDIA_HOSTS:'cdn.888api.example.com',
+  DRAMASAKU_TEAM_MEMBER_TOKEN:MEMBER_TOKEN,
+ };
+
+ // Validate parseStagingEnv rejects bad 888API media host or weak/duplicate member token
+ assert.throws(()=>parseStagingEnv({...env,DRAMASAKU_888API_MEDIA_HOSTS:'http://bad.host/path'}),/DRAMASAKU_888API_MEDIA_HOSTS/);
+ assert.throws(()=>parseStagingEnv({...env,DRAMASAKU_TEAM_MEMBER_TOKEN:'short'}),/DRAMASAKU_TEAM_MEMBER_TOKEN/);
+ assert.throws(()=>parseStagingEnv({...env,DRAMASAKU_TEAM_MEMBER_TOKEN:env.DRAMASAKU_LOCAL_ADMIN_TOKEN}),/distinct/);
+
+ const parsed=parseStagingEnv(env);
+ assert.deepEqual(parsed.channelMediaHosts,{hubmodel:['cdn.hubmodel.example.com'],'888api':['cdn.888api.example.com']});
+ assert.equal(parsed.teamMemberToken,MEMBER_TOKEN);
+ assert.equal(parsed.teamPilotEnabled,false);
+
+ let paidCalls=0;
+ const keyTestFetchImpl=async(url,opts)=>{
+  assert.equal(opts.method,'GET');
+  const u=new URL(url);
+  if(u.origin==='https://888api.xin'&&u.pathname==='/v1/models'){
+   return Response.json({data:[{id:'HappyWan-720p'},{id:'HappyWan-720p-XD'}]});
+  }
+  if(u.origin==='https://huatianli.cc'&&u.pathname==='/v1/models'){
+   return Response.json({data:[{id:'Seedance2.5 · 720P（全参考）'},{id:'seedance2.5-S（全参考）'}]});
+  }
+  paidCalls++;
+  throw new Error('UNEXPECTED_STAGING_FETCH '+url);
+ };
+
+ const inst=await startStagingConsole({env,keyTestFetchImpl});
+ try{
+  // Confirm paid OFF at healthcheck & HT pilot NOT enabled implicitly
+  const health=await httpCall({port,path:'/api/health',host:`127.0.0.1:${port}`});
+  assert.equal(health.status,200);
+  assert.equal(health.json.paidCallsEnabled,false);
+
+  // Admin login via unique password
+  const loginAdmin=await httpCall({port,path:'/api/login',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,contentType:'application/json',body:{token:UNIQUE_PASS}});
+  assert.equal(loginAdmin.status,200);
+  const adminCookie=loginAdmin.headers['set-cookie'][0].split(';')[0];
+  const adminCsrf=loginAdmin.json.csrf;
+  assert.equal((await httpCall({port,path:'/api/session',host:PUBLIC_HOST,cookie:adminCookie})).json.role,'admin');
+
+  // Add separate Hubmodel and 888API video keys (mock secrets only)
+  const kHub=await httpCall({port,path:'/api/key-pools',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{group:'video',provider:'hubmodel',label:'Staging Mock Hubmodel',secret:'sk-mock-hubmodel-staging-12345'}});
+  assert.equal(kHub.status,201);
+  const k888=await httpCall({port,path:'/api/key-pools',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{group:'video',provider:'888api',label:'Staging Mock 888API',secret:'sk-mock-888api-staging-12345'}});
+  assert.equal(k888.status,201);
+
+  // Check 888API connection: exact 1 HappyWan-720p (non-XD), 0 generation calls
+  const test888=await httpCall({port,path:'/api/key-pools/test',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{keyId:k888.json.key.id}});
+  assert.equal(test888.status,200);
+  assert.equal(test888.json.state,'connected');
+  assert.deepEqual(test888.json.matchingVideoModels,['HappyWan-720p']);
+  assert.equal(test888.json.generationCalls,0);
+
+  // Video status in real staging (paid OFF, no implicit HT pilot):
+  // exact 1 HappyWan-720p visible in catalogModels alongside Hubmodel, paid dispatch strictly OFF
+  const vStatus=await httpCall({port,path:'/api/video/status',host:PUBLIC_HOST,cookie:adminCookie});
+  assert.equal(vStatus.status,200);
+  assert.equal(vStatus.json.enabled,false);
+  assert.deepEqual(vStatus.json.availableModels,[]);
+  assert.equal(vStatus.json.paidBlockReason,'HUBMODEL_WALLET_UNVERIFIED');
+  assert.ok(vStatus.json.catalogModels.includes('HappyWan-720p'));
+  assert.ok(!vStatus.json.catalogModels.includes('HappyWan-720p-XD'));
+  assert.ok(vStatus.json.catalogModels.includes('seedance2.5-S（全参考）'));
+  assert.ok(vStatus.json.catalogModels.includes('Seedance2.5 · 720P（全参考）'));
+  assert.deepEqual(vStatus.json.availableModelsByProvider['888api'],['HappyWan-720p']);
+
+  // Paid control reports 888API catalog readiness without enabling paid dispatch
+  const paidCtrl=await httpCall({port,path:'/api/hubmodel/paid-control',host:PUBLIC_HOST,cookie:adminCookie});
+  assert.equal(paidCtrl.status,200);
+  assert.equal(paidCtrl.json.enabled,false);
+  assert.equal(paidCtrl.json.canEnable,false);
+  assert.equal(paidCtrl.json.api888CatalogReady,true);
+  assert.deepEqual(paidCtrl.json.availableModelsByProvider['888api'],['HappyWan-720p']);
+
+  // Admin toggle OFF hides HappyWan-720p from catalogModels; toggle ON restores it
+  assert.equal((await httpCall({port,path:'/api/admin/models',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{provider:'888api',model:'HappyWan-720p',enabled:false}})).status,200);
+  const vOff=await httpCall({port,path:'/api/video/status',host:PUBLIC_HOST,cookie:adminCookie});
+  assert.ok(!vOff.json.catalogModels.includes('HappyWan-720p'));
+  assert.equal((await httpCall({port,path:'/api/admin/models',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{provider:'888api',model:'HappyWan-720p',enabled:true}})).status,200);
+
+  // Zero-cost local test/preview: price preview (¥0.28/s -> 45s = ¥12.60 / Rp34.549) & 15.000/15.001 prompt boundary
+  const png=Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082','hex');
+  const up=await httpCall({port,path:'/api/seedance/assets?name=ref.png',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/octet-stream',body:png});
+  assert.equal(up.status,201);
+  const imgId=up.json.asset.id;
+
+  const prefix='Referensi @image1 adegan KRL malam. ';
+  const p15000=prefix+'a'.repeat(15000-[...prefix].length);
+  const testOk=await httpCall({port,path:'/api/video/test',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{model:'HappyWan-720p',mode:'reference',resolution:'720p',duration:45,ratio:'3:4',prompt:p15000,assets:[{assetId:imgId,role:'reference_image'}]}});
+  assert.equal(testOk.status,200,JSON.stringify(testOk.json));
+  assert.equal(testOk.json.outboundRequests,0);
+  assert.equal(testOk.json.paidCalls,0);
+  assert.equal(testOk.json.estimate,34549);
+  assert.equal(testOk.json.estimateCny,'12.60');
+  assert.equal(testOk.json.promptChars,15000);
+  assert.equal(testOk.json.promptMaxChars,15000);
+
+  // 15.001 rejected cleanly; XD rejected cleanly; Hubmodel Seedance S still 8.000
+  const test15001=await httpCall({port,path:'/api/video/test',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{model:'HappyWan-720p',mode:'reference',resolution:'720p',duration:5,ratio:'9:16',prompt:p15000+'x',assets:[{assetId:imgId,role:'reference_image'}]}});
+  assert.equal(test15001.status,422);
+  assert.equal(test15001.json.error,'INVALID_PROMPT');
+
+  const testXd=await httpCall({port,path:'/api/video/test',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{model:'HappyWan-720p-XD',mode:'text_to_video',resolution:'720p',duration:5,ratio:'9:16',prompt:'Tolak XD',assets:[]}});
+  assert.equal(testXd.status,422);
+  assert.equal(testXd.json.error,'VIDEO_MODEL_NOT_DOCUMENTED');
+
+  const testHubS=await httpCall({port,path:'/api/video/test',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{model:'seedance2.5-S（全参考）',mode:'text_to_video',resolution:'720p',duration:5,ratio:'9:16',prompt:'s'.repeat(8001),assets:[]}});
+  assert.equal(testHubS.status,422);
+  assert.equal(testHubS.json.error,'INVALID_PROMPT');
+
+  // Previz supports HappyWan-720p (2–45s, 5 ratios) and Hubmodel
+  const previzTargetsRes=await httpCall({port,path:'/api/previz/targets',host:PUBLIC_HOST,cookie:adminCookie});
+  assert.equal(previzTargetsRes.status,200);
+  const hwTarget=previzTargetsRes.json.targets.find(t=>t.id==='HappyWan-720p');
+  assert.ok(hwTarget);
+  assert.equal(hwTarget.maxSeconds,45);
+  assert.deepEqual(hwTarget.ratios,['16:9','9:16','1:1','4:3','3:4']);
+  const previzPlan=await httpCall({port,path:'/api/previz/plan',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{model:'HappyWan-720p',ratio:'3:4',seconds:90,story:'Faisal dan Sabrina berhenti di gerbong KRL. Oji memberi tanda diam saat siluet muncul di pintu penghubung.'}});
+  assert.equal(previzPlan.status,200);
+  assert.equal(previzPlan.json.clips.length,2);
+
+  // Paid submit remains strictly blocked (409) for both Hubmodel and HappyWan-720p
+  for(const model of ['HappyWan-720p','seedance2.5-S（全参考）']){
+   const sub=await httpCall({port,path:'/api/video/submit',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{input:{model,mode:'text_to_video',resolution:'720p',duration:5,ratio:'9:16',prompt:'Paid must stay OFF'}}});
+   assert.equal(sub.status,409);
+   assert.equal(sub.json.error,'HUBMODEL_WALLET_UNVERIFIED');
+  }
+
+  // Admin allocates separate budgets; Member sees remaining budget only & gets 403 on all Admin mutations
+  assert.equal((await httpCall({port,path:'/api/team-budget/allocate',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{provider:'hubmodel',amountIdr:75000,reason:'Alokasi staging Hubmodel'}})).status,200);
+  assert.equal((await httpCall({port,path:'/api/team-budget/allocate',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{provider:'888api',amountIdr:40000,reason:'Alokasi staging 888API'}})).status,200);
+
+  const loginMember=await httpCall({port,path:'/api/login',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,contentType:'application/json',body:{token:MEMBER_TOKEN}});
+  assert.equal(loginMember.status,200);
+  const memberCookie=loginMember.headers['set-cookie'][0].split(';')[0];
+  const memberCsrf=loginMember.json.csrf;
+  assert.equal((await httpCall({port,path:'/api/session',host:PUBLIC_HOST,cookie:memberCookie})).json.role,'member');
+
+  const mBudget=await httpCall({port,path:'/api/team-budget',host:PUBLIC_HOST,cookie:memberCookie});
+  assert.equal(mBudget.status,200);
+  assert.equal(mBudget.json.canEdit,false);
+  assert.deepEqual(mBudget.json.history,[]);
+  assert.equal(mBudget.json.providers.hubmodel.remainingIdr,75000);
+  assert.equal(mBudget.json.providers['888api'].remainingIdr,40000);
+
+  const mStatus=await httpCall({port,path:'/api/video/status',host:PUBLIC_HOST,cookie:memberCookie});
+  assert.equal(mStatus.status,200);
+  assert.deepEqual(mStatus.json.availableAccounts,[]);
+
+  for(const [path,body] of [
+   ['/api/key-pools',{group:'video',provider:'888api',label:'No',secret:'sk-no-member-key-123'}],
+   ['/api/admin/models',{provider:'888api',model:'HappyWan-720p',enabled:false}],
+   ['/api/team-budget/allocate',{provider:'888api',amountIdr:10000,reason:'unauthorized'}],
+   ['/api/team-budget/adjust',{provider:'888api',amountIdr:-5000,reason:'unauthorized'}],
+  ]){
+   const denied=await httpCall({port,path,method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:memberCookie,csrf:memberCsrf,contentType:'application/json',body});
+   assert.equal(denied.status,403,`Member must be denied on ${path}`);
+   assert.equal(denied.json.error,'ADMIN_REQUIRED');
+  }
+
+  assert.equal(paidCalls,0);
+ }finally{
+  await inst.close();
+  await rm(dir,{recursive:true,force:true});
+ }
+});
