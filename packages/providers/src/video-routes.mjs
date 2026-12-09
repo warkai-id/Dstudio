@@ -85,7 +85,7 @@ export const profiles = [
   {
     ...base,
     id: HAPPYWAN_888API_ID,
-    label: "HappyWan 720p",
+    label: "HappyWan-720p",
     provider: "888api",
     promptMaxChars: 15000,
     promptLimitVerified: false,

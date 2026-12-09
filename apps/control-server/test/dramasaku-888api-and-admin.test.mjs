@@ -865,7 +865,7 @@ test('888API HappyWan-720p prompt boundary: 15.000 chars intact (with reference 
   const promptEl = {
     value: prompt15000,
     maxLength: -1,
-    dataset: { promptMax: '15000', promptLimitVerified: 'false', promptModelLabel: 'HappyWan 720p' },
+    dataset: { promptMax: '15000', promptLimitVerified: 'false', promptModelLabel: 'HappyWan-720p' },
     setCustomValidity(msg) { customValidity = msg; },
   };
   const countEl = { textContent: '' };

@@ -311,10 +311,15 @@ test('Staging entrypoint (Coolify): exact 4-model readiness (Route 3, Seedance S
   assert.equal(vStatus.json.candidateModels[0].dispatchAllowed,false);
   assert.deepEqual(vStatus.json.availableModelsByProvider['888api'],[HW_ID]);
 
-  // Verify real UI sdSyncFormats produces EXACT 4 model choices + matching Rupiah estimates
+  // Verify real UI sdSyncFormats produces EXACT 4 model choices + matching Rupiah estimates & exact "HappyWan-720p" label (without "non-XD")
   const ui4=evalUiModelChoices(vCatalog.json,vStatus.json);
   assert.deepEqual(ui4.choices.map(c=>c.id).sort(),[HW_ID,ROUTE3_ID,HT_ID,S_ID].sort());
+  const hwChoice=ui4.choices.find(c=>c.id===HW_ID);
+  assert.ok(hwChoice.label.startsWith('HappyWan-720p'));
+  assert.doesNotMatch(hwChoice.label,/non-XD/i);
   const byId=id=>ui4.catalogModels.find(m=>m.id===id);
+  assert.equal(byId(HW_ID).label,'HappyWan-720p');
+  assert.doesNotMatch(byId(HW_ID).shortInfo||'',/non-XD/i);
   assert.equal(ui4.estimate(byId(ROUTE3_ID),'720p',5),'Perkiraan biaya: Rp6.416 untuk 5 detik');
   assert.equal(ui4.estimate(byId(S_ID),'720p',5),'Perkiraan biaya: Rp4.799 untuk 5 detik');
   assert.equal(ui4.estimate(byId(HT_ID),'480p',5),'Perkiraan biaya: Rp4.113 untuk 5 detik');
