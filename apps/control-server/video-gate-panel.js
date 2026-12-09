@@ -116,7 +116,7 @@
   const promptCap=promptLimit(model);
   const locale=txt('id-ID','en-US');
   const promptError=txt(
-   'Isi prompt, maksimal '+promptCap.toLocaleString(locale)+' karakter.',
+   'Prompt wajib diisi, maksimal '+promptCap.toLocaleString(locale)+' karakter.',
    'Enter a prompt of up to '+promptCap.toLocaleString(locale)+' characters.'
   );
   if(data.inputError)push('input','fail',data.inputError,{focus:'prompt',label:txt('Perbaiki','Fix')});

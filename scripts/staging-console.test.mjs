@@ -307,7 +307,7 @@ test('Staging entrypoint (Coolify): exact 5-model readiness (Route 3, Seedance S
   assert.equal(vStatus.json.enabled,false);
   assert.deepEqual(vStatus.json.availableModels,[]);
   assert.equal(vStatus.json.paidBlockReason,'HUBMODEL_WALLET_UNVERIFIED');
-  assert.deepEqual(vStatus.json.catalogModels.sort(),[HW_ID,JM_ID,ROUTE3_ID,S_ID].sort());
+  assert.deepEqual(vStatus.json.catalogModels.sort(),[HW_ID,JM_ID,ROUTE3_ID,HT_ID,S_ID].sort());
   assert.deepEqual(vStatus.json.candidateModels.map(c=>c.id),[HT_ID]);
   assert.equal(vStatus.json.candidateModels[0].dispatchAllowed,false);
   assert.deepEqual(vStatus.json.availableModelsByProvider['888api'].sort(),[HW_ID,JM_ID].sort());

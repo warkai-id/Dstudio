@@ -93,7 +93,7 @@ test('5.2 evaluate: prompt kosong -> cek 4 merah, tombol terblokir',()=>{
   const {sandbox}=buildSandbox();
   const ev=sandbox.dramasakuVideoGatePanel.evaluate({...GOOD_INPUT,prompt:''},goodData(),{});
   assert.equal(ev.checks.find(c=>c.id==='input').state,'fail');
-  assert.equal(ev.checks.find(c=>c.id==='input').reason,messages.INVALID_PROMPT);
+  assert.equal(ev.checks.find(c=>c.id==='input').reason,'Prompt wajib diisi, maksimal 8.000 karakter.');
   assert.equal(ev.blocked,true);
   assert.ok(ev.failed.includes('input'));
 });

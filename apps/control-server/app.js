@@ -260,6 +260,7 @@ function sdParseModelInfo(text){
  return {title:title.trim(),price,support:support.join(' · '),note};
 }
 function sdRenderModelCard(model){
+ const t=typeof videoText==='function'?videoText:(id)=>id;
  let infoEl=null;try{infoEl=$('sd-model-info');}catch{infoEl=null;}
  if(!infoEl)return;
  const raw=typeof model?.shortInfo==='string'?model.shortInfo.replace(/\s*·\s*Harga belum terverifikasi\.?$/,''):'';
@@ -268,10 +269,10 @@ function sdRenderModelCard(model){
  const head=document.createElement('div');head.className='model-card-head';
  const title=document.createElement('strong');title.className='model-card-title';title.textContent=parsed.title;head.append(title);
  if(parsed.price){const price=document.createElement('span');price.className='model-card-price';price.textContent=parsed.price;head.append(price);}
- const body=document.createElement('p');body.className='model-card-support';const localized=(value)=>videoText(value,value.replace(/detik|dtk/g,'s').replace(/rasio/g,'aspect ratios').replace(/gambar/g,'images').replace(/maks/g,'max').replace(/total item/g,'items total').replace(/klip min/g,'min. clip').replace(/klip/g,'clip').replace(/kategori/g,'type'));
+ const body=document.createElement('p');body.className='model-card-support';const localized=(value)=>t(value,value.replace(/detik|dtk/g,'s').replace(/rasio/g,'aspect ratios').replace(/gambar/g,'images').replace(/maks/g,'max').replace(/total item/g,'items total').replace(/klip min/g,'min. clip').replace(/klip/g,'clip').replace(/kategori/g,'type'));
  body.textContent=localized(parsed.support||parsed.note||'');
  const kids=[head,body];
- if(parsed.support&&parsed.note){const note=document.createElement('p');note.className='model-card-note';note.textContent=parsed.note.includes('target lokal')?videoText('Batas Studio: 15.000 karakter.','Studio limit: 15,000 characters.'):localized(parsed.note);kids.push(note);}
+ if(parsed.support&&parsed.note){const note=document.createElement('p');note.className='model-card-note';note.textContent=parsed.note.includes('target lokal')?t('Batas Studio: 15.000 karakter.','Studio limit: 15,000 characters.'):localized(parsed.note);kids.push(note);}
  infoEl.replaceChildren(...kids);infoEl.hidden=false;
 }
 function sdSyncFormats(data){
@@ -343,13 +344,14 @@ function sdCatalogPriceEstimate(model,resolution,seconds){
  if(!Number.isFinite(sec)||sec<entry.minDuration||sec>entry.maxDuration)return 'Harga belum tersedia.';
  const cny=Number((rate*sec).toFixed(2));
  const rp=Math.round(cny*SD_ESTIMATE_IDR_PER_CNY);
- return videoText(`Perkiraan biaya: Rp${rp.toLocaleString('id-ID')} untuk ${sec} detik`,`Estimated cost: Rp${rp.toLocaleString('en-US')} for ${sec} seconds`);
+ const t=typeof videoText==='function'?videoText:(id)=>id;
+ return t(`Perkiraan biaya: Rp${rp.toLocaleString('id-ID')} untuk ${sec} detik`,`Estimated cost: Rp${rp.toLocaleString('en-US')} for ${sec} seconds`);
 }
 function sdUpdateEstimateDisplay(){
  const model=sdCurrent();if(!model)return;
  const slider=$('sd-duration'),sourceDuration=model.minDuration===-1;
  const estNote=typeof sdCatalogPriceEstimate==='function'?sdCatalogPriceEstimate(model,$('sd-resolution').value,slider.value):'';
- sdText('sd-duration-value',sourceDuration?'Ikuti video sumber':slider.value+videoText(' detik',' seconds'));
+ sdText('sd-duration-value',sourceDuration?'Ikuti video sumber':slider.value+(typeof videoText==='function'?videoText(' detik',' seconds'):' detik'));
  sdText('sd-duration-hint',(sourceDuration?'Durasi mengikuti sumber.':`Model ini: ${slider.min}–${slider.max} detik.`)+(estNote?' '+estNote:''));
  sdText('sd-modelhint',estNote||'Pilih format dan lampirkan referensi yang diperlukan.');
  if(typeof latestTeamBudget!=='undefined'&&latestTeamBudget&&typeof renderTeamBudget==='function')renderTeamBudget(latestTeamBudget);
@@ -383,7 +385,7 @@ function sdRevise(){const model=sdCurrent();if(!model)return;
  sdOptions('sd-resolution',model.resolutions.map(id=>({id,label:id==='provider_default'?videoText('Otomatis','Auto'):id})),$('sd-resolution').value);
  $('sd-resolution').disabled=model.resolutions.length<2;
  const estNote=typeof sdCatalogPriceEstimate==='function'?sdCatalogPriceEstimate(model,$('sd-resolution').value,slider.value):'';
- sdText('sd-duration-value',sourceDuration?'Ikuti video sumber':slider.value+videoText(' detik',' seconds'));
+ sdText('sd-duration-value',sourceDuration?'Ikuti video sumber':slider.value+(typeof videoText==='function'?videoText(' detik',' seconds'):' detik'));
  sdText('sd-duration-hint',(sourceDuration?'Durasi mengikuti sumber.':`Model ini: ${slider.min}–${slider.max} detik.`)+(estNote?' '+estNote:''));
  $('sd-draft').disabled=true;$('sd-draft').checked=false;$('sd-seed').disabled=true;$('sd-seed').value='';
  $('sd-audio').disabled=!model.supportsAudio;if(!model.supportsAudio)$('sd-audio').checked=false;
@@ -945,15 +947,16 @@ function workspaceInput(){
 }
 function workspaceSummary(metric,label){const div=document.createElement('div');div.className='metric-mini';const strong=document.createElement('strong');strong.textContent=String(metric);const small=document.createElement('small');small.textContent=label;div.append(strong,small);return div;}
 function updatePromptCount(id){
+ const t=typeof videoText==='function'?videoText:(id)=>id;
  const el=$(id);if(!el)return;
  const len=[...(el.value||'')].length;
  const dsMax=Number(el.dataset?.promptMax);
  const max=Number.isFinite(dsMax)&&dsMax>0?dsMax:(el.maxLength>0?el.maxLength:20000);
  if(el.dataset?.promptMax){
   const over=len>max;
-  const limitNote=el.dataset?.promptLimitVerified==='false'?videoText(' · batas Studio',' · Studio limit'):'';
-  const locale=videoText('id-ID','en-US');
-  $(id+'-count').textContent=`${len.toLocaleString(locale)} / ${max.toLocaleString(locale)} ${videoText('karakter','characters')}${limitNote}`+(over?videoText(' · melebihi batas',' · over the limit'):'');
+  const limitNote=el.dataset?.promptLimitVerified==='false'?t(' · batas Studio',' · Studio limit'):'';
+  const locale=t('id-ID','en-US');
+  $(id+'-count').textContent=`${len.toLocaleString(locale)} / ${max.toLocaleString(locale)} ${t('karakter','characters')}${limitNote}`+(over?t(' · melebihi batas',' · over the limit'):'');
   el.setCustomValidity?.(over?`Prompt melebihi batas ${max.toLocaleString('id-ID')} karakter (${len.toLocaleString('id-ID')}). Ringkas prompt sebelum mengirim; tidak dipotong otomatis.`:'');
   if(id==='sd-prompt'&&typeof sdApplyLiveButton==='function')sdApplyLiveButton();
  }else{

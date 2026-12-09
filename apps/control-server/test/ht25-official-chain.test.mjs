@@ -389,12 +389,13 @@ test('Mock E2E flow: 1 request -> 1 Task ID -> polling -> valid MP4 -> Aset 72h 
   assert.equal(refunded.errorCode, 'VIDEO_NOT_CREATED');
 });
 
-test('UI clarity: audio label, local test mode status, and read-only no-margin price estimate', async () => {
+test('UI clarity: audio label, availability status, and read-only no-margin price estimate', async () => {
   const html = await readFile(new URL('../ui.html', import.meta.url), 'utf8');
   const appSrc = await readFile(new URL('../app.js', import.meta.url), 'utf8');
   assert.match(html, /Video menghasilkan audio otomatis/);
   assert.doesNotMatch(html, /> Buat audio<\/label>/);
-  assert.match(appSrc, /Mode tes lokal · Generate berbayar belum siap/);
+  assert.doesNotMatch(appSrc, /Mode tes lokal · Generate berbayar belum siap/);
+  assert.match(html, /class="internal-banner" role="status" hidden/);
   assert.match(appSrc, /Perkiraan biaya: Rp/);
   assert.doesNotMatch(appSrc, /perkiraan, bukan harga pasti/);
   assert.match(appSrc, /Harga belum tersedia\./);

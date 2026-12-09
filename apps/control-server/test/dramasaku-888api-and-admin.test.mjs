@@ -879,7 +879,7 @@ test('888API HappyWan-720p prompt boundary: 15.000 chars intact (with reference 
   ctx.updatePromptCount('sd-prompt');
   assert.equal(customValidity, '');
   assert.match(countEl.textContent, /15\.000 \/ 15\.000 karakter/);
-  assert.match(countEl.textContent, /target lokal, belum limit resmi provider/);
+  assert.match(countEl.textContent, /batas Studio/);
   assert.equal(promptEl.value, prompt15000, 'UI tidak boleh memotong prompt');
 
   promptEl.value = prompt15001;
