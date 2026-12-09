@@ -21,6 +21,7 @@
  const notice=document.getElementById('team-paid-notice');
  let current=null,latestModelsData=null,latestBudgetsData=null;
 
+ const t=(id,en)=>typeof videoText==='function'?videoText(id,en):id;
  const fmtRp=(n)=>'Rp'+Math.round(Number(n)||0).toLocaleString('id-ID');
  const fmtCny=(s)=>'¥'+String(s||'0.00').replace('.',',');
 
@@ -36,19 +37,19 @@
   const b888=latestBudgetsData?.providers?.['888api']||null;
   if(hubEl){
    const st=hubEl.querySelector('strong'),sm=hubEl.querySelector('small');
-   if(st)st.textContent=!rHub?'Memuat…':!rHub.keyConfigured?'Belum ada kunci aktif':`${rHub.readyCount}/${(rHub.models||[]).length} model siap di katalog`;
-   if(sm)sm.textContent=`Saldo: ${bHub?.configured?fmtRp(bHub.remainingIdr):'Belum diatur'} · Route 3, Seedance S, HT 2.5`;
+   if(st)st.textContent=!rHub?'Memuat…':!rHub.keyConfigured?'Belum ada kunci aktif':`${rHub.readyCount}/${(rHub.models||[]).length} ${t('model siap di katalog','models available')}`;
+   if(sm)sm.textContent=`${t('Saldo','Balance')}: ${bHub?.configured?fmtRp(bHub.remainingIdr):t('Belum diatur','Not configured')} · Route 3, Seedance S, HT 2.5`;
   }
   if(a888El){
    const st=a888El.querySelector('strong'),sm=a888El.querySelector('small');
-   if(st)st.textContent=!r888?'Memuat…':!r888.keyConfigured?'Belum ada kunci aktif':`${r888.readyCount}/${(r888.models||[]).length} model siap di katalog`;
-   if(sm)sm.textContent=`Saldo: ${b888?.configured?fmtRp(b888.remainingIdr):'Belum diatur'} · HappyWan-720p & Seedance 720p JM`;
+   if(st)st.textContent=!r888?'Memuat…':!r888.keyConfigured?'Belum ada kunci aktif':`${r888.readyCount}/${(r888.models||[]).length} ${t('model siap di katalog','models available')}`;
+   if(sm)sm.textContent=`${t('Saldo','Balance')}: ${b888?.configured?fmtRp(b888.remainingIdr):t('Belum diatur','Not configured')} · HappyWan-720p & Seedance 720p JM`;
   }
   if(paidEl){
    const st=paidEl.querySelector('strong'),sm=paidEl.querySelector('small');
    const paidOn=Boolean(latestModelsData?.paidCallsEnabled||current?.enabled);
-   if(st)st.textContent=paidOn?'AKTIF':'MATI (Mode Staging / Uji Lokal)';
-   if(sm)sm.textContent=paidOn?'Pengiriman berbayar aktif dengan konfirmasi biaya.':'Hubmodel & 888API hanya untuk cek katalog & uji lokal tanpa biaya.';
+   if(st)st.textContent=paidOn?'AKTIF':'BELUM TERSEDIA';
+   if(sm)sm.textContent=paidOn?'Pengiriman berbayar aktif dengan konfirmasi biaya.':'Tim masih bisa menyiapkan video dan melihat estimasi biaya.';
   }
  }
 
@@ -128,14 +129,14 @@
    const group=document.createElement('div');group.className='admin-model-group';
    const head=document.createElement('div');head.className='admin-model-head';
    const title=document.createElement('strong');
-   title.textContent=route.provider==='888api'?'888API (Rute terpisah)':'Hubmodel';
+   title.textContent=route.provider==='888api'?'888API':'Hubmodel';
    const keyBadge=document.createElement('span');
    keyBadge.className='admin-model-state '+(route.keyConfigured&&route.matchedCount>0?'is-ready':'is-unready');
    keyBadge.textContent=!route.keyConfigured
-    ?`Belum ada kunci ${provLabel} aktif`
+    ?`${t('Belum ada kunci aktif','No active key')}: ${provLabel}`
     :!route.keyChecked
-     ?`Kunci ${provLabel} belum diperiksa`
-     :`Kunci ${provLabel} aktif · ${route.matchedCount}/${(route.models||[]).length} cocok katalog`;
+     ?`${provLabel}: ${t('kunci belum diperiksa','key not checked')}`
+     :`${provLabel} · ${route.matchedCount}/${(route.models||[]).length} ${t('model tersedia','models available')}`;
    head.append(title,keyBadge);
    group.append(head);
    for(const m of route.models||[]){
@@ -158,7 +159,7 @@
      }finally{cb.disabled=!data.canEdit;}
     });
     const text=document.createElement('span');
-    text.textContent=` ${m.label} (${(m.resolutions||['720p']).join('/')}, ${m.minDuration}–${m.maxDuration} dtk, maks ${m.maxImages} gambar)`;
+    text.textContent=` ${m.label} (${(m.resolutions||['720p']).join('/')}, ${m.minDuration}–${m.maxDuration} ${t('dtk','s')}, ${t('maks','up to')} ${m.maxImages} ${t('gambar','images')})`;
     label.append(cb,text);
     const meta=document.createElement('div');meta.className='admin-model-meta';
     const pref=document.createElement('span');
@@ -167,7 +168,7 @@
     const readiness=document.createElement('span');
     const stKey=m.readinessState||(m.catalogReady?(m.enabled!==false?'ready':'disabled_by_admin'):'no_key');
     readiness.className='admin-model-state '+(stKey==='ready'?'is-ready':'is-unready');
-    readiness.textContent=(stateLabels[stKey]||'Belum siap')+(stKey==='ready'&&data.stagingPaidOff?' · Generate MATI (staging)':'');
+    readiness.textContent=(stateLabels[stKey]||'Belum siap');
     meta.append(pref,readiness);
     row.append(label,meta);
     group.append(row);
@@ -302,5 +303,9 @@
  document.getElementById('team-wallet-refresh')?.addEventListener('click',refreshWallet);
  document.getElementById('team-paid-refresh')?.addEventListener('click',refreshWallet);
  document.getElementById('admin-models-refresh')?.addEventListener('click',refreshAdminModels);
+ document.addEventListener('dramasaku:language',()=>{
+  if(latestModelsData)renderAdminModels(latestModelsData);
+  renderAdminSummary();
+ });
  window.dramasakuCredits={session:async session=>{if(session.authenticated)await refreshWallet();},refresh:refreshWallet};
 })();

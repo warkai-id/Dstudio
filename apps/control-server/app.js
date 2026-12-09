@@ -43,7 +43,7 @@ async function refresh(){const session=await api('/api/session');csrf=session.cs
   const isAdminSession=!session.authenticated||session.role!=='member';
   if(document.body?.dataset)document.body.dataset.role=session.role||'admin';
   document.querySelectorAll?.('.admin-only')?.forEach(el=>{el.hidden=!isAdminSession;});
-  $('authbadge').textContent=session.authenticated?(session.offlineOnly?'● Mode tes lokal · Generate berbayar belum siap':'● Siap digunakan'):'● Belum masuk';
+  $('authbadge').textContent=session.authenticated?(session.offlineOnly?'● Studio Tim':'● Siap digunakan'):'● Belum masuk';
   $('auth').hidden=session.authenticated;document.querySelectorAll('[data-run]').forEach(b=>b.disabled=!session.authenticated);
   $('savekey').querySelector('button').disabled=!session.authenticated;
   const keyToolsReady=typeof keyPoolsLoad==='function';
@@ -222,12 +222,12 @@ function updateEngineReadinessStatus(){
   const autoArmed=Boolean(sdLiveConfiguration?.autoArmed);
   const firstFailReason=panels?.video?.evaluation?.checks?.find(c=>c.id!=='consent'&&c.state==='fail')?.reason||panels?.video?.evaluation?.checks?.find(c=>c.id!=='consent'&&c.state==='pending')?.reason||'';
   const fallbackReason=sdIs888Api()
-   ?videoText('Generate berbayar sedang MATI di staging (888API terpisah dari Hubmodel).','Paid generation is OFF in staging (888API is separate from Hubmodel).')
+   ?videoText('Pembuatan video belum tersedia.','Video generation isn’t available.')
    :videoText('kontrak saldo & tarif Hubmodel belum terverifikasi.','Hubmodel wallet & pricing contract unverified.');
   summaryEl.textContent=evaluated===0?videoText('Belum ada jalur yang diperiksa — buka Buat Video, Studio Gerak, atau Alur Produksi untuk memeriksa.','No path checked yet — open Generate Video, Motion Studio, or Production Flow to check.')
    :failed===0?videoText('Semua jalur siap.','All paths are ready.')
-   :pilotActive?videoText((autoArmed?'Alur Buat Video siap':'Mode tes pilot 1x AKTIF')+' — '+failed+' cek belum lolos di '+failedPaths+' jalur. Lengkapi prompt dan lampiran di Buat Video.',(autoArmed?'Generate Video flow ready':'1x pilot test mode ACTIVE')+' — '+failed+' checks not passed in '+failedPaths+' paths. Complete prompt and attachments in Generate Video.')
-   :videoText('Mode tes lokal / Generate berbayar belum siap — '+failed+' cek belum lolos di '+failedPaths+' jalur. Alasan utama: '+(firstFailReason||fallbackReason)+' Langkah berikutnya: cek detail di bawah atau Dashboard Admin.','Local test mode / Paid generation not ready — '+failed+' checks not passed in '+failedPaths+' paths. Top reason: '+(firstFailReason||fallbackReason)+' Next step: inspect checks below or Admin Dashboard.');
+   :pilotActive?videoText((autoArmed?'Alur Buat Video siap':'Pembuatan video tersedia')+' — '+failed+' cek belum lolos di '+failedPaths+' jalur. Lengkapi prompt dan lampiran di Buat Video.',(autoArmed?'Generate Video flow ready':'Video generation available')+' — '+failed+' checks not passed in '+failedPaths+' paths. Complete prompt and attachments in Generate Video.')
+   :videoText('Pembuatan video belum tersedia. '+failed+' cek belum lolos di '+failedPaths+' jalur. Alasan utama: '+(firstFailReason||fallbackReason)+' Langkah berikutnya: cek detail di bawah atau Dashboard Admin.','Video generation isn’t available. '+failed+' checks not passed in '+failedPaths+' paths. Top reason: '+(firstFailReason||fallbackReason)+' Next step: inspect checks below or Admin Dashboard.');
  }
 }
 if(typeof window!=='undefined')window.dramasakuEngineReadinessUpdate=updateEngineReadinessStatus;
@@ -268,9 +268,10 @@ function sdRenderModelCard(model){
  const head=document.createElement('div');head.className='model-card-head';
  const title=document.createElement('strong');title.className='model-card-title';title.textContent=parsed.title;head.append(title);
  if(parsed.price){const price=document.createElement('span');price.className='model-card-price';price.textContent=parsed.price;head.append(price);}
- const body=document.createElement('p');body.className='model-card-support';body.textContent=parsed.support||parsed.note||'';
+ const body=document.createElement('p');body.className='model-card-support';const localized=(value)=>videoText(value,value.replace(/detik|dtk/g,'s').replace(/rasio/g,'aspect ratios').replace(/gambar/g,'images').replace(/maks/g,'max').replace(/total item/g,'items total').replace(/klip min/g,'min. clip').replace(/klip/g,'clip').replace(/kategori/g,'type'));
+ body.textContent=localized(parsed.support||parsed.note||'');
  const kids=[head,body];
- if(parsed.support&&parsed.note){const note=document.createElement('p');note.className='model-card-note';note.textContent=parsed.note;kids.push(note);}
+ if(parsed.support&&parsed.note){const note=document.createElement('p');note.className='model-card-note';note.textContent=parsed.note.includes('target lokal')?videoText('Batas Studio: 15.000 karakter.','Studio limit: 15,000 characters.'):localized(parsed.note);kids.push(note);}
  infoEl.replaceChildren(...kids);infoEl.hidden=false;
 }
 function sdSyncFormats(data){
@@ -342,13 +343,13 @@ function sdCatalogPriceEstimate(model,resolution,seconds){
  if(!Number.isFinite(sec)||sec<entry.minDuration||sec>entry.maxDuration)return 'Harga belum tersedia.';
  const cny=Number((rate*sec).toFixed(2));
  const rp=Math.round(cny*SD_ESTIMATE_IDR_PER_CNY);
- return `Perkiraan biaya: Rp${rp.toLocaleString('id-ID')} untuk ${sec} detik`;
+ return videoText(`Perkiraan biaya: Rp${rp.toLocaleString('id-ID')} untuk ${sec} detik`,`Estimated cost: Rp${rp.toLocaleString('en-US')} for ${sec} seconds`);
 }
 function sdUpdateEstimateDisplay(){
  const model=sdCurrent();if(!model)return;
  const slider=$('sd-duration'),sourceDuration=model.minDuration===-1;
  const estNote=typeof sdCatalogPriceEstimate==='function'?sdCatalogPriceEstimate(model,$('sd-resolution').value,slider.value):'';
- sdText('sd-duration-value',sourceDuration?'Ikuti video sumber':slider.value+' detik');
+ sdText('sd-duration-value',sourceDuration?'Ikuti video sumber':slider.value+videoText(' detik',' seconds'));
  sdText('sd-duration-hint',(sourceDuration?'Durasi mengikuti sumber.':`Model ini: ${slider.min}–${slider.max} detik.`)+(estNote?' '+estNote:''));
  sdText('sd-modelhint',estNote||'Pilih format dan lampirkan referensi yang diperlukan.');
  if(typeof latestTeamBudget!=='undefined'&&latestTeamBudget&&typeof renderTeamBudget==='function')renderTeamBudget(latestTeamBudget);
@@ -382,7 +383,7 @@ function sdRevise(){const model=sdCurrent();if(!model)return;
  sdOptions('sd-resolution',model.resolutions.map(id=>({id,label:id==='provider_default'?videoText('Otomatis','Auto'):id})),$('sd-resolution').value);
  $('sd-resolution').disabled=model.resolutions.length<2;
  const estNote=typeof sdCatalogPriceEstimate==='function'?sdCatalogPriceEstimate(model,$('sd-resolution').value,slider.value):'';
- sdText('sd-duration-value',sourceDuration?'Ikuti video sumber':slider.value+' detik');
+ sdText('sd-duration-value',sourceDuration?'Ikuti video sumber':slider.value+videoText(' detik',' seconds'));
  sdText('sd-duration-hint',(sourceDuration?'Durasi mengikuti sumber.':`Model ini: ${slider.min}–${slider.max} detik.`)+(estNote?' '+estNote:''));
  $('sd-draft').disabled=true;$('sd-draft').checked=false;$('sd-seed').disabled=true;$('sd-seed').value='';
  $('sd-audio').disabled=!model.supportsAudio;if(!model.supportsAudio)$('sd-audio').checked=false;
@@ -598,7 +599,7 @@ function videoLiveHelp(live){
  const providerReasons=live?.paidBlockReasonByProvider;
  const provBlock=providerReasons?providerReasons[is888?'888api':'hubmodel']:live?.paidBlockReason;
  if(is888){
-  if(live?.stagingPaidOff||provBlock==='STAGING_PAID_DISABLED'||(!providerReasons&&live?.paidBlockReason==='HUBMODEL_WALLET_UNVERIFIED'))return videoText('Pembuatan video berbayar lewat 888API dimatikan di staging. Model dan perkiraan biaya tetap bisa dicek.','Paid video generation via 888API is disabled in staging. Models and estimates are still available to check.');
+  if(live?.stagingPaidOff||provBlock==='STAGING_PAID_DISABLED'||(!providerReasons&&live?.paidBlockReason==='HUBMODEL_WALLET_UNVERIFIED'))return videoText('Pembuatan video belum tersedia. Model dan estimasi biaya tetap bisa dilihat.','Video generation isn’t available. You can still review models and estimated costs.');
   if(live?.configuredByProvider?.['888api']===false||provBlock==='VIDEO_NO_ACTIVE_KEY')return 'Kunci Video 888API belum terhubung. Periksa Kunci API sebelum membuat video.';
   if(provBlock==='API888_BUDGET_REQUIRED'||provBlock==='PILOT_BUDGET_REQUIRED')return 'Saldo alokasi 888API tidak mencukupi. Tambahkan alokasi 888API di Dashboard Admin.';
   if(provBlock==='VIDEO_CATALOG_CHECK_REQUIRED')return 'Periksa koneksi kunci Video 888API di menu Kunci API.';
@@ -626,7 +627,7 @@ function showEngineState(live){
   rejected:'Key ditolak Hubmodel',rate_limited:'Pemeriksaan katalog dibatasi Hubmodel',unavailable:'Status Hubmodel belum dapat diperiksa'
  };
  const connected=live?.enabled&&live.configured&&(live.credentialVerified||live.capabilityVerified);
- const label=connected?'Engine Hubmodel terhubung':states[live?.activationState]||(live?.autoActivation===false?'Mode tes lokal · Generate berbayar belum siap':'Status Hubmodel belum dapat diperiksa');
+ const label=connected?'Engine Hubmodel terhubung':states[live?.activationState]||(live?.autoActivation===false?'Pembuatan video belum tersedia.':'Status Hubmodel belum dapat diperiksa');
  sdText('engine-state',label);
  // Banner: hitung profil katalog yang cocok saja — pseudo-model
  // 'dramasaku-seedance-2.5' (pilihan Otomatis) bukan profil katalog,
@@ -635,7 +636,7 @@ function showEngineState(live){
  sdText('engine-model-count',String(count));
  $('engine-matches').hidden=!connected||!count;
  $('engine-auto-note').hidden=!live?.automaticFormat;
- sdText('engine-hint',connected?'Generate memerlukan konfirmasi biaya.':'Uji Mode Lokal tanpa biaya.');
+ sdText('engine-hint',connected?'Generate memerlukan konfirmasi biaya.':'Pembuatan video belum tersedia.');
 }
 async function sdLiveStatus(){
  try{
@@ -950,8 +951,9 @@ function updatePromptCount(id){
  const max=Number.isFinite(dsMax)&&dsMax>0?dsMax:(el.maxLength>0?el.maxLength:20000);
  if(el.dataset?.promptMax){
   const over=len>max;
-  const limitNote=el.dataset?.promptLimitVerified==='false'?' · batas aplikasi (target lokal, belum limit resmi provider)':'';
-  $(id+'-count').textContent=`${len.toLocaleString('id-ID')} / ${max.toLocaleString('id-ID')} karakter${limitNote}`+(over?' · melebihi batas':'');
+  const limitNote=el.dataset?.promptLimitVerified==='false'?videoText(' · batas Studio',' · Studio limit'):'';
+  const locale=videoText('id-ID','en-US');
+  $(id+'-count').textContent=`${len.toLocaleString(locale)} / ${max.toLocaleString(locale)} ${videoText('karakter','characters')}${limitNote}`+(over?videoText(' · melebihi batas',' · over the limit'):'');
   el.setCustomValidity?.(over?`Prompt melebihi batas ${max.toLocaleString('id-ID')} karakter (${len.toLocaleString('id-ID')}). Ringkas prompt sebelum mengirim; tidak dipotong otomatis.`:'');
   if(id==='sd-prompt'&&typeof sdApplyLiveButton==='function')sdApplyLiveButton();
  }else{
@@ -1130,3 +1132,5 @@ $('change-password').addEventListener('submit',async event=>{
 });
 
 $('pool-secret').addEventListener('input',()=>{$('quick-provider').value='';$('quick-choice').hidden=true;});
+
+document.addEventListener('dramasaku:language',()=>{ updatePromptCount('sd-prompt'); if(sdCurrent()){ sdRenderModelCard(sdCatalog?.models.find(m=>m.id===sdCurrent().id)); sdUpdateEstimateDisplay(); } });

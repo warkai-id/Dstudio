@@ -1,6 +1,42 @@
 /** Creative-facing translations; no credentials or production data stored in browser. */
 (()=>{
  const pairs=[
+  ["Dashboard Admin", "Admin Dashboard"],
+  ["Hubmodel & 888API · Kontrol model, saldo terpisah, dan kesiapan Studio.", "Hubmodel & 888API · Models, balances, and studio availability."],
+  ["Ringkasan Admin: kontrol API & Model (kunci Video/Gambar terpisah) dan Saldo per provider (Hubmodel & 888API terpisah penuh, tanpa fallback antar-provider).", "Manage video and image keys and set a separate budget for each provider."],
+  ["Daftar rilis (Route 3, Seedance S, HT 2.5 via Hubmodel; HappyWan-720p & Seedance 720p JM via 888API). Centang mengatur preferensi Admin; status siap hanya menyala jika kunci provider cocok di katalog.", "Choose the models your team can use. A model is ready only if it’s available with the connected key."],
+  ["Alokasi dan koreksi saldo terpisah untuk Hubmodel dan 888API (wajib alasan, tercatat di histori). Anggota tim hanya melihat sisa anggaran.", "Add or adjust each provider’s budget. A reason is required and appears in the history. Team members see only the remaining budget."],
+  ["Video & Gambar Hubmodel", "Hubmodel video and images"],
+  ["BELUM TERSEDIA", "UNAVAILABLE"],
+  ["Pembuatan video belum tersedia.", "Video generation isn’t available."],
+  ["Tim masih bisa menyiapkan video dan melihat estimasi biaya.", "You can still prepare videos and check estimated costs."],
+  ["Video akan muncul di sini", "Your video will appear here"],
+  ["Prompt video", "Video prompt"],
+  ["Pengaturan lain", "More settings"],
+  ["Rasio", "Aspect ratio"],
+  ["Video menghasilkan audio otomatis (mengikuti model)", "Video audio is generated automatically when supported"],
+  ["Hasil video tampil selama 60 menit. Hasil tersimpan dapat dilihat di Aset (72 jam).", "Video results appear here for 60 minutes and remain in Assets for 72 hours."],
+  ["Video hasil tersimpan 3 hari (72 jam) sejak selesai. Unduh MP4 sebelum terhapus.", "Videos are saved for 72 hours. Download the MP4 before it expires."],
+  ["Hasil video dapat dilihat di menu Aset.", "Find your video results in Assets."],
+  ["Sudah punya video dari Hubmodel? Ambil hasilnya", "Already have a Hubmodel video? Retrieve it here"],
+  ["Tulis gambaran visual, lampirkan referensi bila perlu, lalu pilih model, rasio, dan resolusi.", "Describe the image, add references if needed, then choose the model, aspect ratio, and resolution."],
+  ["Deskripsi gambar", "Image prompt"],
+  ["Referensi Gambar", "Image references"],
+  ["Maksimal 10 gambar referensi. Format umum: JPG, PNG, WebP.", "Up to 10 reference images. Common formats: JPG, PNG, WebP."],
+  ["+ Tambahkan gambar", "+ Add image"],
+  ["Impor atau pilih dari gambar tersimpan", "Import or choose a saved image"],
+  ["Model gambar", "Image model"],
+  ["Belum ada model Foto aktif", "No active image model"],
+  ["Hasilkan Gambar AI", "Generate image"],
+  ["Pembuatan gambar AI belum tersedia.", "Image generation isn’t available."],
+  ["Hasil Gambar", "Image results"],
+  ["Hasil gambar tampil selama 60 menit. Hasil tersimpan dapat dilihat di Aset (72 jam).", "Image results appear here for 60 minutes and remain in Assets for 72 hours."],
+  ["Preferensi: Diizinkan", "Allowed by admin"],
+  ["Preferensi: Dinonaktifkan", "Disabled by admin"],
+  ["Belum ada kunci aktif", "No active key"],
+  ["Belum ada kunci Hubmodel aktif", "No active Hubmodel key"],
+  ["Belum siap · belum ada kunci", "Not ready: no key"],
+  ["Siap di katalog kunci", "Available with this key"],
  ['Hasil generate Hubmodel','Hubmodel video result'],['Buka Aset','Open assets'],['Simpan ke Aset proyek aktif','Save to current project assets'],
  ['Siapkan Paket','Prepare Package'],
  ['Hubmodel menolak parameter permintaan. Tidak ada video yang dapat diunduh.','Hubmodel rejected the request parameters. No video is available to download.'],['Task gagal di Hubmodel. Tidak ada video yang dapat diunduh.','The Hubmodel task failed. No video is available to download.'],
@@ -95,7 +131,7 @@
    const s=document.getElementById('language-switch');if(s&&s.value!==current)s.value=current;
   }finally{busy=false;}}
  function schedule(){if(pending)return;pending=true;queueMicrotask(()=>{pending=false;apply();});}
- function setLanguage(lang){if(!['id','en'].includes(lang))return;current=lang;try{localStorage.setItem('dramasaku.language',lang);}catch{}apply();}
+ function setLanguage(lang){if(!['id','en'].includes(lang))return;current=lang;try{localStorage.setItem('dramasaku.language',lang);}catch{}apply();document.dispatchEvent(new Event('dramasaku:language'));}
  try{const v=localStorage.getItem('dramasaku.language');if(v==='en')current='en';}catch{}
  const s=document.getElementById('language-switch');s?.addEventListener('change',()=>setLanguage(s.value));
  const observer=new MutationObserver(schedule);observer.observe(document.body,{subtree:true,childList:true,characterData:true});

@@ -28,7 +28,7 @@
  const GATE1=[
   {id:'brief',idLabel:'Brief lengkap',enLabel:'Complete brief'},
   {id:'order',idLabel:'Urutan prompt benar',enLabel:'Correct prompt order'},
-  {id:'length',idLabel:'≤ 20.000 karakter',enLabel:'≤ 20,000 characters'},
+  {id:'length',idLabel:'Batas prompt',enLabel:'Prompt limit'},
   {id:'dialog',idLabel:'Dialog dalam batas durasi',enLabel:'Dialogue within duration limit'},
   {id:'cost',idLabel:'Biaya ≤ plafon',enLabel:'Cost within cap'},
  ];
@@ -39,6 +39,9 @@
  const msg=(code)=>(typeof videoMessage==='function'?videoMessage(code):code); const txt=(id,en)=>(typeof videoText==='function'?videoText(id,en):id);
  const rp=(n)=>'Rp'+Number(n||0).toLocaleString('id-ID');
  const countDialogLines=(prompt)=>(prompt||'').split('\n').filter(line=>DIALOG_LINE.test(line)).length;
+ const promptLimit=(model)=>({
+  'HappyWan-720p':15000,'seedance2.5-720p-jm':15000,'seedance2.5-S（全参考）':8000,
+ }[model]??20000);
  const inputHash=(input)=>{try{return JSON.stringify([input?.model,input?.mode,input?.prompt,input?.duration,input?.ratio,input?.resolution,input?.generateAudio,input?.assets]);}catch{return String(Date.now());}};
 
  // Evaluasi murni (tanpa DOM/fetch) — bisa dites langsung.
@@ -67,7 +70,7 @@
   // 1. Sesi & mode — konsol aktif + profil terverifikasi (terpisah per provider).
   if(!status)push('session','pending',txt('Memuat status video…','Loading video status…'));
   else if(is888){
-   if(stagingOff)push('session','fail',txt('Pembuatan video berbayar lewat 888API dimatikan di staging. Pengaturan dan perkiraan biaya bisa dicek tanpa biaya.','Paid video generation via 888API is disabled in staging. Settings and estimates can be checked at no charge.'),fixView('team-dashboard'));
+   if(stagingOff)push('session','fail',txt('Pembuatan video belum tersedia. Pengaturan dan estimasi biaya tetap bisa dilihat.','Video generation isn’t available. You can still review settings and estimated costs.'),fixView('team-dashboard'));
    else if(providerBlock==='VIDEO_NO_ACTIVE_KEY')push('session','fail',txt('Belum ada kunci Video 888API yang aktif.','No active 888API Video key.'),fixView('credentials'));
    else if(providerBlock==='VIDEO_CATALOG_CHECK_REQUIRED')push('session','fail',txt('Periksa koneksi kunci Video 888API di menu Kunci API.','Check the 888API Video key connection in API Keys.'),fixView('credentials'));
    else if(providerBlock==='API888_MEDIA_HOSTS_UNCONFIGURED')push('session','fail',txt('Host unduhan hasil 888API belum dikonfigurasi di server.','888API result media hosts are not configured on the server.'),fixView('team-dashboard'));
@@ -95,7 +98,7 @@
   else if(!knownModels.includes(model))push('key','fail',is888?txt('Model '+model+' tidak ditemukan di katalog kunci aktif 888API.','Model '+model+' was not found in the active 888API key catalog.'):msg('VIDEO_MODEL_NOT_AVAILABLE'),fixView('credentials'));
   else push('key','pass',is888?txt('Kunci 888API terhubung · model cocok di katalog','888API key connected · model matched in catalog'):'');
   // 3. Route & slot — route aktif + mode cocok + slot tersedia (< 2 job).
-  if(is888&&stagingOff)push('route','pending',txt('888API (rute terpisah) · pengiriman berbayar nonaktif di staging.','888API (separate route) · paid dispatch is OFF in staging.'),fixView('team-dashboard'));
+  if(is888&&stagingOff)push('route','pending',txt('888API belum dapat menerima permintaan video.','888API can’t accept video requests yet.'),fixView('team-dashboard'));
   else if(!is888&&providerBlock==='HUBMODEL_WALLET_UNVERIFIED')push('route','pending',txt('Hubmodel · menunggu kontrak resmi.','Hubmodel · awaiting verified contract.'),fixView('team-dashboard'));
   else if(status?.teamPaidPilot){
    if(openCount>=2)push('route','fail',msg('VIDEO_ACCOUNT_FULL'),fixView('history'));
@@ -110,18 +113,23 @@
   // 4. Input valid — prompt sesuai batas model, mode/lampiran cocok.
   //    previewError di sini adalah kode prepare() (cek 4/5 tabel server).
   const previewCode=previewError?(previewError.code||previewError.message||''):'';
-  const promptCap=is888?15000:20000;
+  const promptCap=promptLimit(model);
+  const locale=txt('id-ID','en-US');
+  const promptError=txt(
+   'Isi prompt, maksimal '+promptCap.toLocaleString(locale)+' karakter.',
+   'Enter a prompt of up to '+promptCap.toLocaleString(locale)+' characters.'
+  );
   if(data.inputError)push('input','fail',data.inputError,{focus:'prompt',label:txt('Perbaiki','Fix')});
   else if(is888&&previewCode==='HUBMODEL_CONTRACT_UNVERIFIED'){
-   if(!prompt.trim()||prompt.length>promptCap)push('input','fail',msg('INVALID_PROMPT'),{focus:'prompt',label:txt('Perbaiki','Fix')});
-   else push('input','pending',txt('Generate berbayar sedang MATI di staging — gunakan Uji Mode Lokal untuk validasi 888API tanpa biaya.','Paid generation is OFF in staging — use Test Mode Locally to validate 888API at no cost.'),fixView('team-dashboard'));
+   if(!prompt.trim()||[...prompt].length>promptCap)push('input','fail',promptError,{focus:'prompt',label:txt('Perbaiki','Fix')});
+   else push('input','pending',txt('Pembuatan video belum tersedia.','Video generation isn’t available.'),fixView('team-dashboard'));
   }
   else if(previewCode==='HUBMODEL_CONTRACT_UNVERIFIED')push('input','pending',txt('Batas model dan estimasi menunggu kontrak resmi.','Model limits and estimate await verified contract.'),fixView('team-dashboard'));
   else if(previewCode==='VIDEO_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE')push('input','pass','');
   else if(previewCode)push('input','fail',msg(previewCode),
     ['VIDEO_MODEL_NOT_AVAILABLE','VIDEO_MODEL_NOT_DOCUMENTED','VIDEO_NO_ROUTE'].includes(previewCode)?fixView('credentials'):{focus:'prompt',label:txt('Perbaiki','Fix')});
-  else if(!prompt.trim())push('input','fail',msg('INVALID_PROMPT'),{focus:'prompt',label:txt('Perbaiki','Fix')});
-  else if(prompt.length>promptCap)push('input','fail',msg('INVALID_PROMPT'),{focus:'prompt',label:txt('Perbaiki','Fix')});
+  else if(!prompt.trim())push('input','fail',promptError,{focus:'prompt',label:txt('Perbaiki','Fix')});
+  else if([...prompt].length>promptCap)push('input','fail',promptError,{focus:'prompt',label:txt('Perbaiki','Fix')});
   else if(!preview)push('input','pending',txt('Memeriksa pengaturan…','Checking settings…'));
   else push('input','pass','');
   // 5. Referensi lengkap — missingReferences kosong (staging otomatis).
@@ -132,8 +140,8 @@
   // 6. Harga & saldo — terpisah penuh antara 888API dan Hubmodel.
   const b888=data.teamBudget?.providers?.['888api']||status?.budgetByProvider?.['888api']||null;
   if(is888&&stagingOff){
-   if(!b888?.configured)push('price','fail',txt('Saldo alokasi 888API belum diatur Admin (terpisah dari Hubmodel). Tarif 888API sudah tercatat; generate berbayar di staging sedang MATI.','888API allocation balance is not set by Admin (separate from Hubmodel). 888API pricing is documented; staging paid generation is OFF.'),fixView('team-dashboard'));
-   else push('price','pending',txt('Saldo alokasi 888API tersedia '+rp(b888.remainingIdr)+' (≈ ¥'+String(b888.remainingCny||'0.00').replace('.',',')+') · generate berbayar di staging sedang MATI.','888API allocation balance available '+rp(b888.remainingIdr)+' (≈ ¥'+String(b888.remainingCny||'0.00')+') · staging paid generation is OFF.'),fixView('team-dashboard'));
+   if(!b888?.configured)push('price','fail',txt('Saldo alokasi 888API belum diatur Admin (terpisah dari Hubmodel).','888API allocation balance is not set by Admin (separate from Hubmodel).'),fixView('team-dashboard'));
+   else push('price','pending',txt('Saldo alokasi 888API tersedia '+rp(b888.remainingIdr)+' (≈ ¥'+String(b888.remainingCny||'0.00').replace('.',',')+')','888API allocation balance available '+rp(b888.remainingIdr)+' (≈ ¥'+String(b888.remainingCny||'0.00')+')'),fixView('team-dashboard'));
   }
   else if(is888&&(providerBlock==='API888_BUDGET_REQUIRED'||providerBlock==='PILOT_BUDGET_REQUIRED'))push('price','fail',txt('Saldo alokasi 888API belum mencukupi. Tambahkan alokasi 888API di Dashboard Admin.','888API allocation balance is insufficient. Add 888API allocation in Admin Dashboard.'),fixView('team-dashboard'));
   else if(!is888&&providerBlock==='HUBMODEL_WALLET_UNVERIFIED')push('price','fail',txt('Saldo dan tarif CNY Hubmodel belum terverifikasi.','Hubmodel CNY wallet and pricing are unverified.'),fixView('team-dashboard'));
@@ -180,8 +188,8 @@
     detail:(prompt.trim()&&model&&duration>0&&input?.ratio&&input?.resolution)?'':txt('Isi prompt dan pilih model/durasi/rasio/resolusi.','Fill the prompt and choose model/duration/ratio/resolution.')},
    {id:'order',state:manual.orderChecked?'pass':'manual',
     detail:txt('Periksa urutan: identitas → lokasi → karakter → cerita → dialog → audio.','Check the order: identity → location → characters → story → dialogue → audio.')},
-   {id:'length',state:prompt.length<=20000?'pass':'fail',
-    detail:prompt.length.toLocaleString('id-ID')+' / 20.000'},
+   {id:'length',state:[...prompt].length<=promptCap?'pass':'fail',
+    detail:[...prompt].length.toLocaleString(locale)+' / '+promptCap.toLocaleString(locale)},
    {id:'dialog',state:dialogLines<=maxDialog?'pass':'fail',
     detail:dialogLines===0?txt('tanpa dialog','no dialogue'):dialogLines+' baris · maks '+maxDialog},
    {id:'cost',state:quote1==null?'pending':(quote1<=50000?'pass':'fail'),
@@ -377,7 +385,7 @@
     // kosong) — jangan panggil preview; cek 4 sudah merah dari
     // pemeriksaan lokal, dan cek 5/6/7 menunggu input valid.
     const p=typeof state.input.prompt==='string'?state.input.prompt:'';
-    if(!p.trim()||p.length>20000||!state.input.model){recompute();return;}
+    if(!p.trim()||[...p].length>promptLimit(state.input.model)||!state.input.model){recompute();return;}
     state.previewBusy=true;
     const requestedHash=state.hash,requestedInput=state.input;
     try{
