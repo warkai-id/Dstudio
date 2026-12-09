@@ -16,7 +16,7 @@ const expected={
  'Seedance2.5 · 720P（全参考）':'Route 3 — ¥0,468/dtk · 30 dtk ≈ Rp38.498 · 720p · 4–30 detik · rasio 9:16/16:9/1:1 · ref 30 gambar/10 video/10 audio · referensi penuh, bisa mulai 4 detik',
  'seedance2.5-S（全参考）':'Full Reference S 720p — ¥0,35/dtk · 30 dtk ≈ Rp28.791 · 720p · 5–30 detik · rasio 9:16/16:9/1:1/4:3/3:4/21:9 · ref 30 gambar/10 video/10 audio · referensi penuh, termurah per detik',
  'seedance-2.5 · 720P · 澜驰B(¥7.5)':'Lanchi B 720p — flat ¥7,5/video · 30 dtk ≈ Rp20.565 · 720p · 5–30 detik · rasio 9:16/16:9/1:1 · ref 30 gambar/10 video/10 audio · harga sama untuk semua durasi',
- 'HappyWan-720p':'HappyWan 720p — ¥0,7/dtk · 15 dtk ≈ Rp28.791 · 720p · 5–15 detik · rasio 9:16/16:9/1:1 · ref 10 gambar/0 video/0 audio · rute terpisah, maks 10 gambar, prompt maks 8.000 karakter',
+ 'HappyWan-720p':'HappyWan 720p — ¥0,28/dtk · 45 dtk ≈ Rp34.549 · 720p · 2–45 detik · rasio 16:9/9:16/1:1/4:3/3:4 · ref 50 gambar/10 video/10 audio · rute terpisah · klip video/audio 2–45 dtk (total maks 45 dtk/kategori) · batas prompt aplikasi 20.000 karakter (tidak tercantum di docs)',
 };
 
 test('shortInfo: model Hubmodel dan HappyWan-720p aktif — dukungan + harga, tanpa nama provider',()=>{

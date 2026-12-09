@@ -90,8 +90,11 @@ export const IDR_PER_CNY=2742;
 const hubmodelPerSecond={
  'Seedance2.5 · 720P（全参考）':0.468,
  'seedance2.5-S（全参考）':0.35,
- 'HappyWan-720p':0.70,
 };
+const api888PerSecond={
+ 'HappyWan-720p':0.28,
+};
+const perSecondRate=id=>hubmodelPerSecond[id]??api888PerSecond[id]??null;
 // Info singkat per model aktif di bawah dropdown Buat Video (§5.5 spec
 // routing per-key): DUKUNGAN + HARGA, Bahasa Indonesia, singkat dan padat.
 // Format: nama pendek — tarif · total 30 dtk dalam rupiah · resolusi ·
@@ -106,14 +109,15 @@ const flatCnyPerVideo={
  'seedance2.5-720-max':5,
 };
 function priceShort(id){
- if(hubmodelPerSecond[id]!=null)return '¥'+String(hubmodelPerSecond[id]).replace('.',',')+'/dtk';
+ const rate=perSecondRate(id);
+ if(rate!=null)return '¥'+String(rate).replace('.',',')+'/dtk';
  if(id==='seedance2.5-flash-720p')return '¥0,20/dtk';
  if(flatCnyPerVideo[id]!=null)return 'flat ¥'+String(flatCnyPerVideo[id]).replace('.',',')+'/video';
  return null;
 }
 function priceMaxRp(id,maxSec=30){
- const rate=hubmodelPerSecond[id];
- const sec=Math.min(30,Number(maxSec)||30);
+ const rate=perSecondRate(id);
+ const sec=Number(maxSec)||30;
  if(rate!=null)return Math.round(rate*sec*IDR_PER_CNY);
  if(flatCnyPerVideo[id]!=null)return Math.round(flatCnyPerVideo[id]*IDR_PER_CNY);
  return null;
@@ -133,14 +137,14 @@ const modelNotes={
  'Seedance2.5 · 720P（全参考）':'referensi penuh, bisa mulai 4 detik',
  'seedance2.5-S（全参考）':'referensi penuh, termurah per detik',
  'seedance-2.5 · 720P · 澜驰B(¥7.5)':'harga sama untuk semua durasi',
- 'HappyWan-720p':'rute terpisah, maks 10 gambar, prompt maks 8.000 karakter',
+ 'HappyWan-720p':'rute terpisah · klip video/audio 2–45 dtk (total maks 45 dtk/kategori) · batas prompt aplikasi 20.000 karakter (tidak tercantum di docs)',
 };
 export function modelShortInfo(m){
  if(!videoIds.has(m.id)&&m.id!=='dramasaku-seedance-2.5')return null;
  if(m.id==='dramasaku-seedance-2.5')return 'Otomatis — model dipilih dari route aktif; harga mengikuti model terpilih.';
  const short=((m.label||'').replace(/^(Dreamina |Doubao )?Seedance 2\.5\s*/,'')||m.label);
  const price=priceShort(m.id);
- const capSec=Math.min(30,Number(m.maxDuration)||30);
+ const capSec=Number(m.maxDuration)||30;
  const totalCap=priceMaxRp(m.id,capSec);
  const dur=m.minDuration===-1||m.maxDuration===-1?'durasi mengikuti sumber':`${m.minDuration??4}–${m.maxDuration??30} detik`;
  const res=Array.isArray(m.resolutions)&&m.resolutions.length?m.resolutions.join('/'):'720p';
@@ -248,8 +252,9 @@ export function researchPrice(id,resolution,seconds=5){
  if(id==='seedance2.5-720p-lite')return Math.round(3.5*IDR_PER_CNY);
  if(id==='seedance2.5-720-max')return Math.round(5*IDR_PER_CNY);
  if(id==='seedance2.5-flash-720p'){const s=Math.min(30,Math.max(1,Math.floor(Number(seconds)||5)));return Math.round(0.20*s*IDR_PER_CNY);}
- const rate=hubmodelPerSecond[id];
+ const rate=perSecondRate(id);
  if(rate==null)return null;
- const s=Math.min(30,Math.max(1,Math.floor(Number(seconds)||5)));
+ const maxSec=profiles.find(p=>p.id===id)?.maxDuration??30;
+ const s=Math.min(maxSec,Math.max(1,Math.floor(Number(seconds)||5)));
  return Math.round(rate*s*IDR_PER_CNY);
 }

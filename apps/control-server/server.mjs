@@ -90,12 +90,13 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  let paidPilot=null;
  const pilotApi={hold:(id,centsRequired)=>paidPilot.hold(id,centsRequired),canSend:id=>paidPilot.canSend(id),beginSend:(id,keyId)=>paidPilot.beginSend(id,keyId),release:id=>paidPilot.release(id)};
  const api888Price={
-  [HAPPYWAN_888API_ID]:{cny:0.70,perSecond:true,note:'Estimasi 888API HappyWan-720p: ¥0,70/dtk · 5 dtk ¥3,50 ≈ Rp9.597 (belum terverifikasi live)'},
+  [HAPPYWAN_888API_ID]:{cny:0.28,perSecond:true,note:'Dokumentasi resmi 888API HappyWan-720p: ¥0,28/dtk · 2–45 dtk (5 dtk ¥1,40 ≈ Rp3.839 · 45 dtk ¥12,60 ≈ Rp34.549)'},
  };
  const priceEntryFor=(model)=>hubmodelDocsPrice[model]??api888Price[model]??null;
  const modelCostCents=(model,seconds)=>{
   const entry=priceEntryFor(model);if(!entry)return null;
-  const secs=Math.max(1,Math.min(30,Number(seconds)||5));
+  const maxSec=profiles.find(p=>p.id===model)?.maxDuration??30;
+  const secs=Math.max(1,Math.min(maxSec,Number(seconds)||5));
   return Math.round(entry.cny*(entry.perSecond?secs:1)*100);
  };
  const activeKeyModels=async(key,provider='hubmodel')=>{
@@ -136,7 +137,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   const minHubCents=htPilotEnabled&&hubModels.length?Math.min(...hubModels.map(id=>modelCostCents(id,5)??activePilotCents)):activePilotCents;
   const api888Snap=teamBudget.providerSnapshot('888api');
   const hubBudgetOk=paidPilot.available()>=minHubCents;
-  const api888BudgetOk=htPilotEnabled&&api888Models.length>0&&api888Snap.configured&&api888Snap.remainingCents>=(modelCostCents(HAPPYWAN_888API_ID,5)??350);
+  const api888BudgetOk=htPilotEnabled&&api888Models.length>0&&api888Snap.configured&&api888Snap.remainingCents>=(modelCostCents(HAPPYWAN_888API_ID,2)??56);
   if(!(hubBudgetOk||api888BudgetOk))blockers.push('PILOT_BUDGET_REQUIRED');
   if(allocation.pending)blockers.push('PILOT_PREVIOUS_RECEIPT_PENDING');
   const enabled=htPilotEnabled?Boolean(!blockers.length&&(hubKey||api888Key)):Boolean(catalogReady&&hubKey?.id===paidPilot.armKey());
@@ -179,8 +180,10 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  },onJobReady:async j=>{
   if(j.provider!=='888api')return;
   const price=j.price||null;
-  const secs=Number.isFinite(j.mediaDuration)&&j.mediaDuration>0?Math.max(1,Math.min(30,Math.round(j.mediaDuration))):5;
-  const cny=price?Number(price.unitPrice)*(price.basis==='per-submit'?1:secs):(api888Price[j.model]?.cny||0.70)*secs;
+  const maxSec=profiles.find(p=>p.id===j.model)?.maxDuration??45;
+  const rawSec=Number.isFinite(j.mediaDuration)&&j.mediaDuration>0?Math.round(j.mediaDuration):(Number(j.duration)||5);
+  const secs=Math.max(1,Math.min(maxSec,rawSec));
+  const cny=price?Number(price.unitPrice)*(price.basis==='per-submit'?1:secs):(api888Price[j.model]?.cny||0.28)*secs;
   teamBudget.recordUsage({provider:'888api',jobId:j.id,verifiedCostCny:cny.toFixed(2),evidenceRef:j.providerTaskId||('job-'+j.id)});
  },root:resolve(dirname(vaultFile),'video'),managed:managedVideo,catalogFetch:keyTestFetchImpl,channelFetch,channelMediaHosts,keyPool:keyPools,fetchImpl:videoFetchImpl,enabled:videoEnabled,capabilityVerified:videoCapabilityVerified,readOnlyEnabled:readOnlyEnabled,allowedMediaHosts:videoMediaHosts,archiveVideo:async(path,id,projectId)=>seedance.addAsset(await readFile(path),'dramasaku-'+id+'.mp4',{projectId,generatedJobId:id}),resolveAsset:videoAsset,dispatchAsset:deliveryOrigin?id=>delivery.resolve(seedance.resolveAsset(id),true):null});
  // Router A Fase 1: layanan kreatif mengikuti urutan route video yang aktif
@@ -213,7 +216,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  // untuk dropdown Buat Video. shortInfo dihitung server dari profil +
  // tabel harga terverifikasi; model tanpa tarif terverifikasi tidak
  // mendapat shortInfo (UI menyembunyikan baris info bila <2 model aktif).
- const catalogWithShortInfo=()=>{const c=videoCatalog();return {...c,models:c.models.filter(m=>!internalTeam||!retiredVideoModels.has(m.id)).map(m=>{const contract=hubmodelPricingContract(m);const s=internalTeam?`${m.label||m.name||m.id} — ${(m.resolutions||['720p']).join('/')} · ${m.minDuration??4}–${m.maxDuration??30} detik · rasio ${(m.ratioOptions||[]).join('/')} · maks. ${(m.promptMaxChars??20000).toLocaleString('id-ID')} karakter · maks. ${m.maxImages??0} gambar, ${m.maxVideos??0} video, ${m.maxAudios??0} audio (MP3) · Harga belum terverifikasi.`:modelShortInfo(m);return {...m,pricingContract:contract,...(s?{shortInfo:s}:{})};})};};
+ const catalogWithShortInfo=()=>{const c=videoCatalog();return {...c,models:c.models.filter(m=>!internalTeam||!retiredVideoModels.has(m.id)).map(m=>{const contract=hubmodelPricingContract(m);const s=(internalTeam&&!htPilotEnabled)?(m.id===HAPPYWAN_888API_ID?`${m.label||m.name||m.id} — 720p · ${m.minDuration??2}–${m.maxDuration??45} detik · rasio ${(m.ratioOptions||[]).join('/')} · ref ${m.maxImages??50} gambar/${m.maxVideos??10} video/${m.maxAudios??10} audio (klip 2–45 dtk, total maks 45 dtk/kategori) · batas prompt aplikasi ${(m.promptMaxChars??20000).toLocaleString('id-ID')} karakter (tidak tercantum di docs) · Harga belum terverifikasi.`:`${m.label||m.name||m.id} — ${(m.resolutions||['720p']).join('/')} · ${m.minDuration??4}–${m.maxDuration??30} detik · rasio ${(m.ratioOptions||[]).join('/')} · maks. ${(m.promptMaxChars??20000).toLocaleString('id-ID')} karakter · maks. ${m.maxImages??0} gambar, ${m.maxVideos??0} video, ${m.maxAudios??0} audio (MP3) · Harga belum terverifikasi.`):modelShortInfo(m);return {...m,pricingContract:contract,...(s?{shortInfo:s}:{})};})};};
  const motion=createMotionService({videoEngine,seedance,currentProject,catalog:catalogWithShortInfo});
  async function videoStatus(owner,member=false){
     const data=await videoEngine.list(owner),policy=videoEngine.control();
@@ -549,6 +552,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
    function creditOffers(){
     const offers=[];
     for(const m of videoCatalog().models){
+     if(m.provider!=='hubmodel')continue;
      const price=hubmodelVideoPrice(m.id);
      if(!price)continue;
      offers.push({studio:'video',provider:'hubmodel',model:m.id,priceBasis:price.perSecond?'per-second':'per-submit',estimateCny:price.cny,idrPerCny:IDR_PER_CNY,estimate:price.perSecond?Math.round(price.cny*30*IDR_PER_CNY):Math.round(price.cny*IDR_PER_CNY),cap:50000,minSeconds:m.minDuration,maxSeconds:m.maxDuration,resolutions:m.resolutions,ratios:m.ratioOptions,maxImages:m.maxImages,maxVideos:m.maxVideos,maxAudios:m.maxAudios,referenceSeconds:15});

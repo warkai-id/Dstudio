@@ -79,22 +79,33 @@ export const profiles = [
     referenceAudioFormats: ["audio/mpeg"],
   },
   // Tepat satu rute 888API: HappyWan-720p biasa (BUKAN XD), terpisah penuh dari Hubmodel.
+  // Sumber: dokumentasi resmi https://888api.xin/docs#HappyWan-720p (¥0,28/dtk, 720p,
+  // 2–45 dtk, 5 rasio, maks 50 gambar / 10 video / 10 audio, klip video & audio 2–45 dtk,
+  // masing-masing kategori video & audio total maks 45 dtk; batas prompt tidak tercantum di docs).
   {
     ...base,
     id: HAPPYWAN_888API_ID,
     label: "HappyWan 720p",
     provider: "888api",
-    promptMaxChars: 8000,
+    promptMaxChars: 20000,
     promptLimitVerified: false,
     promptLimitSource: "app",
-    maxImages: 10,
-    maxVideos: 0,
-    maxAudios: 0,
-    minDuration: 5,
-    maxDuration: 15,
+    maxImages: 50,
+    maxVideos: 10,
+    maxAudios: 10,
+    minDuration: 2,
+    maxDuration: 45,
+    minReferenceClipSeconds: 2,
+    maxReferenceClipSeconds: 45,
+    maxReferenceVideoTotalSeconds: 45,
+    maxReferenceAudioTotalSeconds: 45,
+    maxReferenceImageBytes: 29_999_999,
+    maxReferenceVideoBytes: 200_000_000,
+    maxReferenceAudioBytes: 15_000_000,
     resolutions: ["720p"],
-    ratioOptions: ["9:16", "16:9", "1:1"],
-    referenceAudioFormats: [],
+    ratioOptions: ["16:9", "9:16", "1:1", "4:3", "3:4"],
+    referenceAudioFormats: ["audio/mpeg", "audio/wav", "audio/mp4", "audio/x-m4a"],
+    note: "Dokumentasi resmi: ¥0,28/dtk · 720p · 2–45 detik · rasio 16:9/9:16/1:1/4:3/3:4 · maks 50 gambar/10 video/10 audio (klip video & audio 2–45 dtk, total masing-masing maks 45 dtk). Batas prompt tidak tercantum di docs (batas aplikasi 20.000 karakter).",
   },
 ];
 
@@ -218,7 +229,7 @@ export function compileVideo(input, resolveAsset, options = {}) {
     !model.resolutions.includes(input.resolution) ||
     !Number.isInteger(input.duration) ||
     input.duration < model.minDuration ||
-    input.duration > 30
+    input.duration > (model.maxDuration ?? 30)
   )
     throw videoError("VIDEO_SETTINGS_UNSUPPORTED");
   if (
@@ -256,20 +267,32 @@ export function compileVideo(input, resolveAsset, options = {}) {
   }
   if (options.forDispatch && missingReferences.length)
     throw videoError("VIDEO_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE");
-  // Token referensi dinormalisasi ke @Image1/@Audio1 (kapital, tanpa spasi),
-  // bentuk kanonis Seedance 2.5 (Runware) — BUKAN "@Image 1" atau "@image1".
-  const prompt = input.prompt.replace(
-    /(?<![\w@])@(image|audio|video)[ \t]*(\d+)\b/gi,
-    (_, kind, n) =>
-      "@" + kind[0].toUpperCase() + kind.slice(1).toLowerCase() + Number(n),
-  );
-  const payload = {
-    model: model.id,
-    prompt,
-    ...(model.id === hubRoute3Id ? {} : { resolution: input.resolution }),
-    duration: input.duration,
-    aspect_ratio: input.ratio,
-  };
+  // Token referensi Hubmodel dinormalisasi ke @Image1/@Audio1 (kapital, tanpa spasi).
+  // Untuk 888API (POST /v1/videos), teks prompt tidak dimodifikasi sepihak.
+  const prompt =
+    model.provider === "hubmodel"
+      ? input.prompt.replace(
+          /(?<![\w@])@(image|audio|video)[ \t]*(\d+)\b/gi,
+          (_, kind, n) =>
+            "@" + kind[0].toUpperCase() + kind.slice(1).toLowerCase() + Number(n),
+        )
+      : input.prompt;
+  const payload =
+    model.provider === "888api"
+      ? {
+          model: model.id,
+          prompt,
+          seconds: input.duration,
+          resolution: input.resolution,
+          ratio: input.ratio,
+        }
+      : {
+          model: model.id,
+          prompt,
+          ...(model.id === hubRoute3Id ? {} : { resolution: input.resolution }),
+          duration: input.duration,
+          aspect_ratio: input.ratio,
+        };
   // Bentuk payload referensi Hubmodel: content array (default) atau legacy.
   // content = kontrak yang didokumentasikan Hubmodel/Doubao ("画布 content 数组"):
   // tiap referensi bertipe + berperan, URL di dalam { url }, urutan item =
@@ -407,7 +430,7 @@ export function channelAdapter(provider, secret, fetchImpl, options = {}) {
   const origin = origins[provider];
   if (!profiles.some((model) => model.provider === provider))
     throw videoError("VIDEO_CONTRACT_PENDING");
-  const path = "/v1/video/generations";
+  const path = provider === "888api" ? "/v1/videos" : "/v1/video/generations";
   const endpoint = origin + path;
   const submitTimeoutMs = options.submitTimeoutMs ?? SUBMIT_TIMEOUT_MS;
   const pollTimeoutMs = options.pollTimeoutMs ?? POLL_TIMEOUT_MS;
@@ -518,7 +541,7 @@ export function channelAdapter(provider, secret, fetchImpl, options = {}) {
         signal: opts.signal ?? AbortSignal.timeout(contentTimeoutMs),
       };
       const first = await call(primary, reqOpts);
-      if (first.status !== 404 && first.status !== 405) return first;
+      if (provider === "888api" || (first.status !== 404 && first.status !== 405)) return first;
       await first.body?.cancel();
       const alt = taskPath(id) + "/content";
       if (new URL(alt).origin !== expectedOrigin)

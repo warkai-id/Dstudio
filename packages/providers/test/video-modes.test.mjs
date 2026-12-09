@@ -21,14 +21,24 @@ for(const model of profiles.filter(m=>m.provider==='hubmodel'))for(const mode of
 });
 for(const model of profiles.filter(m=>m.provider==='888api'))for(const mode of model.modes)test(`888API contract: ${model.id} / ${mode}`,async()=>{
  assert.equal(model.id,'HappyWan-720p');
+ assert.deepEqual(model.ratioOptions,['16:9','9:16','1:1','4:3','3:4']);
+ assert.equal(model.minDuration,2);
+ assert.equal(model.maxDuration,45);
  const input=request(model,mode),plan=compileVideo(input,id=>assets[id],{forDispatch:true}),sent=[];
- const a=channelAdapter('888api','dummy-888api-key-123',async(url,opts)=>{sent.push({url,...opts});return Response.json({task_id:'happywan-task-00001'});});
- await a.submit(plan);assert.equal(sent.length,1);assert.equal(sent[0].url,'https://888api.xin/v1/video/generations');assert.equal(sent[0].redirect,'manual');
+ const a=channelAdapter('888api','dummy-888api-key-123',async(url,opts)=>{sent.push({url,...opts});return Response.json({id:'happywan-task-00001'});});
+ await a.submit(plan);assert.equal(sent.length,1);assert.equal(sent[0].url,'https://888api.xin/v1/videos');assert.equal(sent[0].redirect,'manual');
  assert.equal(sent[0].headers.authorization,'Bearer dummy-888api-key-123');
- const body=JSON.parse(sent[0].body);assert.equal(body.model,'HappyWan-720p');assert.equal(body.prompt,input.prompt);assert.equal(body.duration,input.duration);assert.equal(body.aspect_ratio,input.ratio);assert.equal(body.resolution,'720p');
+ const body=JSON.parse(sent[0].body);assert.equal(body.model,'HappyWan-720p');assert.equal(body.prompt,input.prompt);assert.equal(body.seconds,input.duration);assert.equal(body.ratio,input.ratio);assert.equal(body.resolution,'720p');
+ assert.equal(body.duration,undefined);assert.equal(body.aspect_ratio,undefined);assert.equal(body.size,undefined);
  if(mode==='reference')assert.deepEqual(body.images,[assets.a.providerReference]);
  else assert.equal(body.images,undefined);
  assert.throws(()=>compileVideo({...input,model:'HappyWan-720p-XD'},id=>assets[id]),{code:'VIDEO_MODEL_NOT_DOCUMENTED'});
+ assert.throws(()=>compileVideo({...input,duration:1},id=>assets[id]),{code:'VIDEO_SETTINGS_UNSUPPORTED'});
+ assert.throws(()=>compileVideo({...input,duration:46},id=>assets[id]),{code:'VIDEO_SETTINGS_UNSUPPORTED'});
+ const long45=compileVideo({...input,mode:'reference',duration:45,assets:[{assetId:'v',role:'reference_video'},{assetId:'a1',role:'reference_audio'}]},id=>assets[id],{forDispatch:true});
+ assert.equal(long45.payload.seconds,45);
+ assert.deepEqual(long45.payload.videos,[assets.v.providerReference]);
+ assert.deepEqual(long45.payload.audios,[assets.a1.providerReference]);
 });
 test('unsupported modes/models/flags cannot be enabled by attaching a key',()=>{
  const input=request(profiles[0],'text_to_video');

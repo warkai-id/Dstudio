@@ -14,7 +14,7 @@ function sniff(bytes){
  if(bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return {kind:'image',mime:'image/png',ext:'png',max:10*1024*1024};
  if(bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff)return {kind:'image',mime:'image/jpeg',ext:'jpg',max:10*1024*1024};
  if(bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP')return {kind:'image',mime:'image/webp',ext:'webp',max:10*1024*1024};
- if(bytes.toString('ascii',4,8)==='ftyp'){const major=bytes.toString('ascii',8,12);if(['isom','iso2','mp41','mp42','avc1','M4V ','qt  '].includes(major))return {kind:'video',mime:'video/mp4',ext:'mp4',max:20*1024*1024};}
+ if(bytes.toString('ascii',4,8)==='ftyp'){const major=bytes.toString('ascii',8,12);if(major==='M4A ')return {kind:'audio',mime:'audio/mp4',ext:'m4a',max:15*1024*1024};if(['isom','iso2','mp41','mp42','avc1','M4V ','qt  '].includes(major))return {kind:'video',mime:'video/mp4',ext:'mp4',max:20*1024*1024};}
  if(bytes.toString('ascii',0,3)==='ID3'||(bytes[0]===0xff&&(bytes[1]&0xe0)===0xe0))return {kind:'audio',mime:'audio/mpeg',ext:'mp3',max:10*1024*1024};
  if(bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WAVE')return {kind:'audio',mime:'audio/wav',ext:'wav',max:10*1024*1024};
  throw new AssetValidationError('UNSUPPORTED_MEDIA_SIGNATURE');

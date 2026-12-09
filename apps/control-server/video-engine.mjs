@@ -99,7 +99,8 @@ async function channelCatalog(key,fresh=false){
   const cny=Number(price.unitPrice);
   if(!Number.isFinite(cny)||cny<=0)return null;
   if(price.basis==='per-submit')return Math.round(cny*IDR_PER_CNY);
-  const s=Math.min(30,Math.max(1,Math.floor(Number(seconds)||5)));
+  const maxSec=profiles.find(p=>p.id===model)?.maxDuration??30;
+  const s=Math.min(maxSec,Math.max(1,Math.floor(Number(seconds)||5)));
   return Math.round(cny*s*IDR_PER_CNY);
  }
  // Estimasi termurah job apa pun yang bisa jalan di route ini: model aktif
@@ -471,7 +472,7 @@ async function channelCatalog(key,fresh=false){
     const now=new Date().toISOString();
     const usesTeamPilot=Boolean(teamPilot&&provider==='hubmodel');
     const teamBudgetMode=Boolean(teamPilot&&provider==='888api');
-    const j={id:randomBytes(12).toString('hex'),ownerId,projectId,source,clipKey,intentHash,provider,model:plan.model,mode:plan.mode,actionId,requestHash:plan.requestHash,input:plan.input,teamPaidPilot:usesTeamPilot,teamBudgetMode,quote:managed&&!usesTeamPilot&&!teamBudgetMode?quote:0,createdAt:now,updatedAt:now,status:'waiting'};
+    const j={id:randomBytes(12).toString('hex'),ownerId,projectId,source,clipKey,intentHash,provider,model:plan.model,mode:plan.mode,duration:plan.input.duration,actionId,requestHash:plan.requestHash,input:plan.input,teamPaidPilot:usesTeamPilot,teamBudgetMode,quote:managed&&!usesTeamPilot&&!teamBudgetMode?quote:0,createdAt:now,updatedAt:now,status:'waiting'};
     // Dana yang ditahan = estimasi (videoCap di ledger = jumlah hold; ambang
     // overrun di settle ikut estimasi ini, bukan plafon — selisih biaya
     // aktual di atas estimasi masuk jalur approveOverrun admin yang sudah ada).

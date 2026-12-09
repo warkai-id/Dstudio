@@ -8,7 +8,10 @@ export function previzTargets() {
   return models
     .filter(
       (m) =>
-        m.maxDuration >= 1 && m.maxVideos > 0 && m.modes.includes("reference"),
+        m.provider === "hubmodel" &&
+        m.maxDuration >= 1 &&
+        m.maxVideos > 0 &&
+        m.modes.includes("reference"),
     )
     .map((m) => ({
       id: m.id,

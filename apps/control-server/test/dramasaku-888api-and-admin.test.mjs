@@ -22,16 +22,17 @@ const MODEL_S = 'seedance2.5-S（全参考）';
 const MODEL_R3 = 'Seedance2.5 · 720P（全参考）';
 const MODEL_HT = 'seedance-2.5-HT（满血·官链）';
 
-let cachedMp4 = null;
-async function tinyMp4(root) {
-  if (cachedMp4) return cachedMp4;
-  const out = join(root, 'sample-5s.mp4');
+const mp4Cache = new Map();
+async function tinyMp4(root, seconds = 5) {
+  if (mp4Cache.has(seconds)) return mp4Cache.get(seconds);
+  const out = join(root, `sample-${seconds}s.mp4`);
   execFileSync('ffmpeg', [
-    '-y', '-f', 'lavfi', '-i', 'color=c=black:s=160x288:d=5:r=10',
-    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out,
+    '-y', '-f', 'lavfi', '-i', `color=c=black:s=160x288:d=${seconds}:r=5`,
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out,
   ], { stdio: 'ignore' });
-  cachedMp4 = await readFile(out);
-  return cachedMp4;
+  const buf = await readFile(out);
+  mp4Cache.set(seconds, buf);
+  return buf;
 }
 
 function makeClient(base) {
@@ -88,15 +89,19 @@ test('888API HappyWan-720p (non-XD): separate key, separate funds, official GET 
       assert.equal(opts.headers?.authorization, 'Bearer ' + SECRET_HUB);
       return Response.json({ data: [{ id: MODEL_S }, { id: MODEL_R3 }] });
     }
-    if (u.origin === 'https://888api.xin' && u.pathname === '/v1/video/generations' && opts.method === 'POST') {
+    if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos' && opts.method === 'POST') {
       postCount++;
       assert.equal(opts.headers?.authorization, 'Bearer ' + SECRET_888);
       const body = JSON.parse(opts.body);
       assert.equal(body.model, HAPPYWAN_888API_ID);
-      assert.equal(body.duration, 5);
-      return Response.json({ task_id: 'task_888_no_url_001' });
+      assert.equal(body.seconds, 5);
+      assert.equal(body.ratio, '9:16');
+      assert.equal(body.resolution, '720p');
+      assert.equal(body.duration, undefined);
+      assert.equal(body.aspect_ratio, undefined);
+      return Response.json({ id: 'task_888_no_url_001', object: 'video', status: 'queued' });
     }
-    if (u.origin === 'https://888api.xin' && u.pathname === '/v1/video/generations/task_888_no_url_001' && opts.method === 'GET') {
+    if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos/task_888_no_url_001' && opts.method === 'GET') {
       assert.equal(opts.headers?.authorization, 'Bearer ' + SECRET_888);
       // Succeeded WITHOUT video URL -> engine must use official GET .../content on same Task ID!
       return Response.json({ id: 'task_888_no_url_001', status: 'completed', progress: 100 });
@@ -166,7 +171,8 @@ test('888API HappyWan-720p (non-XD): separate key, separate funds, official GET 
   assert.equal(preview.status, 200, JSON.stringify(preview.data));
   assert.equal(preview.data.provider, '888api');
   assert.equal(preview.data.budgetSufficient, true);
-  assert.equal(preview.data.estimateCny, '3.50');
+  assert.equal(preview.data.estimateCny, '1.40');
+  assert.equal(preview.data.estimate, Math.round(1.40 * 2742));
 
   // Submit HappyWan-720p
   const sub = await admin.call('/api/video/submit', 'POST', {
@@ -194,10 +200,10 @@ test('888API HappyWan-720p (non-XD): separate key, separate funds, official GET 
   assert.equal(contentCalls[0].origin, 'https://888api.xin');
   assert.equal(contentCalls[0].method, 'GET');
 
-  // Verify single debit on 888API (¥3.50 = Rp 9.597) and ZERO debit on Hubmodel
+  // Verify single debit on 888API (¥1.40 = Rp 3.839) and ZERO debit on Hubmodel
   const budgetAfter = (await admin.call('/api/team-budget')).data;
-  assert.equal(budgetAfter.providers['888api'].spentCny, '3.50');
-  assert.equal(budgetAfter.providers['888api'].remainingIdr, 50000 - Math.round(3.5 * 2742));
+  assert.equal(budgetAfter.providers['888api'].spentCny, '1.40');
+  assert.equal(budgetAfter.providers['888api'].remainingIdr, 50000 - Math.round(1.4 * 2742));
   assert.equal(budgetAfter.providers.hubmodel.spentCny, '0.00');
   assert.equal(budgetAfter.providers.hubmodel.remainingIdr, 0);
 
@@ -206,7 +212,7 @@ test('888API HappyWan-720p (non-XD): separate key, separate funds, official GET 
   const assets = (await admin.call('/api/seedance/assets')).data.assets;
   assert.equal(assets.filter((a) => a.generatedJobId === jobId).length, 1, 'Single saved MP4 asset');
   const budgetAfterRecheck = (await admin.call('/api/team-budget')).data;
-  assert.equal(budgetAfterRecheck.providers['888api'].spentCny, '3.50', 'Zero double debit');
+  assert.equal(budgetAfterRecheck.providers['888api'].spentCny, '1.40', 'Zero double debit');
 
   // Verify playable & downloadable via /api/video/jobs/:id/media
   const mediaRes = await admin.call(`/api/video/jobs/${jobId}/media?download=1`);
@@ -233,7 +239,7 @@ test('GET .../content redirect strips Authorization header on CDN hop and blocks
     channelFetch: async (url, opts = {}) => {
       seen.push({ url, auth: opts.headers?.authorization || null, method: opts.method || 'GET' });
       const u = new URL(url);
-      if (u.origin === 'https://888api.xin' && u.pathname === '/v1/video/generations/task_redir_ok') {
+      if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos/task_redir_ok') {
         return Response.json({ status: 'completed' });
       }
       if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos/task_redir_ok/content') {
@@ -264,7 +270,7 @@ test('GET .../content redirect strips Authorization header on CDN hop and blocks
     channelFetch: async (url) => {
       const u = new URL(url);
       if (u.origin === 'https://attacker.evil') { attackerTouched = true; throw new Error('LEAKED'); }
-      if (u.pathname === '/v1/video/generations/task_redir_bad') return Response.json({ status: 'completed' });
+      if (u.pathname === '/v1/videos/task_redir_bad') return Response.json({ status: 'completed' });
       if (u.pathname === '/v1/videos/task_redir_bad/content') {
         return new Response(null, { status: 302, headers: { location: 'https://attacker.evil/steal.mp4' } });
       }
@@ -591,4 +597,184 @@ test('UI contract: Video Studio first/default, hidden studios non-destructive, I
   assert.match(ui, /id="admin-budget-kind"/);
   assert.match(ui, /id="admin-budget-reason"/);
   assert.match(ui, /id="admin-budget-history"/);
+
+  // No stale "Lokal Internal" label visible in UI; UI estimate matches official ¥0.28/s (2–45s)
+  assert.doesNotMatch(ui, /Lokal Internal/);
+  assert.match(appJs, /'HappyWan-720p':\{basis:'per-second',tiers:\{'720p':0\.28\},minDuration:2,maxDuration:45\}/);
+});
+
+test('888API HappyWan-720p official docs: 45s output + 30s reference video in payload.videos -> POST /v1/videos -> GET /v1/videos/{id}/content -> single debit ¥12.60 (Rp34.549)', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'ds-hw-45s-30s-'));
+  const mp4_30s = await tinyMp4(root, 30);
+  const mp4_45s = await tinyMp4(root, 45);
+  const SECRET_888 = 'mock-888-45s-secret';
+  let capturedPayload = null;
+  let postCalls = 0;
+
+  const mockFetch = async (url, opts = {}) => {
+    const u = new URL(url);
+    if (u.origin === 'https://888api.xin' && u.pathname === '/v1/models') {
+      return Response.json({ data: [{ id: HAPPYWAN_888API_ID }] });
+    }
+    if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos' && opts.method === 'POST') {
+      postCalls++;
+      capturedPayload = JSON.parse(opts.body);
+      return Response.json({ id: 'task_hw_45s_001', object: 'video', status: 'queued' });
+    }
+    if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos/task_hw_45s_001' && opts.method === 'GET') {
+      return Response.json({ id: 'task_hw_45s_001', status: 'completed', progress: 100 });
+    }
+    if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos/task_hw_45s_001/content' && opts.method === 'GET') {
+      assert.equal(opts.headers?.authorization, 'Bearer ' + SECRET_888);
+      return new Response(mp4_45s, { status: 200, headers: { 'content-type': 'video/mp4', 'content-length': String(mp4_45s.length) } });
+    }
+    throw new Error('UNEXPECTED_45S_REQUEST ' + opts.method + ' ' + url);
+  };
+
+  const port = 51100 + Math.floor(Math.random() * 500);
+  const app = createLocalConsole({
+    port,
+    internalTeam: true,
+    managedVideo: true,
+    videoEnabled: true,
+    videoCapabilityVerified: true,
+    readOnlyEnabled: true,
+    htPilotEnabled: true,
+    publicOrigin: 'https://studio-mock.example.com',
+    adminToken: 'admin-45s-test-token-12345678',
+    vaultKey: randomBytes(32).toString('base64'),
+    vaultFile: join(root, 'vault.enc'),
+    channelMediaHosts: { '888api': ['cdn888.example.com'] },
+    keyTestFetchImpl: mockFetch,
+    channelFetch: mockFetch,
+    videoFetchImpl: mockFetch,
+  });
+  await app.listen();
+  t.after(async () => {
+    await new Promise((r) => app.server.close(r));
+    await app.videoEngine.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const base = `http://127.0.0.1:${port}`;
+  const admin = makeClient(base);
+  assert.equal((await admin.login('admin-45s-test-token-12345678')).status, 200);
+
+  // Add 888API key and allocate Rp 50.000
+  const k888 = await admin.call('/api/key-pools', 'POST', { group: 'video', provider: '888api', label: '888 45s', secret: SECRET_888 });
+  assert.equal(k888.status, 201);
+  assert.equal((await admin.call('/api/key-pools/test', 'POST', { keyId: k888.data.key.id })).status, 200);
+  assert.equal((await admin.call('/api/team-budget/allocate', 'POST', { provider: '888api', amountIdr: 50000, reason: 'Uji output 45 detik' })).status, 200);
+
+  // Upload a 30-second reference MP4 video, inspect it, and bind a public HTTPS URL
+  const loginRes = await fetch(base + '/api/login', { method: 'POST', headers: { origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ token: 'admin-45s-test-token-12345678' }) });
+  const cookie = loginRes.headers.get('set-cookie').split(';')[0];
+  const { csrf } = await loginRes.json();
+  const up = await fetch(base + '/api/seedance/assets', {
+    method: 'POST',
+    headers: { origin: base, cookie, 'x-dramasaku-csrf': csrf, 'content-type': 'application/octet-stream', 'x-asset-name': 'motion-30s.mp4' },
+    body: mp4_30s,
+  });
+  assert.equal(up.status, 201);
+  const videoAssetId = (await up.json()).asset.id;
+  const insp = await admin.call(`/api/seedance/assets/${videoAssetId}/inspect`, 'POST', {});
+  assert.equal(insp.status, 200);
+  assert.ok(insp.data.asset.durationSeconds >= 29.5 && insp.data.asset.durationSeconds <= 30.5);
+  const bind = await admin.call(`/api/seedance/assets/${videoAssetId}/reference`, 'POST', { reference: 'https://cdn888.example.com/motion-30s.mp4' });
+  assert.equal(bind.status, 200);
+
+  // Preview 45-second output with 30-second video reference -> ¥12.60 = Rp34.549
+  const input = {
+    model: HAPPYWAN_888API_ID,
+    mode: 'reference',
+    prompt: 'Lanjutkan aksi @video1 selama 45 detik penuh.',
+    ratio: '4:3',
+    resolution: '720p',
+    duration: 45,
+    assets: [{ assetId: videoAssetId, role: 'reference_video' }],
+  };
+  const prev = await admin.call('/api/video/preview', 'POST', input);
+  assert.equal(prev.status, 200, JSON.stringify(prev.data));
+  assert.equal(prev.data.estimateCny, '12.60');
+  assert.equal(prev.data.estimate, 34549);
+
+  // Submit -> pump -> check -> ready
+  const sub = await admin.call('/api/video/submit', 'POST', {
+    input,
+    consent: 'I_ACCEPT_PROVIDER_CHARGES',
+    actionId: 'act-hw-45s-30s-0001',
+    expectedQuote: prev.data.estimate,
+    expectedRequestHash: prev.data.requestHash,
+  });
+  assert.equal(sub.status, 201, JSON.stringify(sub.data));
+  await app.videoEngine.pump();
+  const ready = await app.videoEngine.check(sub.data.job.id);
+  assert.equal(ready.status, 'ready');
+  assert.equal(postCalls, 1);
+
+  // Verify exact official payload fields sent to POST /v1/videos (including videos array!)
+  assert.deepEqual(capturedPayload, {
+    model: HAPPYWAN_888API_ID,
+    prompt: input.prompt,
+    seconds: 45,
+    resolution: '720p',
+    ratio: '4:3',
+    videos: ['https://cdn888.example.com/motion-30s.mp4'],
+  });
+
+  // Verify single debit of ¥12.60 (Rp34.549) on 888API; Hubmodel untouched
+  const b = (await admin.call('/api/team-budget')).data;
+  assert.equal(b.providers['888api'].spentCny, '12.60');
+  assert.equal(b.providers['888api'].remainingIdr, 50000 - 34549);
+  assert.equal(b.providers.hubmodel.spentCny, '0.00');
+});
+
+test('888API HappyWan-720p attachment limits: 50 images / 10 videos / 10 audios, clips 2–45s, separate 45s totals per category', () => {
+  const store = new Map();
+  for (let i = 1; i <= 51; i++) store.set(`img${i}`, { id: `img${i}`, kind: 'image', sha256: '1'.repeat(64), bytes: 100_000, providerReference: `https://cdn888.example.com/i${i}.png` });
+  for (let i = 1; i <= 11; i++) store.set(`vid${i}`, { id: `vid${i}`, kind: 'video', inspected: true, sha256: '2'.repeat(64), bytes: 500_000, durationSeconds: 4, providerReference: `https://cdn888.example.com/v${i}.mp4` });
+  for (let i = 1; i <= 11; i++) store.set(`aud${i}`, { id: `aud${i}`, kind: 'audio', inspected: true, mime: 'audio/mpeg', sha256: '3'.repeat(64), bytes: 200_000, durationSeconds: 4, providerReference: `https://cdn888.example.com/a${i}.mp3` });
+  store.set('vid30', { id: 'vid30', kind: 'video', inspected: true, sha256: '4'.repeat(64), bytes: 10_000_000, durationSeconds: 30, providerReference: 'https://cdn888.example.com/v30.mp4' });
+  store.set('vid15', { id: 'vid15', kind: 'video', inspected: true, sha256: '5'.repeat(64), bytes: 5_000_000, durationSeconds: 15, providerReference: 'https://cdn888.example.com/v15.mp4' });
+  store.set('vid16', { id: 'vid16', kind: 'video', inspected: true, sha256: '6'.repeat(64), bytes: 5_000_000, durationSeconds: 16, providerReference: 'https://cdn888.example.com/v16.mp4' });
+  store.set('vidShort', { id: 'vidShort', kind: 'video', inspected: true, sha256: '7'.repeat(64), bytes: 100_000, durationSeconds: 1.5, providerReference: 'https://cdn888.example.com/v1.mp4' });
+  store.set('vid46', { id: 'vid46', kind: 'video', inspected: true, sha256: '8'.repeat(64), bytes: 10_000_000, durationSeconds: 46, providerReference: 'https://cdn888.example.com/v46.mp4' });
+  store.set('aud30', { id: 'aud30', kind: 'audio', inspected: true, mime: 'audio/wav', sha256: '9'.repeat(64), bytes: 2_000_000, durationSeconds: 30, providerReference: 'https://cdn888.example.com/a30.wav' });
+  store.set('aud15', { id: 'aud15', kind: 'audio', inspected: true, mime: 'audio/mp4', sha256: 'a'.repeat(64), bytes: 1_000_000, durationSeconds: 15, providerReference: 'https://cdn888.example.com/a15.m4a' });
+  store.set('aud16', { id: 'aud16', kind: 'audio', inspected: true, mime: 'audio/mpeg', sha256: 'b'.repeat(64), bytes: 1_000_000, durationSeconds: 16, providerReference: 'https://cdn888.example.com/a16.mp3' });
+  store.set('audShort', { id: 'audShort', kind: 'audio', inspected: true, mime: 'audio/mpeg', sha256: 'c'.repeat(64), bytes: 50_000, durationSeconds: 1.5, providerReference: 'https://cdn888.example.com/a1.mp3' });
+  const resolve = (id) => store.get(id);
+  const baseReq = (assets, duration = 5) => ({ model: HAPPYWAN_888API_ID, mode: 'reference', prompt: 'Tes batas lampiran HappyWan.', ratio: '3:4', resolution: '720p', duration, assets });
+
+  // 50 images OK; 51 images rejected
+  const p50 = compileVideo(baseReq(Array.from({ length: 50 }, (_, i) => ({ assetId: `img${i + 1}`, role: 'reference_image' }))), resolve, { forDispatch: true });
+  assert.equal(p50.payload.images.length, 50);
+  assert.throws(() => compileVideo(baseReq(Array.from({ length: 51 }, (_, i) => ({ assetId: `img${i + 1}`, role: 'reference_image' }))), resolve), { code: 'REF_LIMIT' });
+
+  // 10 videos (40s total) OK; 11 videos rejected
+  assert.equal(compileVideo(baseReq(Array.from({ length: 10 }, (_, i) => ({ assetId: `vid${i + 1}`, role: 'reference_video' }))), resolve, { forDispatch: true }).payload.videos.length, 10);
+  assert.throws(() => compileVideo(baseReq(Array.from({ length: 11 }, (_, i) => ({ assetId: `vid${i + 1}`, role: 'reference_video' }))), resolve), { code: 'REF_LIMIT' });
+
+  // 10 audios (40s total) OK; 11 audios rejected
+  assert.equal(compileVideo(baseReq(Array.from({ length: 10 }, (_, i) => ({ assetId: `aud${i + 1}`, role: 'reference_audio' }))), resolve, { forDispatch: true }).payload.audios.length, 10);
+  assert.throws(() => compileVideo(baseReq(Array.from({ length: 11 }, (_, i) => ({ assetId: `aud${i + 1}`, role: 'reference_audio' }))), resolve), { code: 'REF_LIMIT' });
+
+  // Separate 45s totals: 30s+15s video AND 30s+15s audio simultaneously in one request -> OK!
+  const combo = compileVideo(baseReq([
+    { assetId: 'vid30', role: 'reference_video' },
+    { assetId: 'vid15', role: 'reference_video' },
+    { assetId: 'aud30', role: 'reference_audio' },
+    { assetId: 'aud15', role: 'reference_audio' },
+  ], 5), resolve, { forDispatch: true });
+  assert.deepEqual(combo.payload.videos, ['https://cdn888.example.com/v30.mp4', 'https://cdn888.example.com/v15.mp4']);
+  assert.deepEqual(combo.payload.audios, ['https://cdn888.example.com/a30.wav', 'https://cdn888.example.com/a15.m4a']);
+
+  // Video total 46s > 45s rejected; Audio total 46s > 45s rejected
+  assert.throws(() => compileVideo(baseReq([{ assetId: 'vid30', role: 'reference_video' }, { assetId: 'vid16', role: 'reference_video' }]), resolve), { code: 'STUDIO_VIDEO_TOTAL_DURATION' });
+  assert.throws(() => compileVideo(baseReq([{ assetId: 'aud30', role: 'reference_audio' }, { assetId: 'aud16', role: 'reference_audio' }]), resolve), { code: 'STUDIO_AUDIO_TOTAL_DURATION' });
+
+  // Clip < 2s or > 45s rejected
+  assert.throws(() => compileVideo(baseReq([{ assetId: 'vidShort', role: 'reference_video' }]), resolve), { code: 'VIDEO_REF_CLIP_DURATION_OUT_OF_RANGE' });
+  assert.throws(() => compileVideo(baseReq([{ assetId: 'vid46', role: 'reference_video' }]), resolve), { code: 'VIDEO_REF_CLIP_DURATION_OUT_OF_RANGE' });
+  assert.throws(() => compileVideo(baseReq([{ assetId: 'audShort', role: 'reference_audio' }]), resolve), { code: 'AUDIO_REF_CLIP_DURATION_OUT_OF_RANGE' });
 });
