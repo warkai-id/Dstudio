@@ -24,13 +24,13 @@ import {createLocalTtsEngine} from './tts-engine.mjs';
 import {keyOnboardingInput} from './key-onboarding.mjs';
 import {createProviderConnectionTester} from './provider-connection.mjs';
 import {referenceDelivery} from './reference-delivery.mjs';
-import {profiles,routedModelId,compileVideo,resolveVideoPayloadShape,HAPPYWAN_888API_ID} from '../../packages/providers/src/video-routes.mjs';
+import {profiles,candidateProfiles,routedModelId,compileVideo,resolveVideoPayloadShape,HAPPYWAN_888API_ID} from '../../packages/providers/src/video-routes.mjs';
 import {modelProvider} from './video-control.mjs';
 import {createStudioCapabilities,isLlmModel} from './studio-capabilities.mjs';
 import {openCredits} from './credit-ledger.mjs';
 import {evaluateAutoApprove,autoApproveReasonText,autoApproveFundReason} from './auto-approve.mjs';
 import {videoCatalog} from '../../packages/providers/src/video-plan.mjs';
-import {modelShortInfo,hubmodelVideoPrice,hubmodelPricingContract,IDR_PER_CNY} from './operator-view.mjs';
+import {modelShortInfo,hubmodelVideoPrice,hubmodelPricingContract,hubmodelPricingCardEstimate,IDR_PER_CNY} from './operator-view.mjs';
 import {IMAGE_MODELS} from '../../packages/providers/src/image-plan.mjs';
 import {createImageEngine} from './image-engine.mjs';
 import {testVideoLocally} from './video-local-test.mjs';
@@ -128,11 +128,13 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   const age=check?Date.now()-Date.parse(check.checkedAt):Infinity;
   const hubModels=await activeKeyModels(hubKey,'hubmodel');
   const api888Models=await activeKeyModels(api888Key,'888api');
+  const hubCandidates=hubKey?(await videoEngine.channelCandidateModels('hubmodel').catch(()=>[])).map(c=>c.id):[];
+  const htCatalogPresent=hubCandidates.includes(HT_PILOT_MODEL);
   const supportedModels=[...new Set([...hubModels,...api888Models])];
   const api888CatalogReady=Boolean(api888Key&&api888Models.length>0);
   const catalogReady=htPilotEnabled?Boolean((hubKey&&hubModels.length>0)||api888CatalogReady):Boolean(check?.state==='connected'&&age>=0&&age<=300_000&&hasPilotModelInCheck(check));
   const base=hubmodelPaidControl({catalogReady,mediaHostsReady:Boolean(channelMediaHosts.hubmodel?.length||channelMediaHosts['888api']?.length),separateMediaOrigin:dedicatedMediaHost||htPilotEnabled});
-  if(!paidPilot)return {...base,configured:false,api888CatalogReady,availableModelsByProvider:{hubmodel:hubModels,'888api':api888Models}};
+  if(!paidPilot)return {...base,configured:false,api888CatalogReady,htCatalogPresent,candidateModels:hubCandidates,availableModelsByProvider:{hubmodel:hubModels,'888api':api888Models}};
   const allocation=paidPilot.snapshot();
   const blockers=base.blockers.filter(code=>!['HUBMODEL_WALLET_UNVERIFIED','HUBMODEL_PRICING_CONTRACT_PENDING','HUBMODEL_DEBIT_CONTRACT_UNVERIFIED','OWNER_CANARY_APPROVAL_PENDING'].includes(code));
   const minHubCents=htPilotEnabled&&hubModels.length?Math.min(...hubModels.map(id=>modelCostCents(id,5)??activePilotCents)):activePilotCents;
@@ -142,7 +144,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   if(!(hubBudgetOk||api888BudgetOk))blockers.push('PILOT_BUDGET_REQUIRED');
   if(allocation.pending)blockers.push('PILOT_PREVIOUS_RECEIPT_PENDING');
   const enabled=htPilotEnabled?Boolean(!blockers.length&&(hubKey||api888Key)):Boolean(catalogReady&&hubKey?.id===paidPilot.armKey());
-  return {...base,...allocation,enabled,autoArmed:htPilotEnabled,api888CatalogReady,availableModels:supportedModels,availableModelsByProvider:{hubmodel:hubModels,'888api':api888Models},configured:true,canEnable:!blockers.length,blockers,receipt:paidPilot.latestReceipt(),walletVerified:false};
+  return {...base,...allocation,enabled,autoArmed:htPilotEnabled,api888CatalogReady,htCatalogPresent,candidateModels:hubCandidates,availableModels:supportedModels,availableModelsByProvider:{hubmodel:hubModels,'888api':api888Models},configured:true,canEnable:!blockers.length,blockers,receipt:paidPilot.latestReceipt(),walletVerified:false};
  };
 
  const seedance=createSeedanceLocalStore({root:assetRoot||resolve(dirname(vaultFile),'seedance-assets')});
@@ -763,7 +765,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
    }
    if(req.method==='GET'&&p==='/api/video/catalog')return send(200,catalogWithShortInfo());
    if(req.method==='POST'&&p==='/api/video/preview'){const input=await inspectInput(await readJson(100000));if(managedVideo){const plan=await videoEngine.prepare(input,videoAsset);return send(200,{...plan,quote:videoEngine.control().routes.find(r=>r.id===plan.provider)?.quote,estimate:videoEngine.estimateFor(plan.provider,plan.model,plan.input.duration)});}return send(200,compileVideo(input,id=>seedance.resolveAsset(id)));}
-   if(req.method==='POST'&&p==='/api/video/test'){const input=await inspectInput(await readJson(100000));if(internalTeam){const plan=compileVideo(input,id=>seedance.resolveAsset(id),{payloadShape:resolveVideoPayloadShape()});const estimate=videoEngine.estimateFor(plan.provider,plan.model,plan.input.duration);const estCents=modelCostCents(plan.model,plan.input.duration);return send(200,{plan:{mode:plan.mode,model:plan.model,provider:plan.provider,duration:plan.input.duration,ratio:plan.input.ratio,resolution:plan.input.resolution,missingReferences:plan.missingReferences},estimate,estimateCny:estCents!=null?(estCents/100).toFixed(2):null,promptChars:[...plan.input.prompt].length,promptMaxChars:profiles.find(m=>m.id===plan.model)?.promptMaxChars??20000,checks:['Prompt, pengaturan dan referensi lokal valid'],outboundRequests:0,paidCalls:0,liveVerified:false});}if(managedVideo&&(profiles.some(m=>m.id===input.model)||input.model==='dramasaku-seedance-2.5')){const plan=await videoEngine.prepare(input,videoAsset);return send(200,{plan,checks:['contract'],outboundRequests:0});}return send(200,await testVideoLocally(input,seedance));}
+   if(req.method==='POST'&&p==='/api/video/test'){const input=await inspectInput(await readJson(100000));if(internalTeam){const plan=compileVideo(input,id=>seedance.resolveAsset(id),{payloadShape:resolveVideoPayloadShape()});const profile=profiles.find(m=>m.id===plan.model)??candidateProfiles.find(m=>m.id===plan.model);const cardEst=hubmodelPricingCardEstimate(plan.model,plan.input.resolution,plan.input.duration);const estimate=videoEngine.estimateFor(plan.provider,plan.model,plan.input.duration)??cardEst?.idrEstimate??null;const estCents=modelCostCents(plan.model,plan.input.duration);const estimateCny=estCents!=null?(estCents/100).toFixed(2):(cardEst?cardEst.cny.toFixed(2):null);const testedBounds=plan.model===HT_PILOT_MODEL?{resolution:'480p',duration:5,ratio:'9:16',verifiedDebitCny:'1.50',withinVerifiedBound:plan.input.resolution==='480p'&&plan.input.duration===5&&plan.input.ratio==='9:16'}:null;return send(200,{plan:{mode:plan.mode,model:plan.model,provider:plan.provider,duration:plan.input.duration,ratio:plan.input.ratio,resolution:plan.input.resolution,missingReferences:plan.missingReferences},estimate,estimateCny,promptChars:[...plan.input.prompt].length,promptMaxChars:profile?.promptMaxChars??20000,testedBounds,checks:['Prompt, pengaturan dan referensi lokal valid'],outboundRequests:0,paidCalls:0,liveVerified:false});}if(managedVideo&&(profiles.some(m=>m.id===input.model)||input.model==='dramasaku-seedance-2.5')){const plan=await videoEngine.prepare(input,videoAsset);return send(200,{plan,checks:['contract'],outboundRequests:0});}return send(200,await testVideoLocally(input,seedance));}
    if(req.method==='GET'&&p==='/api/video/drafts'){const projectId=await currentProject(),jobs=seedance.listJobs().filter(j=>!j.projectId||j.projectId===projectId);return send(200,{jobs:jobs.filter(j=>j.provider==='hubmodel'),legacyJobs:jobs.filter(j=>j.provider!=='hubmodel')});}
    if(req.method==='POST'&&p==='/api/video/drafts'){const input=await inspectInput(await readJson(100000));return send(201,await seedance.createJob(input,{provider:'hubmodel',projectId:await currentProject()}));}
    if(req.method==='GET'&&/^\/api\/video\/drafts\/[a-f0-9]{24}$/.test(p)){const job=await seedance.getJob(p.split('/')[4]);if(job.provider!=='hubmodel')return fail(404,'JOB_NOT_FOUND');return send(200,{job});}

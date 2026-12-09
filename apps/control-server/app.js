@@ -400,7 +400,7 @@ function sdRemoveAttachment(id){
  sdRemapPromptTags(before);
  sdRenderAssets();sdInvalidate();
 }
-function sdUsesStudioVideoBudget(){return ['Seedance2.5 · 720P（全参考）','seedance2.5-S（全参考）','HT-2.5（满血·官链）','dramasaku-seedance-2.5'].includes(sdCurrent()?.id)||$('sd-model').value==='dramasaku-seedance-2.5';}
+function sdUsesStudioVideoBudget(){return ['Seedance2.5 · 720P（全参考）','seedance2.5-S（全参考）','HT-2.5（满血·官链）','seedance-2.5-HT（满血·官链）','dramasaku-seedance-2.5'].includes(sdCurrent()?.id)||$('sd-model').value==='dramasaku-seedance-2.5';}
 function sdIsHappyWan(model=sdCurrent()){return model?.id==='HappyWan-720p';}
 function sdHappyWanCheck(items){
  const model=sdCurrent();
