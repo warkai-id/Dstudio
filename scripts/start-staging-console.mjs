@@ -1,6 +1,6 @@
 /**
  * Linux / Coolify staging entrypoint for Dramasaku Studio (f14f694 baseline).
- * Paid calls remain strictly OFF (internalTeam: true, HUBMODEL_WALLET_UNVERIFIED).
+ * Paid video requires an explicitly configured staging route.
  * Requires persistent DRAMASAKU_DATA_DIR, secret manager credentials, exact HTTPS
  * DRAMASAKU_PUBLIC_ORIGIN, and unique admin password provisioned before listen.
  */
@@ -11,7 +11,7 @@ try{
  instance=await startStagingConsole({env:process.env});
  // Clear one-time bootstrap password from process env immediately after provisioning.
  delete process.env.DRAMASAKU_INITIAL_TEAM_PASSWORD;
- console.log('DRAMASAKU STAGING CONSOLE READY (HUBMODEL + 888API CATALOG READY · PAID OFF)');
+ console.log('DRAMASAKU STAGING CONSOLE READY');
  console.log(`Bind: http://${instance.config.host}:${instance.config.port}`);
  console.log(`Public origin: ${instance.config.publicOrigin}`);
  console.log(`Data dir: ${instance.config.dataDir}`);
@@ -19,7 +19,7 @@ try{
  console.log(instance.admin.provisioned
   ?'Admin password: provisioned from DRAMASAKU_INITIAL_TEAM_PASSWORD (remove that env var after first boot).'
   :'Admin password: using existing persisted hash in data volume.');
- console.log('Paid generation: OFF at startup; see Admin readiness for the optional single-job test.');
+ console.log(instance.config.staging888Paid?'888API staging video enabled; catalog, budget and consent still apply.':'888API staging paid video disabled.');
 }catch(error){
  console.error(`Staging console refused to start: ${error.message}`);
  process.exit(1);

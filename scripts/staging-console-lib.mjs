@@ -81,7 +81,8 @@ export function parseStagingEnv(env=process.env){
    throw Error('DRAMASAKU_888API_MEDIA_HOSTS requires exact DNS hostnames');
   }
  }
- const staging888Paid=env.DRAMASAKU_STAGING_888API_PAID==='1'&&env.STUDIO_OFFLINE==='0';
+ const staging888Paid=env.DRAMASAKU_STAGING_888API_PAID==='1'&&env.STUDIO_OFFLINE==='0'&&
+  (!env.DRAMASAKU_STAGING_888API_ORIGIN||env.DRAMASAKU_STAGING_888API_ORIGIN===publicOrigin);
  if(staging888Paid&&(!referenceMediaOrigin||!api888Hosts.includes('888api.xin'))){
   throw Error('888API staging requires a dedicated reference origin and the documented 888api.xin download host');
  }

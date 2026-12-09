@@ -1,4 +1,4 @@
-# Dramasaku Studio — Linux / Coolify Staging Image (baseline f14f694, paid OFF)
+# Dramasaku Studio — Linux / Coolify Staging Image
 FROM node:22-bookworm-slim
 
 RUN apt-get update \
@@ -22,7 +22,10 @@ ENV NODE_ENV=production \
     PORT=4184 \
     DRAMASAKU_DATA_DIR=/data \
     DRAMASAKU_CONTAINER_BIND=1 \
-    STUDIO_OFFLINE=1
+    STUDIO_OFFLINE=0 \
+    DRAMASAKU_STAGING_888API_PAID=1 \
+    DRAMASAKU_STAGING_888API_ORIGIN=https://studio-stg.zetalgo.com \
+    DRAMASAKU_888API_MEDIA_HOSTS=888api.xin
 
 VOLUME ["/data"]
 EXPOSE 4184

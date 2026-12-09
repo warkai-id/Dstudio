@@ -78,6 +78,7 @@ test('staging 888API opt-in is off by default and requires its official media ho
  assert.throws(()=>parseStagingEnv({...media,DRAMASAKU_888API_MEDIA_HOSTS:'example.com'}),/888api.xin/);
  assert.equal(parseStagingEnv({...media,DRAMASAKU_888API_MEDIA_HOSTS:'888api.xin'}).staging888Paid,true);
  assert.equal(parseStagingEnv({...media,DRAMASAKU_888API_MEDIA_HOSTS:'888api.xin'}).teamPilotEnabled,false);
+ assert.equal(parseStagingEnv({...media,DRAMASAKU_888API_MEDIA_HOSTS:'888api.xin',DRAMASAKU_STAGING_888API_ORIGIN:'https://studio-stg.zetalgo.com'}).staging888Paid,false);
 });
 
 test('staging launcher refuses bootstrap 654321 or missing initial admin password before listen',async()=>{
