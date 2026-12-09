@@ -9,7 +9,7 @@ const assets={
  a1:{id:'a1',kind:'audio',mime:'audio/mpeg',sha256:'4'.repeat(64),durationSeconds:4,providerReference:'https://cdn.example.com/sound.mp3'}
 };
 function request(model,mode){return {model:model.id,mode,prompt:'A camera slowly follows the subject.',ratio:model.ratioOptions[0],resolution:model.resolutions[0],duration:Math.max(5,model.minDuration),assets:mode==='text_to_video'?[]:[{assetId:'a',role:'reference_image'}]};}
-for(const model of profiles)for(const mode of model.modes)test(`Hubmodel contract: ${model.id} / ${mode}`,async()=>{
+for(const model of profiles.filter(m=>m.provider==='hubmodel'))for(const mode of model.modes)test(`Hubmodel contract: ${model.id} / ${mode}`,async()=>{
  const input=request(model,mode),plan=compileVideo(input,id=>assets[id],{forDispatch:true}),sent=[];
  const a=channelAdapter('hubmodel','dummy-no-real-key-123',async(url,opts)=>{sent.push({url,...opts});return Response.json({task_id:'contract-task-00001'});});
  await a.submit(plan);assert.equal(sent.length,1);assert.equal(sent[0].url,'https://huatianli.cc/v1/video/generations');assert.equal(sent[0].redirect,'manual');
@@ -18,6 +18,17 @@ for(const model of profiles)for(const mode of model.modes)test(`Hubmodel contrac
  assert.ok(!('seconds' in body));assert.equal(body.duration,input.duration);assert.equal(body.aspect_ratio,input.ratio);if(model.id==='Seedance2.5 · 720P（全参考）')assert.equal(body.resolution,undefined);else assert.equal(body.resolution,input.resolution);
  assert.ok(!Object.keys(body).some(k=>k.endsWith('_refs')));
  if(mode==='reference'){assert.deepEqual(body.content.map(c=>c.type),['image_url']);assert.equal(body.content[0].image_url.url,assets.a.providerReference);}
+});
+for(const model of profiles.filter(m=>m.provider==='888api'))for(const mode of model.modes)test(`888API contract: ${model.id} / ${mode}`,async()=>{
+ assert.equal(model.id,'HappyWan-720p');
+ const input=request(model,mode),plan=compileVideo(input,id=>assets[id],{forDispatch:true}),sent=[];
+ const a=channelAdapter('888api','dummy-888api-key-123',async(url,opts)=>{sent.push({url,...opts});return Response.json({task_id:'happywan-task-00001'});});
+ await a.submit(plan);assert.equal(sent.length,1);assert.equal(sent[0].url,'https://888api.xin/v1/video/generations');assert.equal(sent[0].redirect,'manual');
+ assert.equal(sent[0].headers.authorization,'Bearer dummy-888api-key-123');
+ const body=JSON.parse(sent[0].body);assert.equal(body.model,'HappyWan-720p');assert.equal(body.prompt,input.prompt);assert.equal(body.duration,input.duration);assert.equal(body.aspect_ratio,input.ratio);assert.equal(body.resolution,'720p');
+ if(mode==='reference')assert.deepEqual(body.images,[assets.a.providerReference]);
+ else assert.equal(body.images,undefined);
+ assert.throws(()=>compileVideo({...input,model:'HappyWan-720p-XD'},id=>assets[id]),{code:'VIDEO_MODEL_NOT_DOCUMENTED'});
 });
 test('unsupported modes/models/flags cannot be enabled by attaching a key',()=>{
  const input=request(profiles[0],'text_to_video');
@@ -101,7 +112,12 @@ test('Hubmodel POST tolerates slow ACK longer than poll timeout without aborting
  let timeoutPostCalls = 0;
  const hangingAdapter = channelAdapter('hubmodel', 'dummy-no-real-key-123', (url, opts) => new Promise((_, reject) => {
   if (opts.method === 'POST') timeoutPostCalls++;
-  opts.signal?.addEventListener('abort', () => reject(opts.signal.reason), { once: true });
+  // Ref'd keepalive timer prevents Node 22 event loop from exiting early while AbortSignal.timeout's unref'd timer is pending.
+  const keepalive = setTimeout(() => {}, 500);
+  opts.signal?.addEventListener('abort', () => {
+   clearTimeout(keepalive);
+   reject(opts.signal.reason);
+  }, { once: true });
  }), { submitTimeoutMs: 40, pollTimeoutMs: 20 });
 
  await assert.rejects(

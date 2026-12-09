@@ -28,6 +28,7 @@ const hubRoute3Id = "Seedance2.5 · 720P（全参考）";
 const hubLanchiBId = "seedance-2.5 · 720P · 澜驰B(¥7.5)";
 export const HT25_OFFICIAL_CHAIN_ID = "HT-2.5（满血·官链）";
 export const HT25_OFFICIAL_CHAIN_LIVE_ID = "seedance-2.5-HT（满血·官链）";
+export const HAPPYWAN_888API_ID = "HappyWan-720p";
 export const profiles = [
   // Batas prompt per exact model:
   // - seedance2.5-S（全参考）: TERVERIFIKASI 8.000 karakter (bukti tes Aragi:
@@ -77,6 +78,24 @@ export const profiles = [
     ratioOptions: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"],
     referenceAudioFormats: ["audio/mpeg"],
   },
+  // Tepat satu rute 888API: HappyWan-720p biasa (BUKAN XD), terpisah penuh dari Hubmodel.
+  {
+    ...base,
+    id: HAPPYWAN_888API_ID,
+    label: "HappyWan 720p",
+    provider: "888api",
+    promptMaxChars: 8000,
+    promptLimitVerified: false,
+    promptLimitSource: "app",
+    maxImages: 10,
+    maxVideos: 0,
+    maxAudios: 0,
+    minDuration: 5,
+    maxDuration: 15,
+    resolutions: ["720p"],
+    ratioOptions: ["9:16", "16:9", "1:1"],
+    referenceAudioFormats: [],
+  },
 ];
 
 // Kandidat profil belum terverifikasi live (terpisah dari `profiles` agar tidak
@@ -125,12 +144,11 @@ export function routedModelId(provider) {
 }
 export const origins = {
   hubmodel: "https://huatianli.cc",
+  "888api": "https://888api.xin",
 };
 export const routeNames = {
-  // Dramasaku SATU provider: hanya Hubmodel (keputusan Mas Ardi
-  // 1 Des 2026 16:00 WIB; ditegaskan lagi 18:06 WIB — provider lain
-  // dihapus, bukan sekadar nonaktif).
   hubmodel: "Seedance 2.5 Route 3",
+  "888api": "HappyWan-720p",
 };
 export function videoError(code, status = 422) {
   return Object.assign(new Error(code), { code, status });
@@ -451,10 +469,16 @@ export function channelAdapter(provider, secret, fetchImpl, options = {}) {
           videoUrl:
             provider === "hubmodel"
               ? (body.url ?? d.url ?? body.metadata?.url ?? d.metadata?.url ?? body.data?.[0]?.url ?? d.data?.[0]?.url)
-              : (body.result_url ??
+              : (body.url ??
+                d.url ??
+                body.metadata?.url ??
+                d.metadata?.url ??
+                body.result_url ??
                 body.video_url ??
                 body.data?.video_url ??
-                body.output?.video_url),
+                body.output?.video_url ??
+                body.data?.[0]?.url ??
+                d.data?.[0]?.url),
         };
       if (["failed", "failure", "cancelled", "expired"].includes(state))
         return { state: "failed", errorCode: feedbackCode(body) };
@@ -477,11 +501,29 @@ export function channelAdapter(provider, secret, fetchImpl, options = {}) {
         };
       throw videoError("VIDEO_STATUS_UNRECOGNIZED", 502);
     },
-    content: (id) =>
-      call(taskPath(id) + "/content", {
+    contentUrl: (id) => {
+      taskPath(id);
+      return `${origin}/v1/videos/${encodeURIComponent(id)}/content`;
+    },
+    content: async (id, opts = {}) => {
+      taskPath(id);
+      const expectedOrigin = new URL(origin).origin;
+      const primary = `${origin}/v1/videos/${encodeURIComponent(id)}/content`;
+      if (new URL(primary).origin !== expectedOrigin)
+        throw videoError("VIDEO_RESULT_HOST_NOT_APPROVED", 409);
+      const reqOpts = {
         method: "GET",
         headers: { authorization: "Bearer " + secret, accept: "video/mp4" },
-        signal: AbortSignal.timeout(contentTimeoutMs),
-      }),
+        redirect: "manual",
+        signal: opts.signal ?? AbortSignal.timeout(contentTimeoutMs),
+      };
+      const first = await call(primary, reqOpts);
+      if (first.status !== 404 && first.status !== 405) return first;
+      await first.body?.cancel();
+      const alt = taskPath(id) + "/content";
+      if (new URL(alt).origin !== expectedOrigin)
+        throw videoError("VIDEO_RESULT_HOST_NOT_APPROVED", 409);
+      return call(alt, reqOpts);
+    },
   };
 }

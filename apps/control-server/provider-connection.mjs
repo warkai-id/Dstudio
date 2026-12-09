@@ -1,8 +1,8 @@
 import {catalogCandidates} from './catalog-candidates.mjs';
 import {origins,profiles} from '../../packages/providers/src/video-routes.mjs';
 /** Read-only credential verification. No generation endpoints, reservations or paid flags. */
-/** Satu-satunya endpoint katalog: Hubmodel (huatianli.cc/v1/models). */
-const endpoints={hubmodel:'https://huatianli.cc/v1/models'};
+/** Endpoint katalog read-only per provider video (terpisah, tanpa fallback silang). */
+const endpoints={hubmodel:'https://huatianli.cc/v1/models','888api':'https://888api.xin/v1/models'};
 const fail=(code,status=422)=>Object.assign(new Error(code),{code,status});
 async function boundedJson(response){
  if(!(response.headers.get('content-type')||'').toLowerCase().startsWith('application/json')||!response.body)throw fail('KEY_CHECK_INVALID_RESPONSE',502);

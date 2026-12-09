@@ -3,7 +3,7 @@
 // docs/DRAMASAKU_RESET_2026-12-01.md). Auto-deteksi format secret DIHAPUS
 // 1 Des 2026: format ambigu wajib pilih penerbit key secara eksplisit
 // sebelum disimpan.
-const providers={hubmodel:['video','Hubmodel'],other:['creative','Lainnya']};
+const providers={hubmodel:['video','Hubmodel'],'888api':['video','888API'],other:['creative','Lainnya']};
 function invalid(code){
  throw Object.assign(new Error(code),{code,status:422});
 }
@@ -25,5 +25,5 @@ export function keyOnboardingInput(input){
  if(provider===undefined)invalid('KEY_PROVIDER_REQUIRED');
  if(!Object.hasOwn(providers,provider))invalid('KEY_INPUT_INVALID');
  const [group,label]=providers[provider];
- return {group,provider,label,secret,dailyLimit:provider==='hubmodel'?null:100,priority:5,enabled:true};
+ return {group,provider,label,secret,dailyLimit:['hubmodel','888api'].includes(provider)?null:100,priority:5,enabled:true};
 }

@@ -24,7 +24,8 @@ import {createLocalTtsEngine} from './tts-engine.mjs';
 import {keyOnboardingInput} from './key-onboarding.mjs';
 import {createProviderConnectionTester} from './provider-connection.mjs';
 import {referenceDelivery} from './reference-delivery.mjs';
-import {profiles,routedModelId,compileVideo,resolveVideoPayloadShape} from '../../packages/providers/src/video-routes.mjs';
+import {profiles,routedModelId,compileVideo,resolveVideoPayloadShape,HAPPYWAN_888API_ID} from '../../packages/providers/src/video-routes.mjs';
+import {modelProvider} from './video-control.mjs';
 import {createStudioCapabilities,isLlmModel} from './studio-capabilities.mjs';
 import {openCredits} from './credit-ledger.mjs';
 import {evaluateAutoApprove,autoApproveReasonText,autoApproveFundReason} from './auto-approve.mjs';
@@ -46,7 +47,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  const activePilotCents=htPilotEnabled?HT_PILOT_CENTS:PILOT_CENTS;
  const activePilotResolution=htPilotEnabled?'480p':'720p';
  const activePilotEstimateCny=htPilotEnabled?'1.50':'1.75';
- const pilotConfigured=internalTeam&&managedVideo&&((teamPilotEnabled===true&&Boolean(publicOrigin&&referenceMediaOrigin&&publicOrigin!==referenceMediaOrigin&&channelMediaHosts.hubmodel?.length))||(htPilotEnabled===true&&Boolean(publicOrigin&&channelMediaHosts.hubmodel?.length)));
+ const pilotConfigured=internalTeam&&managedVideo&&((teamPilotEnabled===true&&Boolean(publicOrigin&&referenceMediaOrigin&&publicOrigin!==referenceMediaOrigin&&channelMediaHosts.hubmodel?.length))||(htPilotEnabled===true&&Boolean(publicOrigin&&(channelMediaHosts.hubmodel?.length||channelMediaHosts['888api']?.length))));
  if(internalTeam){
   videoEnabled=pilotConfigured;videoCapabilityVerified=pilotConfigured;ttsEnabled=false;ttsCapabilityVerified=false;readOnlyEnabled=false;
   const deny=async()=>{throw Object.assign(Error('HUBMODEL_WALLET_UNVERIFIED'),{code:'HUBMODEL_WALLET_UNVERIFIED',status:409});};
@@ -88,44 +89,58 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  const keyConnection=createProviderConnectionTester({keyPools,fetchImpl:keyTestFetchImpl});
  let paidPilot=null;
  const pilotApi={hold:(id,centsRequired)=>paidPilot.hold(id,centsRequired),canSend:id=>paidPilot.canSend(id),beginSend:(id,keyId)=>paidPilot.beginSend(id,keyId),release:id=>paidPilot.release(id)};
- const modelCostCents=(model,seconds)=>{
-  const hub=hubmodelDocsPrice[model];if(!hub)return null;
-  const secs=Math.max(1,Math.min(30,Number(seconds)||5));
-  return Math.round(hub.cny*(hub.perSecond?secs:1)*100);
+ const api888Price={
+  [HAPPYWAN_888API_ID]:{cny:0.70,perSecond:true,note:'Estimasi 888API HappyWan-720p: ¥0,70/dtk · 5 dtk ¥3,50 ≈ Rp9.597 (belum terverifikasi live)'},
  };
- const activeKeyModels=async(key)=>{
+ const priceEntryFor=(model)=>hubmodelDocsPrice[model]??api888Price[model]??null;
+ const modelCostCents=(model,seconds)=>{
+  const entry=priceEntryFor(model);if(!entry)return null;
+  const secs=Math.max(1,Math.min(30,Number(seconds)||5));
+  return Math.round(entry.cny*(entry.perSecond?secs:1)*100);
+ };
+ const activeKeyModels=async(key,provider='hubmodel')=>{
   if(!key)return [];
+  const priceTable=provider==='888api'?api888Price:hubmodelDocsPrice;
   const check=keyConnection.lastResult(key.id);
   const age=check?Date.now()-Date.parse(check.checkedAt):Infinity;
   const found=new Set();
   if(check?.state==='connected'&&age>=0&&age<=300_000){
-   for(const id of check.matchingVideoModels||[])if(hubmodelDocsPrice[id]&&!retiredVideoModels.has(id))found.add(id);
-   for(const c of check.catalogCandidates||[])if(c?.id&&hubmodelDocsPrice[c.id])found.add(c.id);
-   for(const id of check.modelIds||[])if(hubmodelDocsPrice[id]&&!retiredVideoModels.has(id))found.add(id);
+   for(const id of check.matchingVideoModels||[])if(priceTable[id]&&!retiredVideoModels.has(id))found.add(id);
+   if(provider==='hubmodel')for(const c of check.catalogCandidates||[])if(c?.id&&priceTable[c.id])found.add(c.id);
+   for(const id of check.modelIds||[])if(priceTable[id]&&!retiredVideoModels.has(id))found.add(id);
   }
   if(!found.size&&htPilotEnabled){
-   const [liveModels,liveCands]=await Promise.all([videoEngine.channelModelIds('hubmodel').catch(()=>[]),videoEngine.channelCandidateModels('hubmodel').catch(()=>[])]);
-   for(const id of liveModels)if(hubmodelDocsPrice[id]&&!retiredVideoModels.has(id))found.add(id);
-   for(const c of liveCands)if(c?.id&&hubmodelDocsPrice[c.id])found.add(c.id);
+   const liveModels=await videoEngine.channelModelIds(provider).catch(()=>[]);
+   const liveCands=provider==='hubmodel'?await videoEngine.channelCandidateModels('hubmodel').catch(()=>[]):[];
+   for(const id of liveModels)if(priceTable[id]&&!retiredVideoModels.has(id))found.add(id);
+   for(const c of liveCands)if(c?.id&&priceTable[c.id])found.add(c.id);
   }
-  return [...found];
+  const route=videoEngine.control().routes.find(r=>r.id===provider);
+  const disabled=new Set((route?.modelList||[]).filter(m=>m.enabled===false).map(m=>m.id));
+  return [...found].filter(id=>!disabled.has(id));
  };
  const hasPilotModelInCheck=check=>htPilotEnabled?(check?.catalogCandidates?.some(c=>c.id===activePilotModel)||check?.modelIds?.includes(activePilotModel)):check?.matchingVideoModels?.includes(activePilotModel);
  const paidControlStatus=async()=>{
-  const key=(await keyPools.preview('video','hubmodel')).selected;
-  const check=key&&keyConnection.lastResult(key.id);
+  const hubKey=(await keyPools.preview('video','hubmodel')).selected;
+  const api888Key=htPilotEnabled?(await keyPools.preview('video','888api')).selected:null;
+  const check=hubKey&&keyConnection.lastResult(hubKey.id);
   const age=check?Date.now()-Date.parse(check.checkedAt):Infinity;
-  const supportedModels=htPilotEnabled?await activeKeyModels(key):[];
-  const catalogReady=htPilotEnabled?Boolean(key&&supportedModels.length>0):Boolean(check?.state==='connected'&&age>=0&&age<=300_000&&hasPilotModelInCheck(check));
-  const base=hubmodelPaidControl({catalogReady,mediaHostsReady:Boolean(channelMediaHosts.hubmodel?.length),separateMediaOrigin:dedicatedMediaHost||htPilotEnabled});
+  const hubModels=htPilotEnabled?await activeKeyModels(hubKey,'hubmodel'):[];
+  const api888Models=htPilotEnabled?await activeKeyModels(api888Key,'888api'):[];
+  const supportedModels=[...new Set([...hubModels,...api888Models])];
+  const catalogReady=htPilotEnabled?Boolean((hubKey&&hubModels.length>0)||(api888Key&&api888Models.length>0)):Boolean(check?.state==='connected'&&age>=0&&age<=300_000&&hasPilotModelInCheck(check));
+  const base=hubmodelPaidControl({catalogReady,mediaHostsReady:Boolean(channelMediaHosts.hubmodel?.length||channelMediaHosts['888api']?.length),separateMediaOrigin:dedicatedMediaHost||htPilotEnabled});
   if(!paidPilot)return {...base,configured:false};
   const allocation=paidPilot.snapshot();
   const blockers=base.blockers.filter(code=>!['HUBMODEL_WALLET_UNVERIFIED','HUBMODEL_PRICING_CONTRACT_PENDING','HUBMODEL_DEBIT_CONTRACT_UNVERIFIED','OWNER_CANARY_APPROVAL_PENDING'].includes(code));
-  const minCents=htPilotEnabled&&supportedModels.length?Math.min(...supportedModels.map(id=>modelCostCents(id,5)??activePilotCents)):activePilotCents;
-  if(paidPilot.available()<minCents)blockers.push('PILOT_BUDGET_REQUIRED');
+  const minHubCents=htPilotEnabled&&hubModels.length?Math.min(...hubModels.map(id=>modelCostCents(id,5)??activePilotCents)):activePilotCents;
+  const api888Snap=teamBudget.providerSnapshot('888api');
+  const hubBudgetOk=paidPilot.available()>=minHubCents;
+  const api888BudgetOk=htPilotEnabled&&api888Models.length>0&&api888Snap.configured&&api888Snap.remainingCents>=(modelCostCents(HAPPYWAN_888API_ID,5)??350);
+  if(!(hubBudgetOk||api888BudgetOk))blockers.push('PILOT_BUDGET_REQUIRED');
   if(allocation.pending)blockers.push('PILOT_PREVIOUS_RECEIPT_PENDING');
-  const enabled=htPilotEnabled?Boolean(!blockers.length&&key):Boolean(catalogReady&&key.id===paidPilot.armKey());
-  return {...base,...allocation,enabled,autoArmed:htPilotEnabled,availableModels:supportedModels,configured:true,canEnable:!blockers.length,blockers,receipt:paidPilot.latestReceipt(),walletVerified:false};
+  const enabled=htPilotEnabled?Boolean(!blockers.length&&(hubKey||api888Key)):Boolean(catalogReady&&hubKey?.id===paidPilot.armKey());
+  return {...base,...allocation,enabled,autoArmed:htPilotEnabled,availableModels:supportedModels,availableModelsByProvider:{hubmodel:hubModels,'888api':api888Models},configured:true,canEnable:!blockers.length,blockers,receipt:paidPilot.latestReceipt(),walletVerified:false};
  };
 
  const seedance=createSeedanceLocalStore({root:assetRoot||resolve(dirname(vaultFile),'seedance-assets')});
@@ -149,13 +164,24 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   ...(htPilotEnabled?{[HT_PILOT_MODEL]:{cny:0.30,perSecond:true,note:'HT 2.5 480p pilot terkendali: ¥0,30/dtk · 5 dtk ¥1,50'}}:{}),
  };
  const videoEngine=createVideoEngine({creditLedger:pilotConfigured?null:billing,teamPilot:pilotConfigured?pilotApi:null,allowHtPilot:htPilotEnabled&&pilotConfigured,priceVideo:({provider,model})=>{
-  // Tarif Hubmodel dari hubmodelDocsPrice. Hanya dibaca saat
-  // submit/settle. Provider tanpa tarif terbukti -> null -> job
-  // ditandai needs_settlement.
-  if(provider!=='hubmodel')return null;
-  const hub=hubmodelDocsPrice[model];
-  if(!hub)return null;
-  return {unitPrice:String(hub.cny),blockSize:1,basis:hub.perSecond?'per-second':'per-submit',source:hub.perSecond?'hubmodel-catalog-live':'hubmodel-docs-flat'};
+  // Tarif per provider (Hubmodel vs 888API — terpisah penuh, tanpa fallback silang).
+  if(provider==='hubmodel'){
+   const hub=hubmodelDocsPrice[model];
+   if(!hub)return null;
+   return {unitPrice:String(hub.cny),blockSize:1,basis:hub.perSecond?'per-second':'per-submit',source:hub.perSecond?'hubmodel-catalog-live':'hubmodel-docs-flat'};
+  }
+  if(provider==='888api'){
+   const p888=api888Price[model];
+   if(!p888)return null;
+   return {unitPrice:String(p888.cny),blockSize:1,basis:p888.perSecond?'per-second':'per-submit',source:'888api-contract-estimate'};
+  }
+  return null;
+ },onJobReady:async j=>{
+  if(j.provider!=='888api')return;
+  const price=j.price||null;
+  const secs=Number.isFinite(j.mediaDuration)&&j.mediaDuration>0?Math.max(1,Math.min(30,Math.round(j.mediaDuration))):5;
+  const cny=price?Number(price.unitPrice)*(price.basis==='per-submit'?1:secs):(api888Price[j.model]?.cny||0.70)*secs;
+  teamBudget.recordUsage({provider:'888api',jobId:j.id,verifiedCostCny:cny.toFixed(2),evidenceRef:j.providerTaskId||('job-'+j.id)});
  },root:resolve(dirname(vaultFile),'video'),managed:managedVideo,catalogFetch:keyTestFetchImpl,channelFetch,channelMediaHosts,keyPool:keyPools,fetchImpl:videoFetchImpl,enabled:videoEnabled,capabilityVerified:videoCapabilityVerified,readOnlyEnabled:readOnlyEnabled,allowedMediaHosts:videoMediaHosts,archiveVideo:async(path,id,projectId)=>seedance.addAsset(await readFile(path),'dramasaku-'+id+'.mp4',{projectId,generatedJobId:id}),resolveAsset:videoAsset,dispatchAsset:deliveryOrigin?id=>delivery.resolve(seedance.resolveAsset(id),true):null});
  // Router A Fase 1: layanan kreatif mengikuti urutan route video yang aktif
  // (Aktif + contractReady + mode auto/manual, urut prioritas). Kalau tidak
@@ -196,7 +222,8 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
      const paid=await paidControlStatus();
      const jobs=data.jobs.map(j=>{const receipt=paidPilot?.receiptFor(j.id);return receipt?{...j,needsSettlement:false,settleError:null,receipt}:j;});
      if(htPilotEnabled){
-      const keyModels=[...new Set([...data.availableModels.filter(id=>!retiredVideoModels.has(id)&&hubmodelDocsPrice[id]),...(data.candidateModels||[]).map(c=>c.id).filter(id=>id===HT_PILOT_MODEL&&hubmodelDocsPrice[id])])];
+      const disabled=new Set(policy.routes.flatMap(r=>(r.modelList||[]).filter(m=>m.enabled===false).map(m=>m.id)));
+      const keyModels=[...new Set([...data.availableModels.filter(id=>!retiredVideoModels.has(id)&&priceEntryFor(id)),...(data.candidateModels||[]).map(c=>c.id).filter(id=>id===HT_PILOT_MODEL&&hubmodelDocsPrice[id])])].filter(id=>!disabled.has(id));
       const enabled=paid.enabled&&keyModels.length>0;
       const pilotBlockReason=!data.configured?'VIDEO_NO_ACTIVE_KEY':paid.blockers?.includes('PILOT_PREVIOUS_RECEIPT_PENDING')?'PILOT_PREVIOUS_RECEIPT_PENDING':paid.blockers?.includes('PILOT_BUDGET_REQUIRED')?'PILOT_BUDGET_REQUIRED':paid.blockers?.includes('HUBMODEL_MEDIA_HOSTS_UNCONFIGURED')?'HUBMODEL_MEDIA_HOSTS_UNCONFIGURED':!keyModels.length?'HUBMODEL_CATALOG_CHECK_REQUIRED':null;
       return {...data,...visibility,jobs,catalogModels:keyModels,availableModels:enabled?keyModels:[],enabled,autoArmed:true,paidBlockReason:enabled?null:pilotBlockReason,wallet:hubmodelWalletStatus(),teamPaidPilot:paid.configured,serverPolling:pilotConfigured};
@@ -320,28 +347,57 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
    const isAdmin=(s.role||'admin')==='admin';
    if(req.method==='GET'&&p==='/api/team-budget'){
      const snap=teamBudget.snapshot({canEdit:isAdmin});
-     if(!snap.configured&&paidPilot&&paidPilot.available()>0){
+     if(!snap.providers?.hubmodel?.configured&&paidPilot&&paidPilot.available()>0){
        const cents=paidPilot.available();
        const idr=Math.round((cents/100)*IDR_PER_CNY);
        const cny=(cents/100).toFixed(2);
-       return send(200,{...snap,configured:true,label:null,allocatedIdr:idr,spentIdr:0,refundedIdr:0,remainingIdr:idr,allocatedCny:cny,spentCny:'0.00',refundedCny:'0.00',remainingCny:cny,remainingIdrEstimate:idr});
+       const hubOverlay={...snap.providers.hubmodel,configured:true,label:null,allocatedIdr:idr,remainingIdr:idr,allocatedCny:cny,remainingCny:cny,remainingCents:cents};
+       const providers={...snap.providers,hubmodel:hubOverlay};
+       if(!snap.configured){
+         return send(200,{...snap,configured:true,label:null,allocatedIdr:idr,spentIdr:0,refundedIdr:0,remainingIdr:idr,allocatedCny:cny,spentCny:'0.00',refundedCny:'0.00',remainingCny:cny,remainingIdrEstimate:idr,providers});
+       }
+       return send(200,{...snap,providers});
      }
      return send(200,snap);
    }
    if(req.method==='POST'&&p==='/api/team-budget/allocate'){
      if(!isAdmin)return fail(403,'ADMIN_REQUIRED');
      const body=await readJson(1024);
-     return await edit(async()=>send(200,teamBudget.allocate({amountIdr:body?.amountIdr,amountCny:body?.amountCny,note:body?.note})));
+     return await edit(async()=>send(200,teamBudget.allocate({provider:body?.provider,amountIdr:body?.amountIdr,amountCny:body?.amountCny,reason:body?.reason,note:body?.note})));
+   }
+   if(req.method==='POST'&&p==='/api/team-budget/adjust'){
+     if(!isAdmin)return fail(403,'ADMIN_REQUIRED');
+     const body=await readJson(1024);
+     return await edit(async()=>send(200,teamBudget.adjust({provider:body?.provider,amountIdr:body?.amountIdr,amountCny:body?.amountCny,reason:body?.reason})));
    }
    if(req.method==='POST'&&p==='/api/team-budget/usage'){
      if(!isAdmin)return fail(403,'ADMIN_REQUIRED');
      const body=await readJson(1024);
-     return await edit(async()=>send(200,teamBudget.recordUsage({jobId:body?.jobId,verifiedCostCny:body?.verifiedCostCny,evidenceRef:body?.evidenceRef})));
+     return await edit(async()=>send(200,teamBudget.recordUsage({provider:body?.provider,jobId:body?.jobId,verifiedCostCny:body?.verifiedCostCny,verifiedCostIdr:body?.verifiedCostIdr,evidenceRef:body?.evidenceRef})));
    }
    if(req.method==='POST'&&p==='/api/team-budget/refund'){
      if(!isAdmin)return fail(403,'ADMIN_REQUIRED');
      const body=await readJson(1024);
-     return await edit(async()=>send(200,teamBudget.recordRefund({jobId:body?.jobId,refundCny:body?.refundCny,evidenceRef:body?.evidenceRef})));
+     return await edit(async()=>send(200,teamBudget.recordRefund({provider:body?.provider,jobId:body?.jobId,refundCny:body?.refundCny,evidenceRef:body?.evidenceRef})));
+   }
+   if(req.method==='GET'&&p==='/api/admin/models'){
+     const ctrl=videoEngine.control();
+     const routes=ctrl.routes.map(r=>({provider:r.id,label:r.label,enabled:r.enabled,models:r.modelList||[]}));
+     return send(200,{canEdit:isAdmin,revision:ctrl.revision,routes});
+   }
+   if(req.method==='POST'&&p==='/api/admin/models'){
+     if(!isAdmin)return fail(403,'ADMIN_REQUIRED');
+     const body=await readJson(1024);
+     if(!body||!['hubmodel','888api'].includes(body.provider)||typeof body.model!=='string'||typeof body.enabled!=='boolean')return fail(422,'VIDEO_MODEL_CONTROL_INVALID');
+     return await edit(async()=>{
+      const ctrl=videoEngine.control();
+      const route=ctrl.routes.find(r=>r.id===body.provider);
+      const list=route?.modelList||[];
+      if(!route||!list.some(m=>m.id===body.model))return fail(422,'VIDEO_MODEL_NOT_DOCUMENTED');
+      const nextModels=Object.fromEntries(list.map(m=>[m.id,{enabled:m.id===body.model?body.enabled:m.enabled}]));
+      const updated=await videoEngine.configure({provider:body.provider,enabled:route.enabled,limit:route.limit,priority:route.priority,quote:route.quote,credit:route.credit,models:nextModels,mode:ctrl.mode,manual:ctrl.manual,revision:ctrl.revision});
+      return send(200,{canEdit:true,revision:updated.revision,routes:updated.routes.map(r=>({provider:r.id,label:r.label,enabled:r.enabled,models:r.modelList||[]}))});
+     });
    }
    if(internalTeam){
     if(req.method==='GET'&&p==='/api/hubmodel/wallet')return send(200,hubmodelWalletStatus());
@@ -390,29 +446,32 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
       const control=await paidControlStatus();
       const input=p.endsWith('/submit')?body?.input:body;
       if(htPilotEnabled){
-       const key=(await keyPools.preview('video','hubmodel')).selected;
+       const targetProvider=modelProvider(input?.model)||'hubmodel';
+       const key=(await keyPools.preview('video',targetProvider)).selected;
        if(!key)return fail(409,'VIDEO_NO_ACTIVE_KEY');
-       const availableOnKey=control.availableModels||[];
+       const availableOnKey=control.availableModelsByProvider?.[targetProvider]||[];
        if(!availableOnKey.includes(input?.model))return fail(409,'VIDEO_MODEL_NOT_AVAILABLE');
        if(input?.model===HT_PILOT_MODEL&&(input.resolution!=='480p'||input.duration!==5))return fail(422,'PILOT_ONE_MODEL_FIVE_SECONDS');
        await inspectInput(input);
        const plan=await videoEngine.prepare(input,videoAsset,{forDispatch:true});
-       const estimate=videoEngine.estimateFor('hubmodel',plan.model,plan.input.duration);
+       if(plan.provider!==targetProvider)return fail(409,'VIDEO_MODEL_NOT_AVAILABLE');
+       const estimate=videoEngine.estimateFor(targetProvider,plan.model,plan.input.duration);
        const requiredCents=modelCostCents(plan.model,plan.input.duration);
        if(!estimate||!requiredCents)return fail(409,'HUBMODEL_PRICING_CONTRACT_PENDING');
        const estimateCny=(requiredCents/100).toFixed(2);
-       const availableCents=paidPilot.available();
+       const availableCents=targetProvider==='888api'?teamBudget.providerSnapshot('888api').remainingCents:paidPilot.available();
        const budgetSufficient=availableCents>=requiredCents;
        if(p.endsWith('/preview')){
-        if(control.pending)return fail(409,'PILOT_PREVIOUS_RECEIPT_PENDING');
-        return send(200,{...plan,quote:estimate,estimate,estimateCny,requiredCents,availableCny:(availableCents/100).toFixed(2),budgetSufficient});
+        if(targetProvider==='hubmodel'&&control.pending)return fail(409,'PILOT_PREVIOUS_RECEIPT_PENDING');
+        return send(200,{...plan,provider:targetProvider,quote:estimate,estimate,estimateCny,requiredCents,availableCny:(availableCents/100).toFixed(2),budgetSufficient});
        }
-       if(control.pending)return fail(409,'PILOT_PREVIOUS_RECEIPT_PENDING');
+       if(targetProvider==='hubmodel'&&control.pending)return fail(409,'PILOT_PREVIOUS_RECEIPT_PENDING');
        if(!budgetSufficient)return fail(409,'PILOT_BUDGET_REQUIRED');
-       if(!control.enabled)return fail(409,control.blockers?.[0]||'HUBMODEL_CATALOG_CHECK_REQUIRED');
+       if(targetProvider==='hubmodel'&&!control.enabled)return fail(409,control.blockers?.[0]||'HUBMODEL_CATALOG_CHECK_REQUIRED');
+       if(targetProvider==='888api'&&control.blockers?.includes('HUBMODEL_MEDIA_HOSTS_UNCONFIGURED'))return fail(409,'HUBMODEL_MEDIA_HOSTS_UNCONFIGURED');
        if(!body.actionId||body.expectedQuote!==estimate||body.expectedRequestHash!==plan.requestHash)return fail(409,'PILOT_PREVIEW_REQUIRED');
-       if(!paidPilot.armKey())paidPilot.arm(key.id,requiredCents);
-       const job=await videoEngine.submit(body,await currentProject(),'local_generation','local-admin',requiredCents);
+       if(targetProvider==='hubmodel'&&!paidPilot.armKey())paidPilot.arm(key.id,requiredCents);
+       const job=await videoEngine.submit(body,await currentProject(),'local_generation','local-admin',targetProvider==='888api'?0:requiredCents);
        void videoEngine.pump().catch(()=>{});
        return send(201,{job});
       }
@@ -573,7 +632,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
          if(row?.provider)await syncRouteCredit(row.provider);
          return send(200,{ok:true,job:body.job,...(row?{state:row.state,actual:row.actual,charged:row.charged,balance:credits.balance(row.owner)}:{})});
        }
-       else if(p==='/api/credits/lot'){if(body.provider!=='hubmodel')return fail(422,'CREDIT_PROVIDER_UNSUPPORTED');credits.lot(body);await syncRouteCredit(body.provider);}
+       else if(p==='/api/credits/lot'){if(!['hubmodel','888api'].includes(body.provider))return fail(422,'CREDIT_PROVIDER_UNSUPPORTED');credits.lot(body);await syncRouteCredit(body.provider);}
       else if(p==='/api/credits/sync-route-credit'){const providers=body.provider?[body.provider]:[...new Set(credits.lotBalances().map(l=>l.provider))];const synced=[],failed=[];for(const provider of providers){if(await syncRouteCredit(provider))synced.push(provider);else failed.push(provider);}return send(200,{ok:true,synced,failed});}
        else if(p==='/api/credits/rate')credits.rate(body);
        else return fail(404,'UNKNOWN_ACTION');
@@ -773,35 +832,50 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
    }
    if(req.method==='GET'&&p==='/api/key-pools')return send(200,await keyPools.list());
    if(req.method==='POST'&&p==='/api/key-pools'){
-     const input=await readJson();if(internalTeam&&input.provider!=='hubmodel')return fail(422,'KEY_PROVIDER_UNSUPPORTED');
-     const key=await keyPools.add(keyOnboardingInput(internalTeam?{...input,group:'video',provider:'hubmodel',dailyLimit:null}:input));
+     if(!isAdmin)return fail(403,'ADMIN_REQUIRED');
+     const input=await readJson();
+     if(internalTeam){
+       const reqGroup=input.group==='creative'?'creative':'video';
+       const allowedProviders=reqGroup==='creative'?['hubmodel']:['hubmodel','888api'];
+       if(!allowedProviders.includes(input.provider))return fail(422,'KEY_PROVIDER_UNSUPPORTED');
+       const key=await keyPools.add(keyOnboardingInput({...input,group:reqGroup,provider:input.provider,dailyLimit:reqGroup==='video'?null:(input.dailyLimit??100)}));
+       return send(201,{key,connection:null});
+     }
+     const key=await keyPools.add(keyOnboardingInput(input));
      let connection=null;
-     if(!internalTeam&&!input.group&&key.provider==='hubmodel'){
+     if(!input.group&&['hubmodel','888api'].includes(key.provider)){
        try{connection=await keyConnection.test({keyId:key.id});}
        catch(e){connection={state:'unavailable',errorCode:e.code||'KEY_CHECK_UNAVAILABLE',matchingVideoModels:[]};}
      }
      return send(201,{key,connection});
    }
    if(req.method==='POST'&&p==='/api/key-pools/test'){
+     if(!isAdmin)return fail(403,'ADMIN_REQUIRED');
      const body=await readJson(1000);if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).join(',')!=='keyId')return fail(422,'KEY_CHECK_INPUT_INVALID');
      return send(200,await keyConnection.test(body));
    }
    if(req.method==='POST'&&p==='/api/key-pools/move-to-video'){
+     if(!isAdmin)return fail(403,'ADMIN_REQUIRED');
      const body=await readJson(1000);if(!body||Object.keys(body).join(',')!=='keyId')return fail(422,'KEY_CHECK_INPUT_INVALID');
      const key=await keyPools.moveToVideo(body.keyId);return send(200,{key,connection:null});
    }
    if(req.method==='POST'&&p==='/api/key-pools/policy'){
+      if(!isAdmin)return fail(403,'ADMIN_REQUIRED');
       const {group,strategy}=await readJson();return send(200,await keyPools.setPolicy(group,strategy));
    }
    if(req.method==='POST'&&p==='/api/key-pools/preview'){
       const {group,provider}=await readJson();return send(200,await keyPools.preview(group,provider));
    }
    if(req.method==='POST'&&p==='/api/key-pools/update'){
+    if(!isAdmin)return fail(403,'ADMIN_REQUIRED');
     const body=await readJson();
-    if(internalTeam){const key=(await keyPools.list()).pools.flatMap(p=>p.keys).find(k=>k.id===body.id);if(key&&key.provider!=='hubmodel')return fail(422,'KEY_PROVIDER_UNSUPPORTED');}
+    if(internalTeam){const key=(await keyPools.list()).pools.flatMap(p=>p.keys).find(k=>k.id===body.id);if(key&&!['hubmodel','888api'].includes(key.provider))return fail(422,'KEY_PROVIDER_UNSUPPORTED');}
     return send(200,{key:await keyPools.update(body)});
    }
-   if(req.method==='DELETE'&&/^\/api\/key-pools\/[a-f0-9]{24}$/.test(p))return send(200,await keyPools.remove(p.split('/')[3]));
+   if(req.method==='DELETE'&&/^\/api\/key-pools\/[a-f0-9]{24}$/.test(p)){
+    if(!isAdmin)return fail(403,'ADMIN_REQUIRED');
+    return send(200,await keyPools.remove(p.split('/')[3]));
+   }
    if(req.method==='GET'&&p==='/api/keys')return send(200,{slots:await vault.list(),usage:'encrypted-local-only; actual paid integrations disabled'});
    if(req.method==='POST'&&p==='/api/keys'){
       const {slot,secret}=await readJson();await vault.put(slot,secret);return send(200,{slot,configured:true,secretReturned:false});

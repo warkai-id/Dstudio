@@ -144,14 +144,20 @@ test('app.js dievaluasi: klik toggle membalik type input dan teks tombol',()=>{
  for(const other of PASSWORD_IDS.slice(1))assert.equal(els.get(other).type,'password');
 });
 
-test('app.js dievaluasi: #wallet tidak lagi dikenal (jatuh ke Beranda); #credit-admin tetap bisa dinavigasi',()=>{
+test('app.js dievaluasi: #wallet & studio kreatif nonaktif jatuh ke Buat Video; #credit-admin tetap bisa dinavigasi',()=>{
  const {sandbox,sections,winListeners,windowStub,els}=buildSandbox();
  assert.doesNotThrow(()=>vm.runInNewContext(appSrc,sandbox));
  const sectionById=(id)=>sections.find(s=>s.id===id);
  windowStub.location.hash='#wallet';
  for(const fn of winListeners.hashchange)fn();
- assert.equal(sectionById('overview').classList.contains('is-active'),true,'hash #wallet harus jatuh kembali ke Beranda');
- assert.equal(els.get('page-title').textContent,'Beranda');
+ assert.equal(sectionById('video-studio').classList.contains('is-active'),true,'hash #wallet harus jatuh kembali ke Buat Video');
+ assert.equal(els.get('page-title').textContent,'Buat Video AI');
+ for(const hiddenView of ['motion-studio','voice-studio','film-studio']){
+  windowStub.location.hash='#'+hiddenView;
+  for(const fn of winListeners.hashchange)fn();
+  assert.equal(sectionById('video-studio').classList.contains('is-active'),true,`hash #${hiddenView} harus diarahkan ke Buat Video`);
+  assert.equal(sectionById(hiddenView).classList.contains('is-active'),false);
+ }
  windowStub.location.hash='#credit-admin';
  for(const fn of winListeners.hashchange)fn();
  assert.equal(sectionById('credit-admin').classList.contains('is-active'),true);

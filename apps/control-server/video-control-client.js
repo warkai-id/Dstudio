@@ -214,21 +214,21 @@ function videoProgress(job) {
     submitted: videoText("Pekerjaan diterima", "Job accepted"),
     queued: videoText("Dalam antrean", "Queued"),
     running:
-      videoText("Membuat video", "Rendering video") +
+      videoText("Sedang render video", "Rendering video") +
       " · " +
       (job.progress != null
         ? job.progress + "%"
         : minutes + videoText(" menit", " min")),
     download_pending: videoText(
-      "Render selesai · mengambil hasil",
-      "Render complete · retrieving result",
+      "Render selesai · mengambil file MP4",
+      "Render complete · downloading MP4 file",
     ),
     submission_unknown: videoText(
-      "Menunggu konfirmasi",
-      "Awaiting confirmation",
+      "Status kirim belum pasti · cek Task Logs (jangan kirim ulang)",
+      "Submission status unclear · check Task Logs (do not resend)",
     ),
     cancelled: videoText("Dibatalkan", "Cancelled"),
-    ready: videoText("Siap diputar dan diunduh", "Ready to play and download"),
+    ready: videoText("File MP4 siap diputar & diunduh", "MP4 file ready to play & download"),
     failed: videoText("Gagal", "Failed"),
     expired: videoText("Kedaluwarsa", "Expired"),
   };

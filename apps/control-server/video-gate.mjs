@@ -114,8 +114,8 @@ export function createVideoGate({
     // 14. Route aktif + mode manual/auto cocok.
     if(managed&&!teamPilot&&(!route.enabled||(ctrl.mode==='manual'&&provider!==ctrl.manual)))
       throw bad('VIDEO_ROUTE_DISABLED',409);
-    // 15. Hanya Hubmodel.
-    if(provider!=='hubmodel')throw bad('VIDEO_ROUTE_DISABLED',409);
+    // 15. Hanya provider terdaftar (Hubmodel atau 888API — tanpa fallback silang).
+    if(!['hubmodel','888api'].includes(provider))throw bad('VIDEO_ROUTE_DISABLED',409);
     // 16. Ada key video aktif.
     const {selected}=await keyPool.preview('video',provider);
     if(!selected)throw bad('VIDEO_NO_ACTIVE_KEY',409);

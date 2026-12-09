@@ -11,7 +11,7 @@ const label = (v,max=160) => {
   return v.trim();
 };
 const tools=['video','motion','image','voice','workflow'];
-const providers=['hubmodel']; // Dramasaku satu provider: hanya Hubmodel (1 Des 2026).
+const providers=['hubmodel','888api']; // Hubmodel + tepat satu rute 888API (HappyWan-720p).
 const bounded = (value,list) => {if(!list.includes(value))fail('CREDIT_INVALID');return value;};
 const micros = v => {
   if(!/^\d{1,9}(\.\d{1,6})?$/.test(String(v)))fail('CREDIT_UNITS');

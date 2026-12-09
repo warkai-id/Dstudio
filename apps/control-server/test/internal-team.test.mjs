@@ -24,8 +24,11 @@ test('team dashboard rejects legacy writes, other providers and paid operations 
  for(const path of ['/api/video/submit','/api/motion/generate','/api/images/generate','/api/tts/generate','/api/workflow/dispatch','/api/workflow/analyse']){const out=await call(path,'POST',{});assert.equal(out.status,409);assert.equal(out.data.error,'HUBMODEL_WALLET_UNVERIFIED');}
  for(const path of ['/api/video/preview','/api/motion/preview'])assert.equal((await call(path,'POST',{})).data.error,'HUBMODEL_CONTRACT_UNVERIFIED');
  for(const path of ['/api/credits/fund','/api/credits/request','/api/credits/lot','/api/credits/settle','/api/credits/sync-route-credit','/api/video-control','/api/video-control/reconcile','/api/key-pools/policy','/api/keys'])assert.equal((await call(path,'POST',{})).data.error,'LEGACY_ADMIN_ACTION_RETIRED');
- for(const provider of ['other','888api','aiide'])assert.equal((await call('/api/key-pools','POST',{group:'video',provider,label:'Wrong provider',secret:'dummy-value-not-credential'})).status,422);
+ for(const provider of ['other','aiide'])assert.equal((await call('/api/key-pools','POST',{group:'video',provider,label:'Wrong provider',secret:'dummy-value-not-credential'})).status,422);
+ assert.equal((await call('/api/key-pools','POST',{group:'creative',provider:'888api',label:'Wrong image provider',secret:'dummy-888-not-image-key'})).status,422);
  assert.equal((await call('/api/key-pools','POST',{group:'video',provider:'hubmodel',label:'Hubmodel fixture',secret:'dummy-hubmodel-not-credential'})).status,201);
+ assert.equal((await call('/api/key-pools','POST',{group:'video',provider:'888api',label:'888API fixture',secret:'dummy-888api-not-credential'})).status,201);
+ assert.equal((await call('/api/key-pools','POST',{group:'creative',provider:'hubmodel',label:'Hubmodel image fixture',secret:'dummy-image-not-credential'})).status,201);
  const paidPath='/api/hubmodel/paid-control';
  const initial=await call(paidPath);
  assert.equal(initial.status,200);

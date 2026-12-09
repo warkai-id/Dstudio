@@ -63,7 +63,8 @@ async function renderKeyPools(){
   const info=document.createElement('div');
   const title=document.createElement('strong');title.textContent=key.label;
   const quota=key.dailyLimit===null?'Mengikuti saldo dan batas penyedia':`Sisa lokal: ${key.remaining}/${key.dailyLimit} permintaan`;
-  const sub=document.createElement('small');sub.textContent=`${key.group==='creative'?'Teks & Gambar':'Video'} · ${quota}`;
+  const provName=key.provider==='888api'?'888API':key.provider==='hubmodel'?'Hubmodel':key.provider;
+  const sub=document.createElement('small');sub.textContent=`${key.group==='creative'?'Gambar (Foto)':'Video'} · ${provName} · ${quota}`;
   info.append(title,sub);
   const actions=document.createElement('div');actions.className='key-item-actions';
   const pill=document.createElement('span');pill.className='pill subtle';pill.textContent=key.enabled?'Aktif':'Nonaktif';
@@ -74,7 +75,7 @@ async function renderKeyPools(){
    if(result&&result.deleted===false){const reason=result.reason==='KEY_IN_USE_BY_JOB'?videoText('Tidak bisa dihapus: masih dipakai job '+(result.jobId||'')+'. Selesaikan atau rekonsiliasi job itu dulu.','Cannot delete: still used by job '+(result.jobId||'')+'. Finish or reconcile that job first.'):result.reason==='KEY_NOT_FOUND'?videoText('Kunci sudah tidak ada.','Key no longer exists.'):videoText('Tidak bisa dihapus: gagal menyimpan. Coba lagi.','Cannot delete: save failed. Try again.');
     card.querySelector('.key-delete-note')?.remove();const note=document.createElement('small');note.className='key-delete-note';note.textContent=reason;card.append(note);$('pool-message').textContent=reason;return;}
    $('pool-message').textContent=videoText('Kunci terhapus.','Key deleted.');await keyPoolsLoad();await sdRenderLiveJobs();}catch(e){$('pool-message').textContent=e.message;}});
-  if(key.provider==='hubmodel'){
+  if(['hubmodel','888api'].includes(key.provider)){
 
    const check=document.createElement('button');check.className='ghost';check.type='button';check.textContent='Periksa Koneksi';check.disabled=!key.enabled;
    check.addEventListener('click',async()=>{
@@ -93,6 +94,8 @@ async function renderKeyPools(){
 }
 function keyFormState(){
  const group=$('pool-group').value,providers=$('pool-provider');
+ const opt888=providers?.querySelector('option[value="888api"]');
+ if(opt888){opt888.disabled=group==='creative';if(group==='creative'&&providers.value==='888api')providers.value='hubmodel';}
  $('pool-advanced').hidden=group==='auto';
  const providerField=$('pool-provider-field');if(providerField)providerField.hidden=group==='auto';
  $('pool-save').textContent='Tambahkan Kunci';
@@ -110,7 +113,7 @@ $('keypool-form').addEventListener('submit',async event=>{
  let saved=false;
  try{
   const label=$('pool-label').value.trim()||$('pool-group').selectedOptions[0].textContent;
-  const dailyLimit=group==='video'&&provider==='hubmodel'&&!$('pool-advanced').open?null:Number($('pool-limit').value);
+  const dailyLimit=group==='video'&&['hubmodel','888api'].includes(provider)&&!$('pool-advanced').open?null:Number($('pool-limit').value);
   await api('/api/key-pools',{method:'POST',body:{group,provider,label,secret,dailyLimit,priority:Number($('pool-priority').value),enabled:true}});
   saved=true;$('pool-secret').value='';$('pool-label').value='';
   $('pool-message').textContent='Kunci tersimpan. Belum terverifikasi; klik Periksa Koneksi pada kartu kunci.';

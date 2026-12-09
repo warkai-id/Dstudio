@@ -16,24 +16,25 @@ import {
 // - Payload Hubmodel: content array bertipe + berperan, tanpa *_refs;
 //   kunci selalu `duration` + `aspect_ratio`.
 
-test('routeNames: hanya 1 rute hubmodel (tabel profil/origin lain nonaktif)', () => {
-  assert.deepEqual(Object.keys(routeNames), ['hubmodel']);
+test('routeNames: tepat 2 rute terpisah (hubmodel dan 888api HappyWan-720p biasa)', () => {
+  assert.deepEqual(Object.keys(routeNames), ['hubmodel', '888api']);
   assert.equal(routeNames.hubmodel, 'Seedance 2.5 Route 3');
-  // - Hanya 1 rute: hubmodel. Tabel profil/origin provider lain SUDAH
-//   dihapus (reset 1 Des 2026) — bukan fondasi nonaktif lagi.
+  assert.equal(routeNames['888api'], 'HappyWan-720p');
   assert.deepEqual(
     [...new Set(profiles.map((m) => m.provider))].sort(),
-    ['hubmodel'],
+    ['888api', 'hubmodel'],
   );
-  assert.deepEqual(Object.keys(origins).sort(), ['hubmodel']);
+  assert.deepEqual(Object.keys(origins).sort(), ['888api', 'hubmodel']);
+  assert.equal(origins['888api'], 'https://888api.xin');
 });
 
-test('routedModelId: model default rute hubmodel', () => {
+test('routedModelId: model default rute hubmodel dan 888api terpisah', () => {
   assert.equal(routedModelId('hubmodel'), 'Seedance2.5 · 720P（全参考）');
+  assert.equal(routedModelId('888api'), 'HappyWan-720p');
 });
 
-test('model dari provider yang dihapus ditolak (bukan fallback diam-diam)', () => {
-  for (const id of ['wt-seedance-2.5-720', 'seedance-2.5-g5-v2']) {
+test('model dari provider yang dihapus atau varian XD ditolak (bukan fallback diam-diam)', () => {
+  for (const id of ['wt-seedance-2.5-720', 'seedance-2.5-g5-v2', 'HappyWan-720p-XD']) {
     assert.throws(
       () => compileVideo({ model: id }, () => undefined),
       (e) => e.code === 'VIDEO_MODEL_NOT_DOCUMENTED',
@@ -41,15 +42,17 @@ test('model dari provider yang dihapus ditolak (bukan fallback diam-diam)', () =
   }
 });
 
-test('channelAdapter provider yang dihapus ditolak VIDEO_CONTRACT_PENDING; hubmodel siap', () => {
+test('channelAdapter provider yang dihapus ditolak VIDEO_CONTRACT_PENDING; hubmodel dan 888api siap', () => {
   assert.throws(
     () => channelAdapter('provider-lama', 'x', fetch),
     (e) => e.code === 'VIDEO_CONTRACT_PENDING',
   );
-  const adapter = channelAdapter('hubmodel', 'x', fetch);
-  assert.equal(typeof adapter.submit, 'function');
-  assert.equal(typeof adapter.getStatus, 'function');
-  assert.equal(typeof adapter.content, 'function');
+  for (const provider of ['hubmodel', '888api']) {
+    const adapter = channelAdapter(provider, 'x', fetch);
+    assert.equal(typeof adapter.submit, 'function');
+    assert.equal(typeof adapter.getStatus, 'function');
+    assert.equal(typeof adapter.content, 'function');
+  }
 });
 
 const assets = [

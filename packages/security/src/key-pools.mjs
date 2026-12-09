@@ -7,7 +7,7 @@ import {dirname,resolve,basename,join} from 'node:path';
 import {validateVaultKey} from './vault.mjs';
 
 const GROUPS=['creative','video'];
-const PROVIDERS=['hubmodel','google','openai','other'];
+const PROVIDERS=['hubmodel','888api','google','openai','other'];
 const STRATEGIES=['priority','round_robin'];
 const bad=(code)=>Object.assign(new Error(code),{code,status:422});
 const today=()=>new Date().toISOString().slice(0,10);
@@ -19,7 +19,7 @@ const validGroup=(value)=>{if(!GROUPS.includes(value))throw bad('INVALID_KEY_GRO
 const validProvider=(value)=>{if(!PROVIDERS.includes(value))throw bad('INVALID_KEY_PROVIDER');return value;};
 const validStrategy=(value)=>{if(!STRATEGIES.includes(value))throw bad('INVALID_ROUTING_STRATEGY');return value;};
 function validateDailyLimit(value,group,provider){
- if(value===null&&group==='video'&&provider==='hubmodel')return;
+ if(value===null&&group==='video'&&['hubmodel','888api'].includes(provider))return;
  validInt(value,1,100000,'INVALID_DAILY_LIMIT');
 }
 const remaining=(item,day)=>item.dailyLimit===null?null:item.dailyLimit-(item.usageDay===day?item.usedToday:0);

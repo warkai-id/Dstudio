@@ -35,10 +35,10 @@ export function openTeamPaidPilot(file,{pilotCents=PILOT_CENTS,estimateCny='1.75
    if(old&&old.cents!==n)throw fail('PILOT_DEPOSIT_CONFLICT');
    if(!old)db.prepare('INSERT INTO deposits(ref,cents) VALUES(?,?)').run(topupRef,n);
   },
-  arm(keyId,centsRequired=pilotCents){const need=Number.isSafeInteger(centsRequired)&&centsRequired>0?centsRequired:pilotCents;if(pending()||available()<need)throw fail('PILOT_BUDGET_OR_PENDING'); permission={keyId,until:Date.now()+10*60_000,job:null,cents:need};},
+  arm(keyId,centsRequired=pilotCents){const need=Number.isSafeInteger(centsRequired)&&centsRequired>=0?centsRequired:pilotCents;if(pending()||available()<need)throw fail('PILOT_BUDGET_OR_PENDING'); permission={keyId,until:Date.now()+10*60_000,job:null,cents:need};},
   disable(){permission=null;},
   hold(id,centsRequired=pilotCents){
-   const need=Number.isSafeInteger(centsRequired)&&centsRequired>0?centsRequired:(permission?.cents??pilotCents);
+   const need=Number.isSafeInteger(centsRequired)&&centsRequired>=0?centsRequired:(permission?.cents??pilotCents);
    if(!armKey()||pending()||available()<need)throw fail('PILOT_BUDGET_OR_PENDING');
    db.prepare("INSERT INTO usage(id,state,cents) VALUES(?,'held',?)").run(id,need);
    permission.job=id;

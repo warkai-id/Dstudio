@@ -54,7 +54,8 @@
   const duration=Number(input?.duration)||0;
   const assets=Array.isArray(input?.assets)?input.assets:[];
   const routes=Array.isArray(control?.routes)?control.routes:Object.values(control?.routes||{});
-  const route=routes.find(r=>r.id==='hubmodel')||null;
+  const targetProvider=model==='HappyWan-720p'?'888api':'hubmodel';
+  const route=routes.find(r=>r.id===targetProvider)||null;
   const openCount=typeof status?.occupied==='number'?status.occupied:(status?.jobs||[]).filter(j=>OPEN.has(j.status)).length;
   const checks=[];
   const push=(id,state,reason,fix)=>checks.push({id,state,reason:reason||'',fix:fix||null});
@@ -85,7 +86,7 @@
   }
   else if(!control||!status)push('route','pending',txt('Memuat route…','Loading route…'));
   else if(!route||!route.enabled)push('route','fail',msg('VIDEO_ROUTE_DISABLED'),fixView('provider-credit'));
-  else if(control.mode==='manual'&&control.manual&&control.manual!=='hubmodel')push('route','fail',msg('VIDEO_ROUTE_DISABLED'),fixView('provider-credit'));
+  else if(control.mode==='manual'&&control.manual&&control.manual!==targetProvider)push('route','fail',msg('VIDEO_ROUTE_DISABLED'),fixView('provider-credit'));
   else if(openCount>=2)push('route','fail',msg('VIDEO_ACCOUNT_FULL'),fixView('history'));
   else push('route','pass','');
   // 4. Input valid — prompt 1–20.000 karakter, mode/lampiran cocok.

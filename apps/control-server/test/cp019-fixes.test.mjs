@@ -94,15 +94,16 @@ test('F3: legacy succeeded checkpoints recover without network or resubmission a
  }finally{await rm(root,{recursive:true,force:true});}
 });
 
-test('F3: successful imports persist a restartable download state even when output URL is missing',async()=>{
- const root=await mkdtemp(join(tmpdir(),'ds019-import-'));let requests=0;
+test('F3: successful imports attempt official GET content without re-POST and persist a restartable download state if MP4 is unavailable',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'ds019-import-'));const calls=[];
  const keyId='c'.repeat(24);
  const keyPool={getForInternalTask:async()=> 'disposable-provider-key',preview:async()=>({selected:null}),list:async()=>({pools:[{id:'video',keys:[{id:keyId,provider:'hubmodel',enabled:true}]}]})};
- const config={root,keyPool,readOnlyEnabled:true,fetchImpl:async(url,options)=>{requests++;assert.equal(options.method,'GET');return Response.json({data:{status:'SUCCESS'}});}};
+ const config={root,keyPool,readOnlyEnabled:true,fetchImpl:async(url,options)=>{calls.push({url,method:options.method});assert.equal(options.method,'GET');return Response.json({data:{status:'SUCCESS'}});}};
  try{
   const engine=createVideoEngine(config);await engine.init();
-  const job=await engine.importTask({providerTaskId:'task_already_done',keyId});assert.equal(job.status,'download_pending');assert.equal(job.errorCode,'VIDEO_NO_VIDEO_URL');
-  const restarted=createVideoEngine(config);await restarted.init();assert.equal((await restarted.list()).jobs[0].id,job.id);assert.equal(requests,1);
+  const job=await engine.importTask({providerTaskId:'task_already_done',keyId});assert.equal(job.status,'download_pending');assert.equal(job.errorCode,'VIDEO_VIDEO_FETCH_FAILED');
+  assert.equal(calls.length,2);assert.match(calls[0].url,/\/v1\/video\/generations\/task_already_done$/);assert.match(calls[1].url,/\/v1\/videos\/task_already_done\/content$/);assert.ok(calls.every(c=>c.method==='GET'));
+  const restarted=createVideoEngine(config);await restarted.init();assert.equal((await restarted.list()).jobs[0].id,job.id);assert.equal(calls.length,2);
  }finally{await rm(root,{recursive:true,force:true});}
 });
 

@@ -24,13 +24,14 @@ const LANCHI_B = 'seedance-2.5 · 720P · 澜驰B(¥7.5)';
 const S = 'seedance2.5-S（全参考）';
 const HUBMODEL_IDS = [ROUTE3, LANCHI_B, S];
 
-test('initialControl: 1 rute hubmodel, prioritas 1, manual hubmodel, plafon 50000', () => {
+test('initialControl: 2 rute terpisah (hubmodel prioritas 1, 888api prioritas 2), manual hubmodel, plafon 50000', () => {
   assert.equal(clipLimit, 50000);
   const control = initialControl();
   assert.equal(control.mode, 'manual');
   assert.equal(control.manual, 'hubmodel');
-  assert.deepEqual(Object.keys(control.routes), ['hubmodel']);
+  assert.deepEqual(Object.keys(control.routes), ['hubmodel', '888api']);
   assert.equal(control.routes.hubmodel.priority, 1);
+  assert.equal(control.routes['888api'].priority, 2);
   for (const route of Object.values(control.routes)) {
     assert.equal(route.enabled, false);
     assert.equal(route.quote, null);
@@ -57,13 +58,14 @@ test('normalizeControl: tambah rute hilang + buang rute tak dikenal + pertahanka
     },
   };
   const next = normalizeControl(stored);
-  assert.deepEqual(Object.keys(next.routes), ['hubmodel']);
+  assert.deepEqual(Object.keys(next.routes), ['hubmodel', '888api']);
   assert.equal(next.manual, 'hubmodel');
   assert.equal(next.routes.hubmodel.enabled, true);
   assert.equal(next.routes.hubmodel.quote, 30000);
   assert.equal(next.routes.hubmodel.credit, 10000);
   assert.equal(next.routes.hubmodel.autoApprove, true);
   assert.deepEqual(next.routes.hubmodel.models, { 'seedance2.5-S（全参考）': { enabled: false } });
+  assert.deepEqual(routeModels('888api', next.routes['888api']).map((m) => m.id), ['HappyWan-720p']);
 });
 
 test('normalizeControl: manual/mode tidak valid diperbaiki ke hubmodel/manual', () => {
