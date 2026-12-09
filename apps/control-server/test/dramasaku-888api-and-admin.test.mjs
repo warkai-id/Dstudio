@@ -931,12 +931,13 @@ test('888API seedance2.5-720p-jm (Seedance 720p JM): E2E POST /v1/videos -> GET 
     videoEnabled: true,
     videoCapabilityVerified: true,
     readOnlyEnabled: true,
-    htPilotEnabled: true,
+    staging888Paid: true,
     publicOrigin: 'https://studio-mock.example.com',
+    referenceMediaOrigin: 'https://media-mock.example.com',
     adminToken: 'admin-jm-e2e-token-12345678',
     vaultKey: randomBytes(32).toString('base64'),
     vaultFile: join(root, 'vault.enc'),
-    channelMediaHosts: { '888api': ['cdn888.example.com'] },
+    channelMediaHosts: { '888api': ['888api.xin', 'cdn888.example.com'] },
     keyTestFetchImpl: mockFetch,
     channelFetch: mockFetch,
     videoFetchImpl: mockFetch,
@@ -961,6 +962,13 @@ test('888API seedance2.5-720p-jm (Seedance 720p JM): E2E POST /v1/videos -> GET 
   // Allocate Rp 50.000 ONLY on 888API (Hubmodel stays Rp 0)
   assert.equal((await admin.call('/api/team-budget/allocate', 'POST', { provider: '888api', amountIdr: 50000, reason: 'Alokasi tes Seedance 720p JM' })).status, 200);
 
+  assert.equal((await admin.call('/api/health')).data.paidCallsEnabled,true);
+  const liveStatus=(await admin.call('/api/video/status')).data;
+  assert.deepEqual(liveStatus.availableModels.sort(),[HAPPYWAN_888API_ID,SEEDANCE_JM_888API_ID].sort());
+  assert.equal(liveStatus.paidBlockReasonByProvider.hubmodel,'HUBMODEL_WALLET_UNVERIFIED');
+  const hubTry=await admin.call('/api/video/preview','POST',{model:'seedance2.5-S（全参考）',prompt:'Not authorized by staging 888API'});
+  assert.equal(hubTry.status,409);
+  assert.equal(postCalls,0);
   // Upload & bind a 5s reference video (public HTTPS URL)
   const loginRes = await fetch(base + '/api/login', { method: 'POST', headers: { origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ token: 'admin-jm-e2e-token-12345678' }) });
   const cookie = loginRes.headers.get('set-cookie').split(';')[0];
@@ -1005,6 +1013,16 @@ test('888API seedance2.5-720p-jm (Seedance 720p JM): E2E POST /v1/videos -> GET 
     expectedRequestHash: prev.data.requestHash,
   });
   assert.equal(sub.status, 201, JSON.stringify(sub.data));
+  const secondInput={...input,prompt:prompt15000.slice(0,-1)+'k'};
+  const secondPreview=await admin.call('/api/video/preview','POST',secondInput);
+  assert.equal(secondPreview.status,200);
+  assert.equal(secondPreview.data.budgetSufficient,false,'the first 30s job reserves its cost before download');
+  const second=await admin.call('/api/video/submit','POST',{
+    input:secondInput,consent:'I_ACCEPT_PROVIDER_CHARGES',actionId:'act-jm-30s-e2e-0002',
+    expectedQuote:secondPreview.data.estimate,expectedRequestHash:secondPreview.data.requestHash,
+  });
+  assert.equal(second.status,409);
+  assert.equal(second.data.error,'PILOT_BUDGET_REQUIRED');
   await app.videoEngine.pump();
   const ready = await app.videoEngine.check(sub.data.job.id);
   assert.equal(ready.status, 'ready');

@@ -26,7 +26,7 @@ export function approvedVideoResultUrl(value,hosts=[]){
  if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||isIP(u.hostname)||u.hostname==='localhost'||u.hostname.endsWith('.local')||u.hostname.endsWith('.internal')||!known.includes(u.hostname.toLowerCase())||!/^\/[\w%/.,~+@!$&'()*;=:-]+$/i.test(u.pathname))throw bad('VIDEO_RESULT_HOST_NOT_APPROVED',409);
  return u;
 }
-export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl,priceVideo=null,downloadIdleTimeoutMs=30000,downloadTotalTimeoutMs=900000,teamPilot=null,allowHtPilot=false,onJobReady=null}={}){
+export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl,priceVideo=null,downloadIdleTimeoutMs=30000,downloadTotalTimeoutMs=900000,teamPilot=null,allowHtPilot=false,staging888Models=null,staging888Budget=null,onJobReady=null}={}){
  if(typeof root!=='string'||!root||!keyPool||typeof fetchImpl!=='function')throw bad('VIDEO_ENGINE_CONFIG_INVALID');
  if(priceVideo!==null&&typeof priceVideo!=='function')throw bad('VIDEO_ENGINE_CONFIG_INVALID');
  const folder=resolve(root),index=join(folder,'video-jobs.json');let jobs=[],initialized=false,chain=Promise.resolve();
@@ -461,6 +461,12 @@ async function channelCatalog(key,fresh=false){
     return pub(j);
    });
   },
+  staging888AvailableCents(){
+   const total=staging888Budget?.()??0;
+   const unresolved=jobs.filter(j=>j.teamBudgetMode&&providerOf(j)==='888api'&&
+     (openJob(j)||j.status==='submission_unknown'||(j.status==='ready'&&!j.settledAt)));
+   return Math.max(0,total-unresolved.reduce((sum,j)=>sum+(j.stagingReservedCents??Infinity),0));
+  },
   async submit({input,consent,expectedRequestHash,expectedQuote,actionId}={},projectId=null,source='local_generation',ownerId='local-admin',holdCents=undefined){
    ready();
    // One Gate (Tugas 5.1): seluruh gerbang submit jalan di videoGate.check()
@@ -475,6 +481,13 @@ async function channelCatalog(key,fresh=false){
     const gated=await videoGate.check({...request,plan:first.plan});
     if(gated.duplicate)return pub(gated.duplicate);
     const {plan,provider,route,quote,estimate,clipKey,intentHash}=gated;
+    let stagingReservedCents=null;
+    if(staging888Models){
+     if(provider!=='888api'||!staging888Models.includes(plan.model))throw bad('VIDEO_MODEL_NOT_AVAILABLE',409);
+     const price=snapshotPrice(provider,plan.model);
+     stagingReservedCents=Math.round(Number(price?.unitPrice)*100*(price?.basis==='per-submit'?1:plan.input.duration));
+     if(!Number.isSafeInteger(stagingReservedCents)||stagingReservedCents<=0||stagingReservedCents>this.staging888AvailableCents())throw bad('PILOT_BUDGET_REQUIRED',409);
+    }
     const now=new Date().toISOString();
     const usesTeamPilot=Boolean(teamPilot&&provider==='hubmodel');
     const teamBudgetMode=Boolean(teamPilot&&provider==='888api');
@@ -483,6 +496,7 @@ async function channelCatalog(key,fresh=false){
     // overrun di settle ikut estimasi ini, bukan plafon — selisih biaya
     // aktual di atas estimasi masuk jalur approveOverrun admin yang sudah ada).
     if(usesTeamPilot)teamPilot.hold(j.id,holdCents);else if(!teamBudgetMode)creditLedger?.hold(j.id,ownerId,{studio:source.startsWith('motion_')?'motion':'video',provider,model:j.model,videoCap:quote},expectedQuote??quote);
+    if(stagingReservedCents!==null)j.stagingReservedCents=stagingReservedCents;
     const price=snapshotPrice(provider,j.model);
     if(price)j.price={...price,at:now};
     if(managed&&!usesTeamPilot&&!teamBudgetMode){route.credit-=quote;revision++;}

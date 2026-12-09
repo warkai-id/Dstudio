@@ -42,12 +42,14 @@ import {importImage} from './image-import.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 const dir=dirname(fileURLToPath(import.meta.url));
-export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBind=false,internalTeam=false,teamPilotEnabled=false,htPilotEnabled=false,teamLogin=false,adminToken=process.env.DRAMASAKU_LOCAL_ADMIN_TOKEN,teamMemberToken=process.env.DRAMASAKU_TEAM_MEMBER_TOKEN||null,vaultKey=process.env.DRAMASAKU_VAULT_KEY_B64,vaultFile=process.env.DRAMASAKU_VAULT_FILE||resolve(dir,'../../.local-private/credentials.enc.json'),demo=null,assetRoot,videoEnabled=false,videoCapabilityVerified=false,readOnlyEnabled=false,videoFetchImpl=fetch,videoMediaHosts=[],ttsEnabled=false,ttsCapabilityVerified=false,ttsFetchImpl=fetch,keyTestFetchImpl=fetch,workflowLlmFetchImpl=fetch,imageFetchImpl=fetch,publicOrigin=null,referenceMediaOrigin=null,managedVideo=false,channelFetch=videoFetchImpl,channelMediaHosts={}}={}){
+export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBind=false,internalTeam=false,teamPilotEnabled=false,htPilotEnabled=false,staging888Paid=false,teamLogin=false,adminToken=process.env.DRAMASAKU_LOCAL_ADMIN_TOKEN,teamMemberToken=process.env.DRAMASAKU_TEAM_MEMBER_TOKEN||null,vaultKey=process.env.DRAMASAKU_VAULT_KEY_B64,vaultFile=process.env.DRAMASAKU_VAULT_FILE||resolve(dir,'../../.local-private/credentials.enc.json'),demo=null,assetRoot,videoEnabled=false,videoCapabilityVerified=false,readOnlyEnabled=false,videoFetchImpl=fetch,videoMediaHosts=[],ttsEnabled=false,ttsCapabilityVerified=false,ttsFetchImpl=fetch,keyTestFetchImpl=fetch,workflowLlmFetchImpl=fetch,imageFetchImpl=fetch,publicOrigin=null,referenceMediaOrigin=null,managedVideo=false,channelFetch=videoFetchImpl,channelMediaHosts={}}={}){
  const activePilotModel=htPilotEnabled?HT_PILOT_MODEL:PILOT_MODEL;
  const activePilotCents=htPilotEnabled?HT_PILOT_CENTS:PILOT_CENTS;
  const activePilotResolution=htPilotEnabled?'480p':'720p';
  const activePilotEstimateCny=htPilotEnabled?'1.50':'1.75';
- const pilotConfigured=internalTeam&&managedVideo&&((teamPilotEnabled===true&&Boolean(publicOrigin&&referenceMediaOrigin&&publicOrigin!==referenceMediaOrigin&&channelMediaHosts.hubmodel?.length))||(htPilotEnabled===true&&Boolean(publicOrigin&&(channelMediaHosts.hubmodel?.length||channelMediaHosts['888api']?.length))));
+ const paid888Configured=Boolean(internalTeam&&managedVideo&&staging888Paid&&publicOrigin&&referenceMediaOrigin&&publicOrigin!==referenceMediaOrigin&&channelMediaHosts['888api']?.includes('888api.xin'));
+ const staging888Models=[HAPPYWAN_888API_ID,SEEDANCE_JM_888API_ID];
+ const pilotConfigured=internalTeam&&managedVideo&&(paid888Configured||(teamPilotEnabled===true&&Boolean(publicOrigin&&referenceMediaOrigin&&publicOrigin!==referenceMediaOrigin&&channelMediaHosts.hubmodel?.length))||(htPilotEnabled===true&&Boolean(publicOrigin&&(channelMediaHosts.hubmodel?.length||channelMediaHosts['888api']?.length))));
  if(internalTeam){
   videoEnabled=pilotConfigured;videoCapabilityVerified=pilotConfigured;ttsEnabled=false;ttsCapabilityVerified=false;readOnlyEnabled=false;
   const deny=async()=>{throw Object.assign(Error('HUBMODEL_WALLET_UNVERIFIED'),{code:'HUBMODEL_WALLET_UNVERIFIED',status:409});};
@@ -172,7 +174,10 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   'seedance-2.5 · 720P · 澜驰B(¥7.5)':{cny:7.5,perSecond:false,note:'Katalog live: flat ¥7,5/request · 30 dtk ¥7,50 ≈ Rp20.565 (di bawah batas Rp50.000/klip; belum terbukti job live)'},
   ...(htPilotEnabled?{[HT_PILOT_MODEL]:{cny:0.30,perSecond:true,note:'HT 2.5 480p pilot terkendali: ¥0,30/dtk · 5 dtk ¥1,50'}}:{}),
  };
- const videoEngine=createVideoEngine({creditLedger:pilotConfigured?null:billing,teamPilot:pilotConfigured?pilotApi:null,allowHtPilot:htPilotEnabled&&pilotConfigured,priceVideo:({provider,model})=>{
+ const videoEngine=createVideoEngine({
+  staging888Models:paid888Configured?staging888Models:null,
+  staging888Budget:paid888Configured?()=>teamBudget.providerSnapshot('888api').remainingCents:null,
+  creditLedger:pilotConfigured?null:billing,teamPilot:pilotConfigured?pilotApi:null,allowHtPilot:htPilotEnabled&&pilotConfigured,priceVideo:({provider,model})=>{
   // Tarif per provider (Hubmodel vs 888API — terpisah penuh, tanpa fallback silang).
   if(provider==='hubmodel'){
    const hub=hubmodelDocsPrice[model];
@@ -246,6 +251,15 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
       return [provider,{configured:Boolean(b?.configured),remainingIdr:b?.remainingIdr??0,remainingCny:b?.remainingCny??'0.00',remainingCents:b?.remainingCents??0}];
      }));
      const stagingPaidOff=!pilotConfigured;
+     if(paid888Configured){
+      const models=api888CatalogAll.filter(id=>staging888Models.includes(id));
+      const available=models.filter(id=>{
+       const profile=profiles.find(p=>p.id===id);
+       return profile&&budgetByProvider['888api'].configured&&videoEngine.staging888AvailableCents()>=(modelCostCents(id,profile.minDuration)??Infinity);
+      });
+      const reason=!configuredByProvider['888api']?'VIDEO_NO_ACTIVE_KEY':!models.length?'VIDEO_CATALOG_CHECK_REQUIRED':!available.length?'API888_BUDGET_REQUIRED':null;
+      return {...data,...visibility,jobs,catalogModels:[...hubCatalogAll,...models],catalogModelsByProvider,configuredByProvider,budgetByProvider,stagingPaidOff:false,paidBlockReasonByProvider:{hubmodel:'HUBMODEL_WALLET_UNVERIFIED','888api':reason},availableModels:available,enabled:available.length>0,autoArmed:true,paidBlockReason:reason,wallet:hubmodelWalletStatus(),teamPaidPilot:true,serverPolling:true};
+     }
      if(htPilotEnabled){
       const keyModels=[...new Set([...data.availableModels.filter(id=>!retiredVideoModels.has(id)&&priceEntryFor(id)),...(data.candidateModels||[]).map(c=>c.id).filter(id=>id===HT_PILOT_MODEL&&hubmodelDocsPrice[id])])].filter(id=>!disabledSet.has(id));
       const enabled=paid.enabled&&keyModels.length>0;
@@ -343,7 +357,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
    if(req.method==='GET'&&p==='/internal.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'internal.js')));return;}
    if(req.method==='GET'&&p==='/app.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'app.js')));return;}
    if(req.method==='GET'&&p==='/video-mentions.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'video-mentions.js')));return;}
-   if(req.method==='GET'&&p==='/api/health')return send(200,{ok:true,mode:'local_operator',production:false,paidCallsEnabled:internalTeam?Boolean(paidPilot?.armKey()):managedVideo?Boolean(videoEnabled&&videoEngine.control().routes.some(r=>r.enabled&&r.contractReady&&r.quote&&r.credit>=(videoEngine.minEstimate(r.id)??r.quote))):(videoEnabled&&videoCapabilityVerified)||(ttsEnabled&&ttsCapabilityVerified)});
+   if(req.method==='GET'&&p==='/api/health')return send(200,{ok:true,mode:'local_operator',production:false,paidCallsEnabled:internalTeam?Boolean(paid888Configured||paidPilot?.armKey()):managedVideo?Boolean(videoEnabled&&videoEngine.control().routes.some(r=>r.enabled&&r.contractReady&&r.quote&&r.credit>=(videoEngine.minEstimate(r.id)??r.quote))):(videoEnabled&&videoCapabilityVerified)||(ttsEnabled&&ttsCapabilityVerified)});
    if(req.method==='GET'&&p==='/workflow.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'workflow.js')));return;}
    if(req.method==='GET'&&p==='/image-studio.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'image-studio.js')));return;}
    if(req.method==='GET'&&p==='/motion-studio.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'motion-studio.js')));return;}
@@ -432,7 +446,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
     return baseList;
    };
    const buildAdminModelsResponse=async(ctrl,canEditFlag)=>{
-    const paidCallsEnabled=internalTeam?Boolean(paidPilot?.armKey()):managedVideo?Boolean(videoEnabled&&ctrl.routes.some(r=>r.enabled&&r.contractReady&&r.quote&&r.credit>=(videoEngine.minEstimate(r.id)??r.quote))):Boolean(videoEnabled&&videoCapabilityVerified);
+    const paidCallsEnabled=internalTeam?Boolean(paid888Configured||paidPilot?.armKey()):managedVideo?Boolean(videoEnabled&&ctrl.routes.some(r=>r.enabled&&r.contractReady&&r.quote&&r.credit>=(videoEngine.minEstimate(r.id)??r.quote))):Boolean(videoEnabled&&videoCapabilityVerified);
     const stagingPaidOff=Boolean(internalTeam&&!pilotConfigured);
     const routes=await Promise.all(ctrl.routes.map(async r=>{
      const raw=await videoEngine.channelRawCatalog(r.id).catch(()=>({keyConfigured:false,keyChecked:false,models:[],candidates:[]}));
@@ -539,8 +553,9 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
       if(!session(req))return fail(401,'AUTH_REQUIRED');
       const control=await paidControlStatus();
       const input=p.endsWith('/submit')?body?.input:body;
-      if(htPilotEnabled){
+      if(htPilotEnabled||paid888Configured){
        const targetProvider=modelProvider(input?.model)||'hubmodel';
+       if(paid888Configured&&(targetProvider!=='888api'||!staging888Models.includes(input?.model)))return fail(409,'VIDEO_MODEL_NOT_AVAILABLE');
        const key=(await keyPools.preview('video',targetProvider)).selected;
        if(!key)return fail(409,'VIDEO_NO_ACTIVE_KEY');
        const availableOnKey=control.availableModelsByProvider?.[targetProvider]||[];
@@ -553,7 +568,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
        const requiredCents=modelCostCents(plan.model,plan.input.duration);
        if(!estimate||!requiredCents)return fail(409,'HUBMODEL_PRICING_CONTRACT_PENDING');
        const estimateCny=(requiredCents/100).toFixed(2);
-       const availableCents=targetProvider==='888api'?teamBudget.providerSnapshot('888api').remainingCents:paidPilot.available();
+       const availableCents=targetProvider==='888api'?(paid888Configured?videoEngine.staging888AvailableCents():teamBudget.providerSnapshot('888api').remainingCents):paidPilot.available();
        const budgetSufficient=availableCents>=requiredCents;
        if(p.endsWith('/preview')){
         if(targetProvider==='hubmodel'&&control.pending)return fail(409,'PILOT_PREVIOUS_RECEIPT_PENDING');

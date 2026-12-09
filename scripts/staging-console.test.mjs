@@ -68,6 +68,18 @@ test('parseStagingEnv rejects missing/invalid origin, relative data dir, short t
  assert.throws(()=>parseStagingEnv({DRAMASAKU_DATA_DIR:'/tmp/ds',DRAMASAKU_PUBLIC_ORIGIN:ORIGIN,DRAMASAKU_LOCAL_ADMIN_TOKEN:'01234567890123456789',DRAMASAKU_VAULT_KEY_B64:'not-32-bytes'}),/32-byte base64/);
 });
 
+test('staging 888API opt-in is off by default and requires its official media host and dedicated references',()=>{
+ const base=baseEnv('/tmp/dstudio-stage-guard',4184);
+ assert.equal(parseStagingEnv(base).staging888Paid,false);
+ assert.equal(parseStagingEnv({...base,DRAMASAKU_STAGING_888API_PAID:'1'}).staging888Paid,false);
+ const live={...base,STUDIO_OFFLINE:'0',DRAMASAKU_STAGING_888API_PAID:'1'};
+ assert.throws(()=>parseStagingEnv(live),/dedicated reference origin/);
+ const media={...live,DRAMASAKU_REFERENCE_MEDIA_ORIGIN:'https://staging-media.example.com'};
+ assert.throws(()=>parseStagingEnv({...media,DRAMASAKU_888API_MEDIA_HOSTS:'example.com'}),/888api.xin/);
+ assert.equal(parseStagingEnv({...media,DRAMASAKU_888API_MEDIA_HOSTS:'888api.xin'}).staging888Paid,true);
+ assert.equal(parseStagingEnv({...media,DRAMASAKU_888API_MEDIA_HOSTS:'888api.xin'}).teamPilotEnabled,false);
+});
+
 test('staging launcher refuses bootstrap 654321 or missing initial admin password before listen',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'ds-staging-pw-'));
  const port=await freePort();
