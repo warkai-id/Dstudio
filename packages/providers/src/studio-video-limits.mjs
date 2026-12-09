@@ -35,8 +35,8 @@ export const HAPPYWAN_888API_MAX_AUDIO_BYTES=15_000_000;
 
 export function formatModelModeSpec(model,mode='text_to_video',duration=5){
  if(!model)return '';
- const promptMax=model.promptMaxChars??20000;
- const promptSrc=model.promptLimitVerified?'batas provider terverifikasi':'batas aplikasi (tidak tercantum di docs)';
+ const promptMax=model.promptMaxChars??(model.id===HAPPYWAN_888API_MODEL?15000:20000);
+ const promptSrc=model.promptLimitVerified?'batas provider terverifikasi':'target lokal, belum limit resmi provider';
  const outDur=Math.min(Math.max(Number(duration)||model.minDuration||5,model.minDuration||4),model.maxDuration||30);
  const modeLabel=mode==='reference'?'Referensi Multimodal':'Teks → Video';
  const base=`${model.label||model.id} · Mode ${modeLabel} · Prompt maks ${promptMax.toLocaleString('id-ID')} karakter (${model.id===HAPPYWAN_888API_MODEL?promptSrc:(model.promptLimitVerified?'batas provider terverifikasi':'batas aplikasi belum terverifikasi')})`;

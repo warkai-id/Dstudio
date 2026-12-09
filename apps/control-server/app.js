@@ -916,9 +916,9 @@ function updatePromptCount(id){
  const max=Number.isFinite(dsMax)&&dsMax>0?dsMax:(el.maxLength>0?el.maxLength:20000);
  if(el.dataset?.promptMax){
   const over=len>max;
-  const limitNote=el.dataset?.promptLimitVerified==='false'?' · batas aplikasi (tidak tercantum di docs)':'';
+  const limitNote=el.dataset?.promptLimitVerified==='false'?' · batas aplikasi (target lokal, belum limit resmi provider)':'';
   $(id+'-count').textContent=`${len.toLocaleString('id-ID')} / ${max.toLocaleString('id-ID')} karakter${limitNote}`+(over?' · melebihi batas':'');
-  el.setCustomValidity?.(over?`Prompt melebihi batas ${max.toLocaleString('id-ID')} karakter (${len.toLocaleString('id-ID')}). Ringkas prompt sebelum mengirim.`:'');
+  el.setCustomValidity?.(over?`Prompt melebihi batas ${max.toLocaleString('id-ID')} karakter (${len.toLocaleString('id-ID')}). Ringkas prompt sebelum mengirim; tidak dipotong otomatis.`:'');
   if(id==='sd-prompt'&&typeof sdApplyLiveButton==='function')sdApplyLiveButton();
  }else{
   $(id+'-count').textContent=len+' / '+max;

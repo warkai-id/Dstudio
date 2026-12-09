@@ -87,7 +87,7 @@ export const profiles = [
     id: HAPPYWAN_888API_ID,
     label: "HappyWan 720p",
     provider: "888api",
-    promptMaxChars: 20000,
+    promptMaxChars: 15000,
     promptLimitVerified: false,
     promptLimitSource: "app",
     maxImages: 50,
@@ -105,7 +105,7 @@ export const profiles = [
     resolutions: ["720p"],
     ratioOptions: ["16:9", "9:16", "1:1", "4:3", "3:4"],
     referenceAudioFormats: ["audio/mpeg", "audio/wav", "audio/mp4", "audio/x-m4a"],
-    note: "Dokumentasi resmi: ¥0,28/dtk · 720p · 2–45 detik · rasio 16:9/9:16/1:1/4:3/3:4 · maks 50 gambar/10 video/10 audio (klip video & audio 2–45 dtk, total masing-masing maks 45 dtk). Batas prompt tidak tercantum di docs (batas aplikasi 20.000 karakter).",
+    note: "Dokumentasi resmi: ¥0,28/dtk · 720p · 2–45 detik · rasio 16:9/9:16/1:1/4:3/3:4 · maks 50 gambar/10 video/10 audio (klip video & audio 2–45 dtk, total masing-masing maks 45 dtk). Batas prompt aplikasi 15.000 karakter (target lokal; belum limit resmi provider).",
   },
 ];
 

@@ -137,7 +137,7 @@ const modelNotes={
  'Seedance2.5 · 720P（全参考）':'referensi penuh, bisa mulai 4 detik',
  'seedance2.5-S（全参考）':'referensi penuh, termurah per detik',
  'seedance-2.5 · 720P · 澜驰B(¥7.5)':'harga sama untuk semua durasi',
- 'HappyWan-720p':'rute terpisah · klip video/audio 2–45 dtk (total maks 45 dtk/kategori) · batas prompt aplikasi 20.000 karakter (tidak tercantum di docs)',
+ 'HappyWan-720p':'rute terpisah · klip video/audio 2–45 dtk (total maks 45 dtk/kategori) · batas aplikasi 15.000 karakter (target lokal, belum limit resmi provider)',
 };
 export function modelShortInfo(m){
  if(!videoIds.has(m.id)&&m.id!=='dramasaku-seedance-2.5')return null;

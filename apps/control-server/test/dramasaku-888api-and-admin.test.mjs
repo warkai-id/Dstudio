@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -777,4 +778,114 @@ test('888API HappyWan-720p attachment limits: 50 images / 10 videos / 10 audios,
   assert.throws(() => compileVideo(baseReq([{ assetId: 'vidShort', role: 'reference_video' }]), resolve), { code: 'VIDEO_REF_CLIP_DURATION_OUT_OF_RANGE' });
   assert.throws(() => compileVideo(baseReq([{ assetId: 'vid46', role: 'reference_video' }]), resolve), { code: 'VIDEO_REF_CLIP_DURATION_OUT_OF_RANGE' });
   assert.throws(() => compileVideo(baseReq([{ assetId: 'audShort', role: 'reference_audio' }]), resolve), { code: 'AUDIO_REF_CLIP_DURATION_OUT_OF_RANGE' });
+});
+
+test('888API HappyWan-720p prompt boundary: 15.000 chars intact (with reference tags) accepted, 15.001 rejected clearly without truncation/resend, other models untouched', async (t) => {
+  const store = new Map([
+    ['i1', { id: 'i1', kind: 'image', sha256: '1'.repeat(64), bytes: 100_000, providerReference: 'https://cdn888.example.com/char.png' }],
+    ['v1', { id: 'v1', kind: 'video', inspected: true, sha256: '2'.repeat(64), bytes: 1_000_000, durationSeconds: 10, providerReference: 'https://cdn888.example.com/motion.mp4' }],
+    ['a1', { id: 'a1', kind: 'audio', inspected: true, mime: 'audio/mpeg', sha256: '3'.repeat(64), bytes: 200_000, durationSeconds: 10, providerReference: 'https://cdn888.example.com/voice.mp3' }],
+  ]);
+  const resolve = (id) => store.get(id);
+  const tagPrefix = 'Adegan utama @image1 bergerak mengikuti @video1 dengan irama @audio1. ';
+  const pad15000 = 'a'.repeat(15000 - [...tagPrefix].length);
+  const prompt15000 = tagPrefix + pad15000;
+  const prompt15001 = prompt15000 + 'x';
+  assert.equal([...prompt15000].length, 15000);
+  assert.equal([...prompt15001].length, 15001);
+
+  const refs = [
+    { assetId: 'i1', role: 'reference_image' },
+    { assetId: 'v1', role: 'reference_video' },
+    { assetId: 'a1', role: 'reference_audio' },
+  ];
+
+  // Backend compileVideo: 15.000 intact (including @image1/@video1/@audio1) -> accepted with zero truncation
+  const plan15000 = compileVideo({
+    model: HAPPYWAN_888API_ID,
+    mode: 'reference',
+    prompt: prompt15000,
+    ratio: '9:16',
+    resolution: '720p',
+    duration: 5,
+    assets: refs,
+  }, resolve, { forDispatch: true });
+  assert.equal([...plan15000.payload.prompt].length, 15000);
+  assert.equal(plan15000.payload.prompt, prompt15000, 'Prompt 15.000 karakter + tag referensi harus utuh tanpa dipotong');
+  assert.deepEqual(plan15000.payload.images, ['https://cdn888.example.com/char.png']);
+  assert.deepEqual(plan15000.payload.videos, ['https://cdn888.example.com/motion.mp4']);
+  assert.deepEqual(plan15000.payload.audios, ['https://cdn888.example.com/voice.mp3']);
+
+  // Dispatch mock check: POST /v1/videos receives exact 15.000 chars intact in 1 request
+  let sentBody = null, postCalls = 0;
+  const adapter = channelAdapter('888api', 'mock-888-prompt-key', async (url, opts) => {
+    postCalls++;
+    assert.equal(url, 'https://888api.xin/v1/videos');
+    sentBody = JSON.parse(opts.body);
+    return Response.json({ id: 'task_hw_15000_ok', status: 'queued' });
+  });
+  await adapter.submit(plan15000);
+  assert.equal(postCalls, 1);
+  assert.equal(sentBody.prompt, prompt15000);
+  assert.equal([...sentBody.prompt].length, 15000);
+
+  // Backend compileVideo: 15.001 -> rejected clearly with INVALID_PROMPT (no truncation, no dispatch)
+  assert.throws(
+    () => compileVideo({
+      model: HAPPYWAN_888API_ID,
+      mode: 'reference',
+      prompt: prompt15001,
+      ratio: '9:16',
+      resolution: '720p',
+      duration: 5,
+      assets: refs,
+    }, resolve, { forDispatch: true }),
+    (e) => e.code === 'INVALID_PROMPT' && e.status === 422,
+  );
+  assert.equal(postCalls, 1, '15.001 tidak boleh memicu POST atau ulang otomatis');
+
+  // Other models remain untouched: Seedance S still 8.000 verified; Route 3 still 20.000
+  assert.throws(
+    () => compileVideo({ model: MODEL_S, mode: 'text_to_video', prompt: 's'.repeat(8001), ratio: '9:16', resolution: '720p', duration: 5, assets: [] }, resolve),
+    { code: 'INVALID_PROMPT' },
+  );
+  const r3Ok = compileVideo({ model: MODEL_R3, mode: 'text_to_video', prompt: 'r'.repeat(15001), ratio: '9:16', resolution: '720p', duration: 5, assets: [] }, resolve);
+  assert.equal([...r3Ok.payload.prompt].length, 15001);
+
+  // UI updatePromptCount check: 15.000 valid + local target label; 15.001 rejected clearly without truncating textarea value
+  const appSrc = await readFile(new URL('../app.js', import.meta.url), 'utf8');
+  const start = appSrc.indexOf('function updatePromptCount(');
+  let depth = 0, end = appSrc.indexOf('{', start);
+  for (; end < appSrc.length; end++) {
+    if (appSrc[end] === '{') depth++;
+    else if (appSrc[end] === '}') { depth--; if (depth === 0) break; }
+  }
+  const fnSrc = appSrc.slice(start, end + 1);
+  let customValidity = '', liveButtonCalls = 0;
+  const promptEl = {
+    value: prompt15000,
+    maxLength: -1,
+    dataset: { promptMax: '15000', promptLimitVerified: 'false', promptModelLabel: 'HappyWan 720p' },
+    setCustomValidity(msg) { customValidity = msg; },
+  };
+  const countEl = { textContent: '' };
+  const ctx = vm.createContext({
+    $: (id) => (id === 'sd-prompt' ? promptEl : countEl),
+    sdApplyLiveButton: () => { liveButtonCalls++; },
+  });
+  vm.runInContext(fnSrc, ctx);
+
+  ctx.updatePromptCount('sd-prompt');
+  assert.equal(customValidity, '');
+  assert.match(countEl.textContent, /15\.000 \/ 15\.000 karakter/);
+  assert.match(countEl.textContent, /target lokal, belum limit resmi provider/);
+  assert.equal(promptEl.value, prompt15000, 'UI tidak boleh memotong prompt');
+
+  promptEl.value = prompt15001;
+  ctx.updatePromptCount('sd-prompt');
+  assert.match(countEl.textContent, /15\.001 \/ 15\.000 karakter/);
+  assert.match(countEl.textContent, /melebihi batas/);
+  assert.match(customValidity, /15\.000 karakter.*15\.001.*tidak dipotong otomatis/);
+  assert.equal(promptEl.value, prompt15001, 'UI tidak boleh memotong prompt 15.001 secara otomatis');
+  assert.ok(liveButtonCalls >= 2);
 });
