@@ -19,19 +19,48 @@
  const forms=document.getElementById('team-paid-forms');
  const receipt=document.getElementById('team-paid-receipt');
  const notice=document.getElementById('team-paid-notice');
- let current=null;
+ let current=null,latestModelsData=null,latestBudgetsData=null;
 
  const fmtRp=(n)=>'Rp'+Math.round(Number(n)||0).toLocaleString('id-ID');
  const fmtCny=(s)=>'¥'+String(s||'0.00').replace('.',',');
 
+ function renderAdminSummary(){
+  const hubEl=document.getElementById('admin-summary-hubmodel');
+  const a888El=document.getElementById('admin-summary-888api');
+  const paidEl=document.getElementById('admin-summary-paid');
+  if(!hubEl&&!a888El&&!paidEl)return;
+  const routes=Array.isArray(latestModelsData?.routes)?latestModelsData.routes:[];
+  const rHub=routes.find(r=>r.provider==='hubmodel')||null;
+  const r888=routes.find(r=>r.provider==='888api')||null;
+  const bHub=latestBudgetsData?.providers?.hubmodel||null;
+  const b888=latestBudgetsData?.providers?.['888api']||null;
+  if(hubEl){
+   const st=hubEl.querySelector('strong'),sm=hubEl.querySelector('small');
+   if(st)st.textContent=!rHub?'Memuat…':!rHub.keyConfigured?'Belum ada kunci aktif':`${rHub.readyCount}/${(rHub.models||[]).length} model siap di katalog`;
+   if(sm)sm.textContent=`Saldo: ${bHub?.configured?fmtRp(bHub.remainingIdr):'Belum diatur'} · Route 3, Seedance S, HT 2.5`;
+  }
+  if(a888El){
+   const st=a888El.querySelector('strong'),sm=a888El.querySelector('small');
+   if(st)st.textContent=!r888?'Memuat…':!r888.keyConfigured?'Belum ada kunci aktif':`${r888.readyCount}/${(r888.models||[]).length} model siap di katalog`;
+   if(sm)sm.textContent=`Saldo: ${b888?.configured?fmtRp(b888.remainingIdr):'Belum diatur'} · HappyWan-720p & Seedance 720p JM`;
+  }
+  if(paidEl){
+   const st=paidEl.querySelector('strong'),sm=paidEl.querySelector('small');
+   const paidOn=Boolean(latestModelsData?.paidCallsEnabled||current?.enabled);
+   if(st)st.textContent=paidOn?'AKTIF':'MATI (Mode Staging / Uji Lokal)';
+   if(sm)sm.textContent=paidOn?'Pengiriman berbayar aktif dengan konfirmasi biaya.':'Hubmodel & 888API hanya untuk cek katalog & uji lokal tanpa biaya.';
+  }
+ }
+
  function renderAdminBudgets(data){
   if(!data)return;
+  latestBudgetsData=data;
   const hubCard=document.getElementById('admin-budget-hubmodel');
   const a888Card=document.getElementById('admin-budget-888api');
   const histEl=document.getElementById('admin-budget-history');
   const formEl=document.getElementById('admin-budget-form');
   if(formEl)formEl.hidden=!data.canEdit;
-  for(const [prov,el,sub] of [['hubmodel',hubCard,'Video & Gambar Hubmodel'],['888api',a888Card,'HappyWan-720p (terpisah)']]){
+  for(const [prov,el,sub] of [['hubmodel',hubCard,'Video & Gambar Hubmodel'],['888api',a888Card,'HappyWan-720p & Seedance 720p JM (terpisah)']]){
    if(!el)continue;
    const ps=data.providers?.[prov];
    const strong=el.querySelector('strong');
@@ -64,6 +93,7 @@
     }
    }
   }
+  renderAdminSummary();
  }
 
  async function refreshAdminBudgets(){
@@ -75,29 +105,52 @@
  }
 
  function renderAdminModels(data){
+  latestModelsData=data||null;
   const box=document.getElementById('admin-model-controls');
   const msg=document.getElementById('admin-models-status');
   if(!box)return;
   box.replaceChildren();
   const routes=Array.isArray(data?.routes)?data.routes:[];
   if(!routes.length){
-   const p=document.createElement('p');p.className='hint';p.textContent='Belum ada model terdaftar.';box.append(p);return;
+   const p=document.createElement('p');p.className='hint';p.textContent='Belum ada model terdaftar.';box.append(p);
+   renderAdminSummary();
+   return;
   }
+  const stateLabels={
+   ready:'Siap di katalog kunci',
+   disabled_by_admin:'Ada di katalog · dinonaktifkan Admin',
+   no_key:'Belum siap · belum ada kunci',
+   key_not_checked:'Belum siap · cek koneksi kunci',
+   not_in_key_catalog:'Belum siap · tidak ada di katalog kunci',
+  };
   for(const route of routes){
+   const provLabel=route.provider==='888api'?'888API':'Hubmodel';
    const group=document.createElement('div');group.className='admin-model-group';
+   const head=document.createElement('div');head.className='admin-model-head';
    const title=document.createElement('strong');
    title.textContent=route.provider==='888api'?'888API (Rute terpisah)':'Hubmodel';
-   group.append(title);
+   const keyBadge=document.createElement('span');
+   keyBadge.className='admin-model-state '+(route.keyConfigured&&route.matchedCount>0?'is-ready':'is-unready');
+   keyBadge.textContent=!route.keyConfigured
+    ?`Belum ada kunci ${provLabel} aktif`
+    :!route.keyChecked
+     ?`Kunci ${provLabel} belum diperiksa`
+     :`Kunci ${provLabel} aktif · ${route.matchedCount}/${(route.models||[]).length} cocok katalog`;
+   head.append(title,keyBadge);
+   group.append(head);
    for(const m of route.models||[]){
+    const row=document.createElement('div');row.className='admin-model-row';
     const label=document.createElement('label');label.className='admin-model-toggle';
     const cb=document.createElement('input');cb.type='checkbox';cb.checked=m.enabled!==false;cb.disabled=!data.canEdit;
     cb.addEventListener('change',async()=>{
      cb.disabled=true;
-     if(msg)msg.textContent='Menyimpan pengaturan model…';
+     if(msg)msg.textContent='Menyimpan preferensi model…';
      try{
       const updated=await api('/api/admin/models',{method:'POST',body:{provider:route.provider,model:m.id,enabled:cb.checked}});
       renderAdminModels(updated);
-      if(msg)msg.textContent=`${m.label} (${route.provider==='888api'?'888API':'Hubmodel'}) ${cb.checked?'diaktifkan':'dinonaktifkan'}.`;
+      const updatedModel=updated.routes?.find(r=>r.provider===route.provider)?.models?.find(x=>x.id===m.id);
+      const readyNote=updatedModel&&!updatedModel.catalogReady?' (Katalog kunci belum siap)':'';
+      if(msg)msg.textContent=`Preferensi ${m.label} (${provLabel}): ${cb.checked?'diizinkan Admin':'dinonaktifkan Admin'}.${readyNote}`;
       if(typeof sdRenderLiveJobs==='function')await sdRenderLiveJobs();
      }catch(err){
       cb.checked=!cb.checked;
@@ -107,10 +160,21 @@
     const text=document.createElement('span');
     text.textContent=` ${m.label} (${(m.resolutions||['720p']).join('/')}, ${m.minDuration}–${m.maxDuration} dtk, maks ${m.maxImages} gambar)`;
     label.append(cb,text);
-    group.append(label);
+    const meta=document.createElement('div');meta.className='admin-model-meta';
+    const pref=document.createElement('span');
+    pref.className='admin-model-pref';
+    pref.textContent=m.enabled!==false?'Preferensi: Diizinkan':'Preferensi: Dinonaktifkan';
+    const readiness=document.createElement('span');
+    const stKey=m.readinessState||(m.catalogReady?(m.enabled!==false?'ready':'disabled_by_admin'):'no_key');
+    readiness.className='admin-model-state '+(stKey==='ready'?'is-ready':'is-unready');
+    readiness.textContent=(stateLabels[stKey]||'Belum siap')+(stKey==='ready'&&data.stagingPaidOff?' · Generate MATI (staging)':'');
+    meta.append(pref,readiness);
+    row.append(label,meta);
+    group.append(row);
    }
    box.append(group);
   }
+  renderAdminSummary();
  }
 
  async function refreshAdminModels(){
@@ -144,6 +208,7 @@
      :(labels[code]||'Syarat server belum terpenuhi.');
    list.append(item);
   }
+  renderAdminSummary();
  }
 
  async function refreshWallet(){

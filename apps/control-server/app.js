@@ -176,8 +176,15 @@ function mountVideoGatePanel(){
   getContainer:()=>$('engine-gate-video'),
   getWarningEl:()=>$('sd-gate-warning'),
   getInput:()=>sdInput(),
-  preview:(input)=>api('/api/video/preview',{method:'POST',body:input}),
+  preview:async(input)=>{
+   if(sdLiveConfiguration?.stagingPaidOff&&['HappyWan-720p','seedance2.5-720p-jm'].includes(input?.model)){
+    const result=await api('/api/video/test',{method:'POST',body:input});
+    return {...result.plan,estimate:result.estimate,estimateCny:result.estimateCny};
+   }
+   return api('/api/video/preview',{method:'POST',body:input});
+  },
   getStatus:()=>sdLiveConfiguration,
+  getTeamBudget:()=>latestTeamBudget,
   focusEls:{prompt:()=>$('sd-prompt'),model:()=>$('sd-model'),duration:()=>$('sd-duration')},
   onBlockedChange:(blocked)=>{videoGateBlocked=blocked;sdApplyLiveButton();updateEngineReadinessStatus();},
  });
@@ -213,10 +220,14 @@ function updateEngineReadinessStatus(){
  if(summaryEl){
   const pilotActive=Boolean(sdLiveConfiguration?.enabled&&sdLiveConfiguration?.teamPaidPilot);
   const autoArmed=Boolean(sdLiveConfiguration?.autoArmed);
+  const firstFailReason=panels?.video?.evaluation?.checks?.find(c=>c.id!=='consent'&&c.state==='fail')?.reason||panels?.video?.evaluation?.checks?.find(c=>c.id!=='consent'&&c.state==='pending')?.reason||'';
+  const fallbackReason=sdIs888Api()
+   ?videoText('Generate berbayar sedang MATI di staging (888API terpisah dari Hubmodel).','Paid generation is OFF in staging (888API is separate from Hubmodel).')
+   :videoText('kontrak saldo & tarif Hubmodel belum terverifikasi.','Hubmodel wallet & pricing contract unverified.');
   summaryEl.textContent=evaluated===0?videoText('Belum ada jalur yang diperiksa — buka Buat Video, Studio Gerak, atau Alur Produksi untuk memeriksa.','No path checked yet — open Generate Video, Motion Studio, or Production Flow to check.')
    :failed===0?videoText('Semua jalur siap.','All paths are ready.')
    :pilotActive?videoText((autoArmed?'Alur Buat Video siap':'Mode tes pilot 1x AKTIF')+' — '+failed+' cek belum lolos di '+failedPaths+' jalur. Lengkapi prompt dan lampiran di Buat Video.',(autoArmed?'Generate Video flow ready':'1x pilot test mode ACTIVE')+' — '+failed+' checks not passed in '+failedPaths+' paths. Complete prompt and attachments in Generate Video.')
-   :videoText('Mode tes lokal / Generate berbayar belum siap — '+failed+' cek belum lolos di '+failedPaths+' jalur. Alasan utama: kontrak saldo & tarif Hubmodel belum terverifikasi. Langkah berikutnya: cek detail di bawah atau Dashboard Admin.','Local test mode / Paid generation not ready — '+failed+' checks not passed in '+failedPaths+' paths. Top reason: Hubmodel wallet & pricing contract unverified. Next step: inspect checks below or Admin Dashboard.');
+   :videoText('Mode tes lokal / Generate berbayar belum siap — '+failed+' cek belum lolos di '+failedPaths+' jalur. Alasan utama: '+(firstFailReason||fallbackReason)+' Langkah berikutnya: cek detail di bawah atau Dashboard Admin.','Local test mode / Paid generation not ready — '+failed+' checks not passed in '+failedPaths+' paths. Top reason: '+(firstFailReason||fallbackReason)+' Next step: inspect checks below or Admin Dashboard.');
  }
 }
 if(typeof window!=='undefined')window.dramasakuEngineReadinessUpdate=updateEngineReadinessStatus;
@@ -583,20 +594,30 @@ function sdRenderAssets(){
 function sdCanGenerate(live){const current=sdCurrent();return !!(!current?.candidateOnly&&!$('sd-prompt').validity?.customError&&live?.enabled&&(live.capabilityVerified||live.credentialVerified)&&live.configured&&(!(live.managed||live.autoActivation)||live.availableModels.includes($('sd-model').value)));}
 function videoLiveHelp(live){
  if(sdCurrent()?.candidateOnly)return 'Pembuatan video belum tersedia untuk model ini.';
- if(live?.paidBlockReason==='PILOT_NOT_ARMED')return 'Pembuatan video belum tersedia.';
- if(live?.paidBlockReason==='PILOT_BUDGET_REQUIRED')return 'Saldo alokasi tidak mencukupi. Tambahkan alokasi di Dashboard Admin.';
- if(live?.paidBlockReason==='PILOT_PREVIOUS_RECEIPT_PENDING')return 'Satu tugas video sebelumnya masih menunggu pencocokan hasil. Jangan Generate ulang.';
- if(live?.paidBlockReason==='HUBMODEL_CATALOG_CHECK_REQUIRED')return 'Periksa koneksi kunci Video Hubmodel di menu Kunci API.';
- if(live?.paidBlockReason==='HUBMODEL_WALLET_UNVERIFIED')return 'Pembuatan video belum tersedia.';
+ const is888=sdIs888Api();
+ const providerReasons=live?.paidBlockReasonByProvider;
+ const provBlock=providerReasons?providerReasons[is888?'888api':'hubmodel']:live?.paidBlockReason;
+ if(is888){
+  if(live?.stagingPaidOff||provBlock==='STAGING_PAID_DISABLED'||(!providerReasons&&live?.paidBlockReason==='HUBMODEL_WALLET_UNVERIFIED'))return videoText('Pembuatan video berbayar lewat 888API dimatikan di staging. Model dan perkiraan biaya tetap bisa dicek.','Paid video generation via 888API is disabled in staging. Models and estimates are still available to check.');
+  if(live?.configuredByProvider?.['888api']===false||provBlock==='VIDEO_NO_ACTIVE_KEY')return 'Kunci Video 888API belum terhubung. Periksa Kunci API sebelum membuat video.';
+  if(provBlock==='API888_BUDGET_REQUIRED'||provBlock==='PILOT_BUDGET_REQUIRED')return 'Saldo alokasi 888API tidak mencukupi. Tambahkan alokasi 888API di Dashboard Admin.';
+  if(provBlock==='VIDEO_CATALOG_CHECK_REQUIRED')return 'Periksa koneksi kunci Video 888API di menu Kunci API.';
+  if(!live?.enabled)return 'Generate berbayar 888API belum diaktifkan.';
+  if(live.autoActivation&&!live.availableModels.includes($('sd-model').value))return 'Model 888API ini tidak tersedia pada katalog key terpilih. Pilih model yang tersedia.';
+  return `Engine 888API siap (${sdCurrent()?.label||$('sd-model')?.value}). Konfirmasi biaya diperlukan setiap kali Generate.`;
+ }
+ if(provBlock==='PILOT_NOT_ARMED')return 'Pembuatan video belum tersedia.';
+ if(provBlock==='PILOT_BUDGET_REQUIRED')return 'Saldo alokasi Hubmodel tidak mencukupi. Tambahkan alokasi di Dashboard Admin.';
+ if(provBlock==='PILOT_PREVIOUS_RECEIPT_PENDING')return 'Satu tugas video sebelumnya masih menunggu pencocokan hasil. Jangan Generate ulang.';
+ if(provBlock==='HUBMODEL_CATALOG_CHECK_REQUIRED')return 'Periksa koneksi kunci Video Hubmodel di menu Kunci API.';
+ if(provBlock==='HUBMODEL_WALLET_UNVERIFIED')return 'Pembuatan video Hubmodel belum tersedia.';
  if(live?.activationState==='catalog_not_supported')return 'Pembuatan video belum tersedia.';
  if(!live?.enabled)return 'Pembuatan video belum tersedia.';
  if(!live?.configured)return 'Akun Hubmodel belum terhubung. Periksa Kunci API sebelum membuat video.';
- if(!live.enabled)return 'Video baru belum diaktifkan. Video lama tetap bisa diambil tanpa membuat ulang.';
  if(!(live.capabilityVerified||live.credentialVerified))return 'Izin uji model belum diaktifkan. Konfirmasi model dan biaya pada akun Hubmodel dahulu.';
  if(live.autoActivation&&!live.availableModels.includes($('sd-model').value))return 'Model ini tidak tersedia pada katalog key terpilih. Pilih model yang tersedia.';
  // Tanpa batas harian (perintah Mas 3 Des 2026 08:54 WIB): yang membatasi
  // hanyalah saldo. Tidak ada lagi pesan "batas generate harian tercapai".
- if(sdIs888Api())return `Engine 888API siap (${sdCurrent()?.label||$('sd-model')?.value}). Konfirmasi biaya diperlukan setiap kali Generate.`;
  return 'Engine siap. Hubmodel menentukan saldo dan kuota saat permintaan dikirim. Konfirmasi biaya diperlukan setiap kali Generate.';
 }
 function showEngineState(live){
@@ -870,7 +891,7 @@ const pageMeta={
  'workflow':['Alur Produksi','Ikuti tahap pembuatan karya.'],
  'approvals':['Review Karya','Tinjau hasil sebelum melanjutkan.'],
  'history':['Riwayat Karya','Lihat aktivitas dan draf terbaru.'],
- 'team-dashboard':['Dashboard Admin','Hubmodel · Status akun dan kesiapan Studio.'],
+ 'team-dashboard':['Dashboard Admin','Hubmodel & 888API · Kontrol model, saldo terpisah, dan kesiapan Studio.'],
  'credentials':['Pengaturan Kunci API','Kelola layanan AI untuk tim.'],
  'provider-credit':['Provider & Kredit','Route, kartu provider, dan rekonsiliasi.'],
  'engine-readiness':['Kesiapan Engine','Status gerbang generate untuk semua jalur.'],

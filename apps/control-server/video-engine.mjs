@@ -42,7 +42,7 @@ async function channelCatalog(key,fresh=false){
   const cached=catalogs.get(key.id);
   if(cached?.pending)return cached.pending;
   if(!fresh&&cached&&Date.now()-cached.checked<30000)return cached;
-  const pending=tester.test({keyId:key.id}).then(result=>({models:result.matchingVideoModels??[],candidates:result.catalogCandidates??[],checked:Date.now()}),()=>({models:[],candidates:[],checked:Date.now()}));
+  const pending=tester.test({keyId:key.id}).then(result=>({models:result.matchingVideoModels??[],candidates:result.catalogCandidates??[],connected:result.state==='connected',checked:Date.now()}),()=>({models:[],candidates:[],connected:false,checked:Date.now()}));
   catalogs.set(key.id,{pending});
   const entry=await pending;catalogs.set(key.id,entry);return entry;
  }
@@ -228,7 +228,7 @@ async function channelCatalog(key,fresh=false){
    reserved=await keyPool.reserveForInternalDispatch('video',provider,{authorize:async key=>{
     const htAllowed=allowHtPilot&&j.model==='seedance-2.5-HT（满血·官链）';
     // Model yang sakelar admin-nya OFF tidak dipakai dispatch (§5.3).
-    if(!htAllowed&&!modelEnabled(control.routes[provider],j.model))throw bad('VIDEO_MODEL_NOT_AVAILABLE',409);
+    if(!modelEnabled(control.routes[provider],j.model))throw bad('VIDEO_MODEL_NOT_AVAILABLE',409);
     // Model harus ada di katalog live key (Periksa Koneksi) dan sakelar
     // admin-nya ON — tidak ada fallback diam-diam ke model lain.
     const cat=await channelCatalog(key,true);
@@ -330,6 +330,13 @@ async function channelCatalog(key,fresh=false){
   });},
   job(id){ready();return pub(find(id));},
   byAction(actionId,projectId){const j=jobs.find(x=>x.actionId===actionId&&x.projectId===projectId&&x.source==='workflow');return j?pub(j):null;},
+  async channelRawCatalog(provider){
+   const {selected}=await keyPool.preview('video',provider);
+   if(!selected)return {keyConfigured:false,keyChecked:false,models:[],candidates:[]};
+   const entry=await channelCatalog(selected);
+   const keyChecked=entry?.connected===true;
+   return {keyConfigured:true,keyChecked,models:keyChecked?entry.models:[],candidates:keyChecked?entry.candidates.map(c=>c?.id).filter(Boolean):[]};
+  },
   async channelModelIds(provider){
    const {selected}=await keyPool.preview('video',provider);
    if(!selected)return [];
@@ -365,8 +372,7 @@ async function channelCatalog(key,fresh=false){
    if(input?.model!=='dramasaku-seedance-2.5'){
     // Model yang sakelar admin-nya OFF tidak bisa dipakai (§5.3) — sama
     // seperti model yang tidak ada di katalog live key.
-    const htAllowed=allowHtPilot&&input?.model==='seedance-2.5-HT（满血·官链）';
-    if(!htAllowed&&!modelEnabled(control.routes[modelProvider(input.model)],input.model))throw bad('VIDEO_MODEL_NOT_AVAILABLE',409);
+    if(!modelEnabled(control.routes[modelProvider(input.model)],input.model))throw bad('VIDEO_MODEL_NOT_AVAILABLE',409);
     return compileVideo(input,resolver,{...options,allowHtPilot});
    }
    // Auto (dramasaku-seedance-2.5) HANYA untuk Hubmodel — tidak ada fallback antar-provider.
@@ -435,7 +441,7 @@ async function channelCatalog(key,fresh=false){
   creditJob(id){const job=jobs.find(j=>j.id===id);return job?{id:job.id,released:job.released===true,state:sending.has(id)?'sending':job.status,taskId:job.providerTaskId}:null;},
   pendingIds(){return jobs.filter(j=>!(transfers.size&&j.status==='download_pending')&&j.providerTaskId&&['submitted','queued','running','download_pending'].includes(j.status)&&Date.now()>=(j.retryAt??0)).map(j=>j.id);},
   motionJobs(projectId){ready();return jobs.filter(j=>j.projectId===projectId&&['motion_camera','motion_reference'].includes(j.source)).slice(-30).reverse().map(pub);},
-  async list(owner=null){ready();const keys=await accounts();const [hubModels,api888Models]=await Promise.all([this.channelModelIds('hubmodel'),this.channelModelIds('888api')]);return {provider:'hubmodel',enabled,readOnlyEnabled,capabilityVerified,credentialVerified:keys.length>0,activationState:'manual',availableModels:[...new Set([...hubModels,...api888Models])],availableModelsByProvider:{hubmodel:hubModels,'888api':api888Models},candidateModels:await this.channelCandidateModels('hubmodel'),autoActivation:false,configured:keys.length>0,autoRetry:false,costEstimate:'provider_quote_required',modelCompatibility:'Hubmodel Seedance 2.5 & 888API HappyWan-720p · katalog live per provider, tanpa fallback silang',availableAccounts:keys.map(k=>({id:k.id,label:k.label,provider:k.provider})),managed,occupied:jobs.filter(j=>ownerOf(j)===(owner??'local-admin')&&openJob(j)).length,jobs:[...new Set([...jobs.filter(j=>(!owner||ownerOf(j)===owner)&&openJob(j)),...jobs.filter(j=>!owner||ownerOf(j)===owner).slice(-30)])].filter(j=>j.status!=='expired').sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(pub)};},
+  async list(owner=null){ready();const keys=await accounts();const [hubModels,api888Models]=await Promise.all([this.channelModelIds('hubmodel'),this.channelModelIds('888api')]);return {provider:'hubmodel',enabled,readOnlyEnabled,capabilityVerified,credentialVerified:keys.length>0,activationState:'manual',availableModels:[...new Set([...hubModels,...api888Models])],availableModelsByProvider:{hubmodel:hubModels,'888api':api888Models},candidateModels:await this.channelCandidateModels('hubmodel'),autoActivation:false,configured:keys.length>0,autoRetry:false,costEstimate:'provider_quote_required',modelCompatibility:'Hubmodel Seedance 2.5 & 888API (HappyWan-720p & Seedance 720p JM) · katalog live per provider, tanpa fallback silang',availableAccounts:keys.map(k=>({id:k.id,label:k.label,provider:k.provider})),managed,occupied:jobs.filter(j=>ownerOf(j)===(owner??'local-admin')&&openJob(j)).length,jobs:[...new Set([...jobs.filter(j=>(!owner||ownerOf(j)===owner)&&openJob(j)),...jobs.filter(j=>!owner||ownerOf(j)===owner).slice(-30)])].filter(j=>j.status!=='expired').sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(pub)};},
   // Import a task already created on Hubmodel or 888API. Only GET status and GET media/content; no billable POST.
   async importTask({providerTaskId,keyId}={},projectId=null){ready();if(!readOnlyEnabled)throw bad('VIDEO_READ_ONLY_IMPORT_DISABLED',403);
    if(typeof providerTaskId!=='string'||!importedTaskId.test(providerTaskId))throw bad('VIDEO_TASK_ID_INVALID',422);

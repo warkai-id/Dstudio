@@ -2,6 +2,7 @@ import {
   profiles,
   routeNames,
   videoError,
+  HT25_OFFICIAL_CHAIN_LIVE_ID,
 } from "../../packages/providers/src/video-routes.mjs";
 export const terminal = new Set(["ready", "failed", "expired", "cancelled"]);
 export const ownerOf = (job) => job.ownerId ?? "local-admin";
@@ -108,6 +109,7 @@ export function settingsUpdate(current, input) {
     if (!models || typeof models !== "object" || Array.isArray(models))
       throw videoError("VIDEO_ROUTE_INVALID");
     const known = new Set(routeModelIds(provider));
+    if (provider === "hubmodel") known.add(HT25_OFFICIAL_CHAIN_LIVE_ID);
     nextModels = {};
     for (const [id, value] of Object.entries(models)) {
       if (
