@@ -29,6 +29,7 @@ const hubLanchiBId = "seedance-2.5 · 720P · 澜驰B(¥7.5)";
 export const HT25_OFFICIAL_CHAIN_ID = "HT-2.5（满血·官链）";
 export const HT25_OFFICIAL_CHAIN_LIVE_ID = "seedance-2.5-HT（满血·官链）";
 export const HAPPYWAN_888API_ID = "HappyWan-720p";
+export const SEEDANCE_JM_888API_ID = "seedance2.5-720p-jm";
 export const profiles = [
   // Batas prompt per exact model:
   // - seedance2.5-S（全参考）: TERVERIFIKASI 8.000 karakter (bukti tes Aragi:
@@ -106,6 +107,36 @@ export const profiles = [
     ratioOptions: ["16:9", "9:16", "1:1", "4:3", "3:4"],
     referenceAudioFormats: ["audio/mpeg", "audio/wav", "audio/mp4", "audio/x-m4a"],
     note: "Dokumentasi resmi: ¥0,28/dtk · 720p · 2–45 detik · rasio 16:9/9:16/1:1/4:3/3:4 · maks 50 gambar/10 video/10 audio (klip video & audio 2–45 dtk, total masing-masing maks 45 dtk). Batas prompt aplikasi 15.000 karakter (target lokal; belum limit resmi provider).",
+  },
+  // Model kedua 888API: Seedance 720p JM (ID persis seedance2.5-720p-jm), terpisah penuh dari Hubmodel.
+  // Sumber: dokumentasi resmi https://888api.xin/docs#seedance2.5-720p-jm (¥0,33/dtk, 720p,
+  // 4–30 dtk, 6 rasio, maks 30 gambar / 10 video / 10 audio, maks 30 total item, klip video & audio
+  // min 2 dtk, masing-masing kategori video & audio maks total 30 dtk; ukuran maks 29,999,999 / 200,000,000 / 15,000,000 B).
+  {
+    ...base,
+    id: SEEDANCE_JM_888API_ID,
+    label: "Seedance 720p JM",
+    provider: "888api",
+    promptMaxChars: 15000,
+    promptLimitVerified: false,
+    promptLimitSource: "app",
+    maxImages: 30,
+    maxVideos: 10,
+    maxAudios: 10,
+    maxTotalReferences: 30,
+    minDuration: 4,
+    maxDuration: 30,
+    minReferenceClipSeconds: 2,
+    maxReferenceClipSeconds: 30,
+    maxReferenceVideoTotalSeconds: 30,
+    maxReferenceAudioTotalSeconds: 30,
+    maxReferenceImageBytes: 29_999_999,
+    maxReferenceVideoBytes: 200_000_000,
+    maxReferenceAudioBytes: 15_000_000,
+    resolutions: ["720p"],
+    ratioOptions: ["16:9", "9:16", "1:1", "21:9", "4:3", "3:4"],
+    referenceAudioFormats: ["audio/mpeg", "audio/wav", "audio/mp4", "audio/x-m4a"],
+    note: "Dokumentasi resmi: ¥0,33/dtk · 720p · 4–30 detik · rasio 16:9/9:16/1:1/21:9/4:3/3:4 · maks 30 gambar/10 video/10 audio (maks 30 total item, klip video & audio min 2 dtk, total masing-masing maks 30 dtk). Batas prompt aplikasi 15.000 karakter (target lokal; belum limit resmi provider).",
   },
 ];
 
@@ -241,7 +272,12 @@ export function compileVideo(input, resolveAsset, options = {}) {
     input.seed != null
   )
     throw videoError("VIDEO_SETTINGS_UNSUPPORTED");
-  if (counts.image > model.maxImages || counts.video > model.maxVideos || counts.audio > model.maxAudios)
+  if (
+    counts.image > model.maxImages ||
+    counts.video > model.maxVideos ||
+    counts.audio > model.maxAudios ||
+    (model.maxTotalReferences && refs.length > model.maxTotalReferences)
+  )
     throw videoError("REF_LIMIT");
   const seen = new Set(),
     bindings = [],

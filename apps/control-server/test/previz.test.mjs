@@ -24,9 +24,9 @@ function firstTarget() {
   return targets[0];
 }
 
-test("previzTargets berisi profil Hubmodel & 888API HappyWan-720p mode reference dengan maxVideos>0 dan referenceSeconds null", () => {
+test("previzTargets berisi profil Hubmodel & 888API (HappyWan-720p, Seedance 720p JM) mode reference dengan maxVideos>0 dan referenceSeconds null", () => {
   const targets = previzTargets();
-  assert.equal(targets.length, 4);
+  assert.equal(targets.length, 5);
   for (const t of targets) {
     assert.ok(["hubmodel", "888api"].includes(t.provider));
     assert(t.maxVideoReferences > 0);
@@ -41,6 +41,12 @@ test("previzTargets berisi profil Hubmodel & 888API HappyWan-720p mode reference
   assert.equal(hw.minSeconds, 2);
   assert.equal(hw.maxSeconds, 45);
   assert.deepEqual(hw.ratios, ["16:9", "9:16", "1:1", "4:3", "3:4"]);
+  const jm = targets.find((t) => t.id === "seedance2.5-720p-jm");
+  assert.ok(jm);
+  assert.equal(jm.provider, "888api");
+  assert.equal(jm.minSeconds, 4);
+  assert.equal(jm.maxSeconds, 30);
+  assert.deepEqual(jm.ratios, ["16:9", "9:16", "1:1", "21:9", "4:3", "3:4"]);
 });
 
 test("planPreviz auto: cerita 180 detik model Hubmodel (maks 30 dtk) menjadi 6 klip", () => {
@@ -173,7 +179,7 @@ test("previz service: targets selalu local_only; document TXT lolos; plan standa
   const service = createPrevizService({ workspace: { read: async () => null } });
   const targets = service.targets();
   assert.equal(targets.renderer, "local_only");
-  assert.equal(targets.targets.length, 4);
+  assert.equal(targets.targets.length, 5);
   const doc = await service.document(Buffer.from(story, "utf8"), "txt");
   assert.equal(doc.text, story);
   const target = firstTarget();

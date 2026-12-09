@@ -25,6 +25,7 @@ export function studioReferenceImageReport(input,resolveAsset){
 export const STUDIO_VIDEO_MAX_BYTES=10000000;
 export const STUDIO_AUDIO_MAX_SECONDS=30;
 export const HAPPYWAN_888API_MODEL='HappyWan-720p';
+export const SEEDANCE_JM_888API_MODEL='seedance2.5-720p-jm';
 export const HAPPYWAN_888API_MIN_CLIP_SECONDS=2;
 export const HAPPYWAN_888API_MAX_CLIP_SECONDS=45;
 export const HAPPYWAN_888API_MAX_VIDEO_TOTAL_SECONDS=45;
@@ -33,16 +34,30 @@ export const HAPPYWAN_888API_MAX_IMAGE_BYTES=29_999_999;
 export const HAPPYWAN_888API_MAX_VIDEO_BYTES=200_000_000;
 export const HAPPYWAN_888API_MAX_AUDIO_BYTES=15_000_000;
 
+const API888_REF_RULES=Object.freeze({
+ [HAPPYWAN_888API_MODEL]:Object.freeze({
+  minClip:2,maxClip:45,maxVideoTotal:45,maxAudioTotal:45,maxTotalItems:null,
+  maxImageBytes:29_999_999,maxVideoBytes:200_000_000,maxAudioBytes:15_000_000,
+ }),
+ [SEEDANCE_JM_888API_MODEL]:Object.freeze({
+  minClip:2,maxClip:30,maxVideoTotal:30,maxAudioTotal:30,maxTotalItems:30,
+  maxImageBytes:29_999_999,maxVideoBytes:200_000_000,maxAudioBytes:15_000_000,
+ }),
+});
+
 export function formatModelModeSpec(model,mode='text_to_video',duration=5){
  if(!model)return '';
- const promptMax=model.promptMaxChars??(model.id===HAPPYWAN_888API_MODEL?15000:20000);
+ const is888=Boolean(API888_REF_RULES[model.id]);
+ const promptMax=model.promptMaxChars??(is888?15000:20000);
  const promptSrc=model.promptLimitVerified?'batas provider terverifikasi':'target lokal, belum limit resmi provider';
  const outDur=Math.min(Math.max(Number(duration)||model.minDuration||5,model.minDuration||4),model.maxDuration||30);
  const modeLabel=mode==='reference'?'Referensi Multimodal':'Teks → Video';
- const base=`${model.label||model.id} · Mode ${modeLabel} · Prompt maks ${promptMax.toLocaleString('id-ID')} karakter (${model.id===HAPPYWAN_888API_MODEL?promptSrc:(model.promptLimitVerified?'batas provider terverifikasi':'batas aplikasi belum terverifikasi')})`;
+ const base=`${model.label||model.id} · Mode ${modeLabel} · Prompt maks ${promptMax.toLocaleString('id-ID')} karakter (${is888?promptSrc:(model.promptLimitVerified?'batas provider terverifikasi':'batas aplikasi belum terverifikasi')})`;
  if(mode==='text_to_video')return `${base} · Tanpa lampiran referensi.`;
- if(model.id===HAPPYWAN_888API_MODEL){
-  return `${base} · Ref maks ${model.maxImages??50} gambar/${model.maxVideos??10} video/${model.maxAudios??10} audio (MP3/WAV/M4A) · Klip video & audio ${HAPPYWAN_888API_MIN_CLIP_SECONDS}–${HAPPYWAN_888API_MAX_CLIP_SECONDS} dtk · Total video maks ${HAPPYWAN_888API_MAX_VIDEO_TOTAL_SECONDS} dtk · Total audio maks ${HAPPYWAN_888API_MAX_AUDIO_TOTAL_SECONDS} dtk (terpisah).`;
+ if(is888){
+  const rule=API888_REF_RULES[model.id];
+  const totalPart=rule.maxTotalItems?` · Maks ${rule.maxTotalItems} total item`:'';
+  return `${base} · Ref maks ${model.maxImages??0} gambar/${model.maxVideos??0} video/${model.maxAudios??0} audio (MP3/WAV/M4A)${totalPart} · Klip video & audio ${rule.minClip}–${rule.maxClip} dtk · Total video maks ${rule.maxVideoTotal} dtk · Total audio maks ${rule.maxAudioTotal} dtk (terpisah).`;
  }
  const formats=(model.referenceAudioFormats||['audio/mpeg']).map(f=>f==='audio/mpeg'?'MP3':f).join('/');
  return `${base} · Ref maks ${model.maxImages??0} gambar/${model.maxVideos??0} video/${model.maxAudios??0} audio (${formats}) · Total video ≤ ${outDur} dtk (maks ${STUDIO_VIDEO_MAX_SECONDS} dtk) & ≤ 10 MB (aturan Studio) · Total audio ≤ ${STUDIO_AUDIO_MAX_SECONDS} dtk (fallback Studio, terpisah dari video) · Tanpa auto-crop.`+(model.id===HUBMODEL_ROUTE_3?' Acuan gambar Doubao: sisi 300–6000 px, rasio 0,4–2,5; bukan batas terverifikasi Hubmodel.':'');
@@ -50,9 +65,12 @@ export function formatModelModeSpec(model,mode='text_to_video',duration=5){
 
 export function validateStudioVideoReferences(input,resolveAsset){
  const fail=code=>{throw Object.assign(Error(code),{code,status:422});};
- if(input?.model===HAPPYWAN_888API_MODEL){
+ const rule888=API888_REF_RULES[input?.model];
+ if(rule888){
+  const refs=input.assets||[];
+  if(rule888.maxTotalItems&&refs.length>rule888.maxTotalItems)fail('REF_LIMIT');
   let videoSeconds=0,audioSeconds=0;
-  for(const ref of input.assets||[]){
+  for(const ref of refs){
    const asset=resolveAsset(ref?.assetId);
    if(!asset){
     if(ref?.role==='reference_video')fail('STUDIO_VIDEO_METADATA_REQUIRED');
@@ -60,22 +78,22 @@ export function validateStudioVideoReferences(input,resolveAsset){
     continue;
    }
    if(asset.kind==='image'){
-    if(Number.isSafeInteger(asset.bytes)&&asset.bytes>HAPPYWAN_888API_MAX_IMAGE_BYTES)fail('HAPPYWAN_IMAGE_TOO_LARGE');
+    if(Number.isSafeInteger(asset.bytes)&&asset.bytes>rule888.maxImageBytes)fail('HAPPYWAN_IMAGE_TOO_LARGE');
    }else if(asset.kind==='video'){
     if(!asset.inspected||!Number.isFinite(asset.durationSeconds)||asset.durationSeconds<=0||!Number.isSafeInteger(asset.bytes)||asset.bytes<=0)fail('STUDIO_VIDEO_METADATA_REQUIRED');
-    if(asset.bytes>HAPPYWAN_888API_MAX_VIDEO_BYTES)fail('STUDIO_VIDEO_TOTAL_BYTES');
-    if(asset.durationSeconds<HAPPYWAN_888API_MIN_CLIP_SECONDS||asset.durationSeconds>HAPPYWAN_888API_MAX_CLIP_SECONDS)fail('VIDEO_REF_CLIP_DURATION_OUT_OF_RANGE');
+    if(asset.bytes>rule888.maxVideoBytes)fail('STUDIO_VIDEO_TOTAL_BYTES');
+    if(asset.durationSeconds<rule888.minClip||asset.durationSeconds>rule888.maxClip)fail('VIDEO_REF_CLIP_DURATION_OUT_OF_RANGE');
     videoSeconds+=asset.durationSeconds;
    }else if(asset.kind==='audio'){
     if(!Number.isFinite(asset.durationSeconds)||asset.durationSeconds<=0)fail('STUDIO_AUDIO_METADATA_REQUIRED');
-    if(Number.isSafeInteger(asset.bytes)&&asset.bytes>HAPPYWAN_888API_MAX_AUDIO_BYTES)fail('STUDIO_AUDIO_TOO_LARGE');
-    if(asset.durationSeconds<HAPPYWAN_888API_MIN_CLIP_SECONDS||asset.durationSeconds>HAPPYWAN_888API_MAX_CLIP_SECONDS)fail('AUDIO_REF_CLIP_DURATION_OUT_OF_RANGE');
+    if(Number.isSafeInteger(asset.bytes)&&asset.bytes>rule888.maxAudioBytes)fail('STUDIO_AUDIO_TOO_LARGE');
+    if(asset.durationSeconds<rule888.minClip||asset.durationSeconds>rule888.maxClip)fail('AUDIO_REF_CLIP_DURATION_OUT_OF_RANGE');
     audioSeconds+=asset.durationSeconds;
    }
   }
-  if(videoSeconds>HAPPYWAN_888API_MAX_VIDEO_TOTAL_SECONDS)fail('STUDIO_VIDEO_TOTAL_DURATION');
-  if(audioSeconds>HAPPYWAN_888API_MAX_AUDIO_TOTAL_SECONDS)fail('STUDIO_AUDIO_TOTAL_DURATION');
-  return {seconds:videoSeconds,maxSeconds:HAPPYWAN_888API_MAX_VIDEO_TOTAL_SECONDS,audioSeconds,maxAudioSeconds:HAPPYWAN_888API_MAX_AUDIO_TOTAL_SECONDS};
+  if(videoSeconds>rule888.maxVideoTotal)fail('STUDIO_VIDEO_TOTAL_DURATION');
+  if(audioSeconds>rule888.maxAudioTotal)fail('STUDIO_AUDIO_TOTAL_DURATION');
+  return {seconds:videoSeconds,maxSeconds:rule888.maxVideoTotal,audioSeconds,maxAudioSeconds:rule888.maxAudioTotal};
  }
  if(input?.model!=='dramasaku-seedance-2.5'&&!studioVideoModels.includes(input?.model))return null;
  let seconds=0,bytes=0,audioSeconds=0;

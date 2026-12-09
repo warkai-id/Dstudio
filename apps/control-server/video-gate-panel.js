@@ -54,7 +54,7 @@
   const duration=Number(input?.duration)||0;
   const assets=Array.isArray(input?.assets)?input.assets:[];
   const routes=Array.isArray(control?.routes)?control.routes:Object.values(control?.routes||{});
-  const targetProvider=model==='HappyWan-720p'?'888api':'hubmodel';
+  const targetProvider=['HappyWan-720p','seedance2.5-720p-jm'].includes(model)?'888api':'hubmodel';
   const route=routes.find(r=>r.id===targetProvider)||null;
   const openCount=typeof status?.occupied==='number'?status.occupied:(status?.jobs||[]).filter(j=>OPEN.has(j.status)).length;
   const checks=[];

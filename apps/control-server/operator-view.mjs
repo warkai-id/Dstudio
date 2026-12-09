@@ -93,6 +93,7 @@ const hubmodelPerSecond={
 };
 const api888PerSecond={
  'HappyWan-720p':0.28,
+ 'seedance2.5-720p-jm':0.33,
 };
 const perSecondRate=id=>hubmodelPerSecond[id]??api888PerSecond[id]??null;
 // Info singkat per model aktif di bawah dropdown Buat Video (§5.5 spec
@@ -138,6 +139,7 @@ const modelNotes={
  'seedance2.5-S（全参考）':'referensi penuh, termurah per detik',
  'seedance-2.5 · 720P · 澜驰B(¥7.5)':'harga sama untuk semua durasi',
  'HappyWan-720p':'rute terpisah · klip video/audio 2–45 dtk (total maks 45 dtk/kategori) · batas aplikasi 15.000 karakter (target lokal, belum limit resmi provider)',
+ 'seedance2.5-720p-jm':'rute terpisah · maks 30 total item · klip video/audio min 2 dtk (total maks 30 dtk/kategori) · batas aplikasi 15.000 karakter (target lokal, belum limit resmi provider)',
 };
 export function modelShortInfo(m){
  if(!videoIds.has(m.id)&&m.id!=='dramasaku-seedance-2.5')return null;

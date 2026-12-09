@@ -29,6 +29,7 @@ export function videoCatalog() {
     maxImages: m.maxImages,
     maxVideos: m.maxVideos,
     maxAudios: m.maxAudios,
+    maxTotalReferences: m.maxTotalReferences ?? null,
     minReferenceClipSeconds: m.minReferenceClipSeconds ?? null,
     maxReferenceClipSeconds: m.maxReferenceClipSeconds ?? null,
     maxReferenceVideoTotalSeconds: m.maxReferenceVideoTotalSeconds ?? null,

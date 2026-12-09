@@ -17,6 +17,7 @@ const expected={
  'seedance2.5-S（全参考）':'Full Reference S 720p — ¥0,35/dtk · 30 dtk ≈ Rp28.791 · 720p · 5–30 detik · rasio 9:16/16:9/1:1/4:3/3:4/21:9 · ref 30 gambar/10 video/10 audio · referensi penuh, termurah per detik',
  'seedance-2.5 · 720P · 澜驰B(¥7.5)':'Lanchi B 720p — flat ¥7,5/video · 30 dtk ≈ Rp20.565 · 720p · 5–30 detik · rasio 9:16/16:9/1:1 · ref 30 gambar/10 video/10 audio · harga sama untuk semua durasi',
  'HappyWan-720p':'HappyWan-720p — ¥0,28/dtk · 45 dtk ≈ Rp34.549 · 720p · 2–45 detik · rasio 16:9/9:16/1:1/4:3/3:4 · ref 50 gambar/10 video/10 audio · rute terpisah · klip video/audio 2–45 dtk (total maks 45 dtk/kategori) · batas aplikasi 15.000 karakter (target lokal, belum limit resmi provider)',
+ 'seedance2.5-720p-jm':'Seedance 720p JM — ¥0,33/dtk · 30 dtk ≈ Rp27.146 · 720p · 4–30 detik · rasio 16:9/9:16/1:1/21:9/4:3/3:4 · ref 30 gambar/10 video/10 audio · rute terpisah · maks 30 total item · klip video/audio min 2 dtk (total maks 30 dtk/kategori) · batas aplikasi 15.000 karakter (target lokal, belum limit resmi provider)',
 };
 
 test('shortInfo: model Hubmodel dan HappyWan-720p aktif — dukungan + harga, tanpa nama provider',()=>{
@@ -43,7 +44,7 @@ test('shortInfo: /api/video/catalog membawa shortInfo tiap model',async t=>{
  const res=await fetch(base+'/api/video/catalog',{headers:{cookie}});
  assert.equal(res.status,200);
  const catalog=await res.json();
- assert.equal(catalog.models.length,4);
+ assert.equal(catalog.models.length,5);
  for(const m of catalog.models){
   assert.equal(m.shortInfo,expected[m.id],m.id);
   assert.doesNotMatch(m.shortInfo,/hubmodel|888api|aiide/i);

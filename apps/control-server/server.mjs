@@ -24,7 +24,7 @@ import {createLocalTtsEngine} from './tts-engine.mjs';
 import {keyOnboardingInput} from './key-onboarding.mjs';
 import {createProviderConnectionTester} from './provider-connection.mjs';
 import {referenceDelivery} from './reference-delivery.mjs';
-import {profiles,candidateProfiles,routedModelId,compileVideo,resolveVideoPayloadShape,HAPPYWAN_888API_ID} from '../../packages/providers/src/video-routes.mjs';
+import {profiles,candidateProfiles,routedModelId,compileVideo,resolveVideoPayloadShape,HAPPYWAN_888API_ID,SEEDANCE_JM_888API_ID} from '../../packages/providers/src/video-routes.mjs';
 import {modelProvider} from './video-control.mjs';
 import {createStudioCapabilities,isLlmModel} from './studio-capabilities.mjs';
 import {openCredits} from './credit-ledger.mjs';
@@ -91,6 +91,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  const pilotApi={hold:(id,centsRequired)=>paidPilot.hold(id,centsRequired),canSend:id=>paidPilot.canSend(id),beginSend:(id,keyId)=>paidPilot.beginSend(id,keyId),release:id=>paidPilot.release(id)};
  const api888Price={
   [HAPPYWAN_888API_ID]:{cny:0.28,perSecond:true,note:'Dokumentasi resmi 888API HappyWan-720p: ¥0,28/dtk · 2–45 dtk (5 dtk ¥1,40 ≈ Rp3.839 · 45 dtk ¥12,60 ≈ Rp34.549)'},
+  [SEEDANCE_JM_888API_ID]:{cny:0.33,perSecond:true,note:'Dokumentasi resmi 888API Seedance 720p JM: ¥0,33/dtk · 4–30 dtk (4 dtk ¥1,32 ≈ Rp3.619 · 30 dtk ¥9,90 ≈ Rp27.146)'},
  };
  const priceEntryFor=(model)=>hubmodelDocsPrice[model]??api888Price[model]??null;
  const modelCostCents=(model,seconds)=>{
@@ -140,7 +141,8 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   const minHubCents=htPilotEnabled&&hubModels.length?Math.min(...hubModels.map(id=>modelCostCents(id,5)??activePilotCents)):activePilotCents;
   const api888Snap=teamBudget.providerSnapshot('888api');
   const hubBudgetOk=paidPilot.available()>=minHubCents;
-  const api888BudgetOk=htPilotEnabled&&api888Models.length>0&&api888Snap.configured&&api888Snap.remainingCents>=(modelCostCents(HAPPYWAN_888API_ID,2)??56);
+  const min888Cents=api888Models.length?Math.min(...api888Models.map(id=>modelCostCents(id,profiles.find(p=>p.id===id)?.minDuration??4)??132)):56;
+  const api888BudgetOk=htPilotEnabled&&api888Models.length>0&&api888Snap.configured&&api888Snap.remainingCents>=min888Cents;
   if(!(hubBudgetOk||api888BudgetOk))blockers.push('PILOT_BUDGET_REQUIRED');
   if(allocation.pending)blockers.push('PILOT_PREVIOUS_RECEIPT_PENDING');
   const enabled=htPilotEnabled?Boolean(!blockers.length&&(hubKey||api888Key)):Boolean(catalogReady&&hubKey?.id===paidPilot.armKey());
@@ -184,7 +186,9 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   if(j.provider!=='888api')return;
   const price=j.price||null;
   const maxSec=profiles.find(p=>p.id===j.model)?.maxDuration??45;
-  const rawSec=Number.isFinite(j.mediaDuration)&&j.mediaDuration>0?Math.round(j.mediaDuration):(Number(j.duration)||5);
+  const submittedSec=Number.isFinite(Number(j.duration))&&Number(j.duration)>0?Math.round(Number(j.duration)):null;
+  const mediaSec=Number.isFinite(j.mediaDuration)&&j.mediaDuration>0?Math.round(j.mediaDuration):null;
+  const rawSec=j.model===SEEDANCE_JM_888API_ID?(submittedSec??mediaSec??4):(mediaSec??submittedSec??5);
   const secs=Math.max(1,Math.min(maxSec,rawSec));
   const cny=price?Number(price.unitPrice)*(price.basis==='per-submit'?1:secs):(api888Price[j.model]?.cny||0.28)*secs;
   teamBudget.recordUsage({provider:'888api',jobId:j.id,verifiedCostCny:cny.toFixed(2),evidenceRef:j.providerTaskId||('job-'+j.id)});
@@ -219,7 +223,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  // untuk dropdown Buat Video. shortInfo dihitung server dari profil +
  // tabel harga terverifikasi; model tanpa tarif terverifikasi tidak
  // mendapat shortInfo (UI menyembunyikan baris info bila <2 model aktif).
- const catalogWithShortInfo=()=>{const c=videoCatalog();return {...c,models:c.models.filter(m=>!internalTeam||!retiredVideoModels.has(m.id)).map(m=>{const contract=hubmodelPricingContract(m);const s=(internalTeam&&!htPilotEnabled)?(m.id===HAPPYWAN_888API_ID?`${m.label||m.name||m.id} — 720p · ${m.minDuration??2}–${m.maxDuration??45} detik · rasio ${(m.ratioOptions||[]).join('/')} · ref ${m.maxImages??50} gambar/${m.maxVideos??10} video/${m.maxAudios??10} audio (klip 2–45 dtk, total maks 45 dtk/kategori) · batas aplikasi ${(m.promptMaxChars??15000).toLocaleString('id-ID')} karakter (target lokal, belum limit resmi provider) · Harga belum terverifikasi.`:`${m.label||m.name||m.id} — ${(m.resolutions||['720p']).join('/')} · ${m.minDuration??4}–${m.maxDuration??30} detik · rasio ${(m.ratioOptions||[]).join('/')} · maks. ${(m.promptMaxChars??20000).toLocaleString('id-ID')} karakter · maks. ${m.maxImages??0} gambar, ${m.maxVideos??0} video, ${m.maxAudios??0} audio (MP3) · Harga belum terverifikasi.`):modelShortInfo(m);return {...m,pricingContract:contract,...(s?{shortInfo:s}:{})};})};};
+ const catalogWithShortInfo=()=>{const c=videoCatalog();return {...c,models:c.models.filter(m=>!internalTeam||!retiredVideoModels.has(m.id)).map(m=>{const contract=hubmodelPricingContract(m);const s=(internalTeam&&!htPilotEnabled)?(m.id===HAPPYWAN_888API_ID?`${m.label||m.name||m.id} — 720p · ${m.minDuration??2}–${m.maxDuration??45} detik · rasio ${(m.ratioOptions||[]).join('/')} · ref ${m.maxImages??50} gambar/${m.maxVideos??10} video/${m.maxAudios??10} audio (klip 2–45 dtk, total maks 45 dtk/kategori) · batas aplikasi ${(m.promptMaxChars??15000).toLocaleString('id-ID')} karakter (target lokal, belum limit resmi provider) · Harga belum terverifikasi.`:m.id===SEEDANCE_JM_888API_ID?`${m.label||m.name||m.id} — 720p · ${m.minDuration??4}–${m.maxDuration??30} detik · rasio ${(m.ratioOptions||[]).join('/')} · ref ${m.maxImages??30} gambar/${m.maxVideos??10} video/${m.maxAudios??10} audio (maks 30 total item, klip min 2 dtk, total maks 30 dtk/kategori) · batas aplikasi ${(m.promptMaxChars??15000).toLocaleString('id-ID')} karakter (target lokal, belum limit resmi provider) · Harga belum terverifikasi.`:`${m.label||m.name||m.id} — ${(m.resolutions||['720p']).join('/')} · ${m.minDuration??4}–${m.maxDuration??30} detik · rasio ${(m.ratioOptions||[]).join('/')} · maks. ${(m.promptMaxChars??20000).toLocaleString('id-ID')} karakter · maks. ${m.maxImages??0} gambar, ${m.maxVideos??0} video, ${m.maxAudios??0} audio (MP3) · Harga belum terverifikasi.`):modelShortInfo(m);return {...m,pricingContract:contract,...(s?{shortInfo:s}:{})};})};};
  const motion=createMotionService({videoEngine,seedance,currentProject,catalog:catalogWithShortInfo});
  async function videoStatus(owner,member=false){
     const data=await videoEngine.list(owner),policy=videoEngine.control();

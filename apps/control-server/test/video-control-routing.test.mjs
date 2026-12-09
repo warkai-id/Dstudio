@@ -65,7 +65,7 @@ test('normalizeControl: tambah rute hilang + buang rute tak dikenal + pertahanka
   assert.equal(next.routes.hubmodel.credit, 10000);
   assert.equal(next.routes.hubmodel.autoApprove, true);
   assert.deepEqual(next.routes.hubmodel.models, { 'seedance2.5-S（全参考）': { enabled: false } });
-  assert.deepEqual(routeModels('888api', next.routes['888api']).map((m) => m.id), ['HappyWan-720p']);
+  assert.deepEqual(routeModels('888api', next.routes['888api']).map((m) => m.id), ['HappyWan-720p', 'seedance2.5-720p-jm']);
 });
 
 test('normalizeControl: manual/mode tidak valid diperbaiki ke hubmodel/manual', () => {

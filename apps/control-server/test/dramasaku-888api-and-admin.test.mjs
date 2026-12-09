@@ -13,6 +13,7 @@ import { createSeedanceLocalStore } from '../../../packages/media/src/seedance-l
 import { openCredits } from '../credit-ledger.mjs';
 import {
   HAPPYWAN_888API_ID,
+  SEEDANCE_JM_888API_ID,
   compileVideo,
   channelAdapter,
   SUBMIT_TIMEOUT_MS,
@@ -888,4 +889,261 @@ test('888API HappyWan-720p prompt boundary: 15.000 chars intact (with reference 
   assert.match(customValidity, /15\.000 karakter.*15\.001.*tidak dipotong otomatis/);
   assert.equal(promptEl.value, prompt15001, 'UI tidak boleh memotong prompt 15.001 secara otomatis');
   assert.ok(liveButtonCalls >= 2);
+});
+
+test('888API seedance2.5-720p-jm (Seedance 720p JM): E2E POST /v1/videos -> GET /v1/videos/{id} -> GET /v1/videos/{id}/content -> 1 Asset & 1 debit (¥0,33/s, 15.000 chars intact, fail-closed if key lacks model)', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'ds-888-jm-e2e-'));
+  const mp4_5s = await tinyMp4(root, 5);
+  const SECRET_888 = 'mock-888-jm-secret-001';
+  let capturedPayload = null;
+  let postCalls = 0;
+  let keyHasJm = true;
+
+  const mockFetch = async (url, opts = {}) => {
+    const u = new URL(url);
+    if (u.origin === 'https://888api.xin' && u.pathname === '/v1/models') {
+      return Response.json({
+        data: keyHasJm
+          ? [{ id: HAPPYWAN_888API_ID }, { id: SEEDANCE_JM_888API_ID }]
+          : [{ id: HAPPYWAN_888API_ID }],
+      });
+    }
+    if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos' && opts.method === 'POST') {
+      postCalls++;
+      capturedPayload = JSON.parse(opts.body);
+      return Response.json({ id: 'task_jm_e2e_001', object: 'video', status: 'queued' });
+    }
+    if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos/task_jm_e2e_001' && opts.method === 'GET') {
+      return Response.json({ id: 'task_jm_e2e_001', status: 'completed', progress: 100 });
+    }
+    if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos/task_jm_e2e_001/content' && opts.method === 'GET') {
+      assert.equal(opts.headers?.authorization, 'Bearer ' + SECRET_888);
+      return new Response(mp4_5s, { status: 200, headers: { 'content-type': 'video/mp4', 'content-length': String(mp4_5s.length) } });
+    }
+    throw new Error('UNEXPECTED_JM_REQUEST ' + opts.method + ' ' + url);
+  };
+
+  const port = 51700 + Math.floor(Math.random() * 400);
+  const app = createLocalConsole({
+    port,
+    internalTeam: true,
+    managedVideo: true,
+    videoEnabled: true,
+    videoCapabilityVerified: true,
+    readOnlyEnabled: true,
+    htPilotEnabled: true,
+    publicOrigin: 'https://studio-mock.example.com',
+    adminToken: 'admin-jm-e2e-token-12345678',
+    vaultKey: randomBytes(32).toString('base64'),
+    vaultFile: join(root, 'vault.enc'),
+    channelMediaHosts: { '888api': ['cdn888.example.com'] },
+    keyTestFetchImpl: mockFetch,
+    channelFetch: mockFetch,
+    videoFetchImpl: mockFetch,
+  });
+  await app.listen();
+  t.after(async () => {
+    await new Promise((r) => app.server.close(r));
+    await app.videoEngine.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const base = `http://127.0.0.1:${port}`;
+  const admin = makeClient(base);
+  assert.equal((await admin.login('admin-jm-e2e-token-12345678')).status, 200);
+
+  const k888 = await admin.call('/api/key-pools', 'POST', { group: 'video', provider: '888api', label: '888 JM', secret: SECRET_888 });
+  assert.equal(k888.status, 201);
+  const tested = await admin.call('/api/key-pools/test', 'POST', { keyId: k888.data.key.id });
+  assert.equal(tested.status, 200);
+  assert.deepEqual(tested.data.matchingVideoModels.sort(), [HAPPYWAN_888API_ID, SEEDANCE_JM_888API_ID].sort());
+
+  // Allocate Rp 50.000 ONLY on 888API (Hubmodel stays Rp 0)
+  assert.equal((await admin.call('/api/team-budget/allocate', 'POST', { provider: '888api', amountIdr: 50000, reason: 'Alokasi tes Seedance 720p JM' })).status, 200);
+
+  // Upload & bind a 5s reference video (public HTTPS URL)
+  const loginRes = await fetch(base + '/api/login', { method: 'POST', headers: { origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ token: 'admin-jm-e2e-token-12345678' }) });
+  const cookie = loginRes.headers.get('set-cookie').split(';')[0];
+  const { csrf } = await loginRes.json();
+  const up = await fetch(base + '/api/seedance/assets', {
+    method: 'POST',
+    headers: { origin: base, cookie, 'x-dramasaku-csrf': csrf, 'content-type': 'application/octet-stream', 'x-asset-name': 'jm-ref.mp4' },
+    body: mp4_5s,
+  });
+  assert.equal(up.status, 201);
+  const vidId = (await up.json()).asset.id;
+  assert.equal((await admin.call(`/api/seedance/assets/${vidId}/inspect`, 'POST', {})).status, 200);
+  assert.equal((await admin.call(`/api/seedance/assets/${vidId}/reference`, 'POST', { reference: 'https://cdn888.example.com/jm-ref.mp4' })).status, 200);
+
+  // Build exact 15.000-char prompt including @video1 tag -> intact, zero truncation
+  const tagPrefix = 'Ikuti gerakan kamera @video1 dalam rasio sinematik 21:9. ';
+  const prompt15000 = tagPrefix + 'j'.repeat(15000 - [...tagPrefix].length);
+  assert.equal([...prompt15000].length, 15000);
+
+  // 30s billed at ¥0.33/s -> ¥9.90 = Rp27.146
+  const input = {
+    model: SEEDANCE_JM_888API_ID,
+    mode: 'reference',
+    prompt: prompt15000,
+    ratio: '21:9',
+    resolution: '720p',
+    duration: 30,
+    assets: [{ assetId: vidId, role: 'reference_video' }],
+  };
+  const prev = await admin.call('/api/video/preview', 'POST', input);
+  assert.equal(prev.status, 200, JSON.stringify(prev.data));
+  assert.equal(prev.data.provider, '888api');
+  assert.equal(prev.data.estimateCny, '9.90');
+  assert.equal(prev.data.estimate, 27146);
+
+  // Submit -> pump -> check (no URL -> GET /v1/videos/task_jm_e2e_001/content) -> ready
+  const sub = await admin.call('/api/video/submit', 'POST', {
+    input,
+    consent: 'I_ACCEPT_PROVIDER_CHARGES',
+    actionId: 'act-jm-30s-e2e-0001',
+    expectedQuote: prev.data.estimate,
+    expectedRequestHash: prev.data.requestHash,
+  });
+  assert.equal(sub.status, 201, JSON.stringify(sub.data));
+  await app.videoEngine.pump();
+  const ready = await app.videoEngine.check(sub.data.job.id);
+  assert.equal(ready.status, 'ready');
+  assert.equal(ready.providerTaskId, 'task_jm_e2e_001');
+  assert.ok(ready.assetId);
+  assert.equal(postCalls, 1);
+  assert.deepEqual(capturedPayload, {
+    model: SEEDANCE_JM_888API_ID,
+    prompt: prompt15000,
+    seconds: 30,
+    resolution: '720p',
+    ratio: '21:9',
+    videos: ['https://cdn888.example.com/jm-ref.mp4'],
+  });
+
+  // Verify 1 Asset saved and 1 debit (¥9.90 = Rp27.146, billed by submitted duration 30s); Hubmodel untouched
+  const assets = (await admin.call('/api/seedance/assets')).data.assets;
+  assert.equal(assets.filter((a) => a.generatedJobId === sub.data.job.id).length, 1);
+  const b1 = (await admin.call('/api/team-budget')).data;
+  assert.equal(b1.providers['888api'].spentCny, '9.90');
+  assert.equal(b1.providers['888api'].remainingIdr, 50000 - 27146);
+  assert.equal(b1.providers.hubmodel.spentCny, '0.00');
+  // Re-check fails & never double-debits
+  await assert.rejects(() => app.videoEngine.check(sub.data.job.id), { code: 'VIDEO_JOB_NOT_POLLABLE' });
+  assert.equal((await admin.call('/api/team-budget')).data.providers['888api'].spentCny, '9.90');
+
+  // Fail-closed when active 888API key does NOT list seedance2.5-720p-jm
+  keyHasJm = false;
+  assert.equal((await admin.call('/api/key-pools/update', 'POST', { id: k888.data.key.id, enabled: false })).status, 200);
+  const k888NoJm = await admin.call('/api/key-pools', 'POST', { group: 'video', provider: '888api', label: '888 Tanpa JM', secret: 'mock-888-no-jm-secret-002' });
+  assert.equal(k888NoJm.status, 201);
+  const retest = await admin.call('/api/key-pools/test', 'POST', { keyId: k888NoJm.data.key.id });
+  assert.equal(retest.status, 200);
+  assert.deepEqual(retest.data.matchingVideoModels, [HAPPYWAN_888API_ID]);
+  const failClosedPreview = await admin.call('/api/video/preview', 'POST', {
+    model: SEEDANCE_JM_888API_ID,
+    mode: 'text_to_video',
+    prompt: 'Key tanpa JM harus fail-closed',
+    ratio: '16:9',
+    resolution: '720p',
+    duration: 4,
+    assets: [],
+  });
+  assert.equal(failClosedPreview.status, 409);
+  assert.equal(failClosedPreview.data.error, 'VIDEO_MODEL_NOT_AVAILABLE');
+  const failClosedSubmit = await admin.call('/api/video/submit', 'POST', {
+    actionId: 'req-jm-failclosed-001',
+    expectedQuote: 132,
+    expectedRequestHash: 'stale-hash',
+    input: {
+      model: SEEDANCE_JM_888API_ID,
+      mode: 'text_to_video',
+      prompt: 'Key tanpa JM tidak boleh terkirim',
+      ratio: '16:9',
+      resolution: '720p',
+      duration: 4,
+      assets: [],
+    },
+  });
+  assert.equal(failClosedSubmit.status, 409);
+  assert.equal(failClosedSubmit.data.error, 'VIDEO_MODEL_NOT_AVAILABLE');
+  assert.equal(postCalls, 1, 'Fail-closed tidak boleh mengirim POST atau fallback');
+});
+
+test('888API seedance2.5-720p-jm limits: 6 ratios, 4–30s, 30/10/10 & max 30 total items, clip min 2s, 30s per category, byte caps, 15.000/15.001 prompt', () => {
+  const store = new Map();
+  for (let i = 1; i <= 31; i++) store.set(`img${i}`, { id: `img${i}`, kind: 'image', sha256: '1'.repeat(64), bytes: 100_000, providerReference: `https://cdn888.example.com/ji${i}.png` });
+  for (let i = 1; i <= 11; i++) store.set(`vid${i}`, { id: `vid${i}`, kind: 'video', inspected: true, sha256: '2'.repeat(64), bytes: 500_000, durationSeconds: 2.5, providerReference: `https://cdn888.example.com/jv${i}.mp4` });
+  for (let i = 1; i <= 11; i++) store.set(`aud${i}`, { id: `aud${i}`, kind: 'audio', inspected: true, mime: 'audio/mpeg', sha256: '3'.repeat(64), bytes: 200_000, durationSeconds: 2.5, providerReference: `https://cdn888.example.com/ja${i}.mp3` });
+  store.set('vidDur20', { id: 'vidDur20', kind: 'video', inspected: true, sha256: '4'.repeat(64), bytes: 10_000_000, durationSeconds: 20, providerReference: 'https://cdn888.example.com/jv20.mp4' });
+  store.set('vidDur10', { id: 'vidDur10', kind: 'video', inspected: true, sha256: '5'.repeat(64), bytes: 5_000_000, durationSeconds: 10, providerReference: 'https://cdn888.example.com/jv10.mp4' });
+  store.set('vidDur11', { id: 'vidDur11', kind: 'video', inspected: true, sha256: '6'.repeat(64), bytes: 5_000_000, durationSeconds: 11, providerReference: 'https://cdn888.example.com/jv11.mp4' });
+  store.set('vidShort', { id: 'vidShort', kind: 'video', inspected: true, sha256: '7'.repeat(64), bytes: 100_000, durationSeconds: 1.5, providerReference: 'https://cdn888.example.com/jvs.mp4' });
+  store.set('audDur20', { id: 'audDur20', kind: 'audio', inspected: true, mime: 'audio/wav', sha256: '8'.repeat(64), bytes: 2_000_000, durationSeconds: 20, providerReference: 'https://cdn888.example.com/ja20.wav' });
+  store.set('audDur10', { id: 'audDur10', kind: 'audio', inspected: true, mime: 'audio/mp4', sha256: '9'.repeat(64), bytes: 1_000_000, durationSeconds: 10, providerReference: 'https://cdn888.example.com/ja10.m4a' });
+  store.set('audDur11', { id: 'audDur11', kind: 'audio', inspected: true, mime: 'audio/mpeg', sha256: 'a'.repeat(64), bytes: 1_000_000, durationSeconds: 11, providerReference: 'https://cdn888.example.com/ja11.mp3' });
+  store.set('audShort', { id: 'audShort', kind: 'audio', inspected: true, mime: 'audio/mpeg', sha256: 'b'.repeat(64), bytes: 50_000, durationSeconds: 1.5, providerReference: 'https://cdn888.example.com/jas.mp3' });
+  store.set('imgBig', { id: 'imgBig', kind: 'image', sha256: 'c'.repeat(64), bytes: 30_000_000, providerReference: 'https://cdn888.example.com/big.png' });
+  store.set('vidBig', { id: 'vidBig', kind: 'video', inspected: true, sha256: 'd'.repeat(64), bytes: 200_000_001, durationSeconds: 5, providerReference: 'https://cdn888.example.com/big.mp4' });
+  store.set('audBig', { id: 'audBig', kind: 'audio', inspected: true, mime: 'audio/mpeg', sha256: 'e'.repeat(64), bytes: 15_000_001, durationSeconds: 5, providerReference: 'https://cdn888.example.com/big.mp3' });
+
+  const resolve = (id) => store.get(id);
+  const req = (assets, overrides = {}) => ({
+    model: SEEDANCE_JM_888API_ID,
+    mode: assets.length ? 'reference' : 'text_to_video',
+    prompt: 'Tes batas Seedance 720p JM.',
+    ratio: '21:9',
+    resolution: '720p',
+    duration: 4,
+    assets,
+    ...overrides,
+  });
+
+  // All 6 official ratios accepted; duration 4–30s accepted, 3s/31s rejected
+  for (const ratio of ['16:9', '9:16', '1:1', '21:9', '4:3', '3:4']) {
+    assert.equal(compileVideo(req([], { ratio, duration: 4 }), resolve).payload.ratio, ratio);
+  }
+  assert.equal(compileVideo(req([], { duration: 30 }), resolve).payload.seconds, 30);
+  assert.throws(() => compileVideo(req([], { duration: 3 }), resolve), { code: 'VIDEO_SETTINGS_UNSUPPORTED' });
+  assert.throws(() => compileVideo(req([], { duration: 31 }), resolve), { code: 'VIDEO_SETTINGS_UNSUPPORTED' });
+
+  // Combined 30 total items: 25 images + 5 videos = 30 OK; 25 images + 6 videos = 31 REJECTED
+  const mix30 = [
+    ...Array.from({ length: 25 }, (_, i) => ({ assetId: `img${i + 1}`, role: 'reference_image' })),
+    ...Array.from({ length: 5 }, (_, i) => ({ assetId: `vid${i + 1}`, role: 'reference_video' })),
+  ];
+  assert.equal(compileVideo(req(mix30), resolve, { forDispatch: true }).attachmentCount, 30);
+  const mix31 = [...mix30, { assetId: 'vid6', role: 'reference_video' }];
+  assert.throws(() => compileVideo(req(mix31), resolve), { code: 'REF_LIMIT' });
+
+  // Per-category counts: 30 img / 10 vid / 10 aud OK; +1 rejected
+  assert.equal(compileVideo(req(Array.from({ length: 30 }, (_, i) => ({ assetId: `img${i + 1}`, role: 'reference_image' }))), resolve).attachmentCount, 30);
+  assert.throws(() => compileVideo(req(Array.from({ length: 31 }, (_, i) => ({ assetId: `img${i + 1}`, role: 'reference_image' }))), resolve), { code: 'REF_LIMIT' });
+  assert.equal(compileVideo(req(Array.from({ length: 10 }, (_, i) => ({ assetId: `vid${i + 1}`, role: 'reference_video' }))), resolve).attachmentCount, 10);
+  assert.throws(() => compileVideo(req(Array.from({ length: 11 }, (_, i) => ({ assetId: `vid${i + 1}`, role: 'reference_video' }))), resolve), { code: 'REF_LIMIT' });
+  assert.equal(compileVideo(req(Array.from({ length: 10 }, (_, i) => ({ assetId: `aud${i + 1}`, role: 'reference_audio' }))), resolve).attachmentCount, 10);
+  assert.throws(() => compileVideo(req(Array.from({ length: 11 }, (_, i) => ({ assetId: `aud${i + 1}`, role: 'reference_audio' }))), resolve), { code: 'REF_LIMIT' });
+
+  // Separate 30s video & 30s audio totals OK simultaneously; 31s rejected; <2s clip rejected
+  const combo = compileVideo(req([
+    { assetId: 'vidDur20', role: 'reference_video' },
+    { assetId: 'vidDur10', role: 'reference_video' },
+    { assetId: 'audDur20', role: 'reference_audio' },
+    { assetId: 'audDur10', role: 'reference_audio' },
+  ]), resolve, { forDispatch: true });
+  assert.equal(combo.payload.videos.length, 2);
+  assert.equal(combo.payload.audios.length, 2);
+  assert.throws(() => compileVideo(req([{ assetId: 'vidDur20', role: 'reference_video' }, { assetId: 'vidDur11', role: 'reference_video' }]), resolve), { code: 'STUDIO_VIDEO_TOTAL_DURATION' });
+  assert.throws(() => compileVideo(req([{ assetId: 'audDur20', role: 'reference_audio' }, { assetId: 'audDur11', role: 'reference_audio' }]), resolve), { code: 'STUDIO_AUDIO_TOTAL_DURATION' });
+  assert.throws(() => compileVideo(req([{ assetId: 'vidShort', role: 'reference_video' }]), resolve), { code: 'VIDEO_REF_CLIP_DURATION_OUT_OF_RANGE' });
+  assert.throws(() => compileVideo(req([{ assetId: 'audShort', role: 'reference_audio' }]), resolve), { code: 'AUDIO_REF_CLIP_DURATION_OUT_OF_RANGE' });
+
+  // Byte limits (29,999,999 / 200,000,000 / 15,000,000)
+  assert.throws(() => compileVideo(req([{ assetId: 'imgBig', role: 'reference_image' }]), resolve), { code: 'HAPPYWAN_IMAGE_TOO_LARGE' });
+  assert.throws(() => compileVideo(req([{ assetId: 'vidBig', role: 'reference_video' }]), resolve), { code: 'STUDIO_VIDEO_TOTAL_BYTES' });
+  assert.throws(() => compileVideo(req([{ assetId: 'audBig', role: 'reference_audio' }]), resolve), { code: 'STUDIO_AUDIO_TOO_LARGE' });
+
+  // Prompt boundary: 15.000 intact OK; 15.001 rejected
+  const p15000 = 'Referensi @image1 ' + 'm'.repeat(15000 - 'Referensi @image1 '.length);
+  assert.equal(compileVideo(req([{ assetId: 'img1', role: 'reference_image' }], { prompt: p15000 }), resolve).payload.prompt, p15000);
+  assert.throws(() => compileVideo(req([{ assetId: 'img1', role: 'reference_image' }], { prompt: p15000 + 'x' }), resolve), { code: 'INVALID_PROMPT' });
 });

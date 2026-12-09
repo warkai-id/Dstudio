@@ -7,7 +7,7 @@ test('Seedance console: authenticated catalog, magic-checked private attachments
  try{
   assert.equal((await req('/api/seedance/catalog')).code,401);
   const l=await req('/api/login',{method:'POST',data:{token}});csrf=l.body.csrf;assert.equal(l.code,200);
-  const cat=await req('/api/seedance/catalog');assert.equal(cat.code,200);assert.equal(cat.body.paidCallsEnabled,false);assert.equal(cat.body.models.length,4);assert.equal(cat.body.models[0].durationStep,1);assert(cat.body.aspectRatioPresets.some(x=>x.id==='21:9'&&x.native===true));assert(!cat.body.aspectRatioPresets.some(x=>x.id==='4:5'));
+  const cat=await req('/api/seedance/catalog');assert.equal(cat.code,200);assert.equal(cat.body.paidCallsEnabled,false);assert.equal(cat.body.models.length,5);assert.equal(cat.body.models[0].durationStep,1);assert(cat.body.aspectRatioPresets.some(x=>x.id==='21:9'&&x.native===true));assert(!cat.body.aspectRatioPresets.some(x=>x.id==='4:5'));
   const spoofed=await req('/api/seedance/assets',{method:'POST',data:Buffer.from('not a png'),headers:{'x-asset-name':'reference.png'}});assert.equal(spoofed.code,422);
   const badOrigin=await req('/api/seedance/assets',{method:'POST',data:png,headers:{origin:'https://attacker.test'}});assert.equal(badOrigin.code,403);
   const up=await req('/api/seedance/assets',{method:'POST',data:png,headers:{'x-asset-name':'%2e%2e%2fmy-reference.png'}});assert.equal(up.code,201);assert.equal(up.body.asset.name,'my-reference.png');

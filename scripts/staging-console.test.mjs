@@ -202,14 +202,15 @@ test('Linux staging console: POSIX 0700/0600, single-instance lock, unique admin
  }
 });
 
-test('Staging entrypoint (Coolify): exact 4-model readiness (Route 3, Seedance S, HT 2.5 via Hubmodel + HappyWan-720p non-XD via 888API), UI/price/contract checks, paid OFF, Admin/Member isolated, and honest missing-HT behavior',async()=>{
- const dir=await mkdtemp(join(tmpdir(),'ds-staging-4models-'));
+test('Staging entrypoint (Coolify): exact 5-model readiness (Route 3, Seedance S, HT 2.5 via Hubmodel + HappyWan-720p & Seedance 720p JM via 888API), UI/price/contract checks, paid OFF, Admin/Member isolated, and honest fail-closed missing-model behavior',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'ds-staging-5models-'));
  const port=await freePort();
  const MEMBER_TOKEN='staging-member-view-only-2026';
  const HT_ID='seedance-2.5-HT（满血·官链）';
  const ROUTE3_ID='Seedance2.5 · 720P（全参考）';
  const S_ID='seedance2.5-S（全参考）';
  const HW_ID='HappyWan-720p';
+ const JM_ID='seedance2.5-720p-jm';
  const env={
   ...baseEnv(dir,port),
   DRAMASAKU_HUBMODEL_MEDIA_HOSTS:'cdn.hubmodel.example.com',
@@ -232,7 +233,7 @@ test('Staging entrypoint (Coolify): exact 4-model readiness (Route 3, Seedance S
   assert.equal(opts.method,'GET');
   const u=new URL(url);
   if(u.origin==='https://888api.xin'&&u.pathname==='/v1/models'){
-   return Response.json({data:[{id:HW_ID},{id:'HappyWan-720p-XD'}]});
+   return Response.json({data:[{id:HW_ID},{id:JM_ID},{id:'HappyWan-720p-XD'}]});
   }
   if(u.origin==='https://huatianli.cc'&&u.pathname==='/v1/models'){
    return Response.json({data:[{id:ROUTE3_ID},{id:S_ID},{id:HT_ID},{id:'seedance-2.5-HT(按次)'}]});
@@ -290,15 +291,15 @@ test('Staging entrypoint (Coolify): exact 4-model readiness (Route 3, Seedance S
   assert.deepEqual(testHub.json.catalogCandidates.map(c=>c.id),[HT_ID]);
   assert.equal(testHub.json.generationCalls,0);
 
-  // Check 888API connection: exact 1 HappyWan-720p (non-XD), 0 generation calls
+  // Check 888API connection: exact 2 models (HappyWan-720p & seedance2.5-720p-jm), XD excluded, 0 generation calls
   const test888=await httpCall({port,path:'/api/key-pools/test',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{keyId:k888.json.key.id}});
   assert.equal(test888.status,200);
   assert.equal(test888.json.state,'connected');
-  assert.deepEqual(test888.json.matchingVideoModels,[HW_ID]);
+  assert.deepEqual(test888.json.matchingVideoModels.sort(),[HW_ID,JM_ID].sort());
   assert.equal(test888.json.generationCalls,0);
 
   // Video status & catalog in real staging (paid OFF, NO implicit HT pilot):
-  // Exact 4 models represented (Route 3, Seedance S, HappyWan-720p + HT candidate), decoys absent
+  // Exact 5 models represented (Route 3, Seedance S, HappyWan-720p, Seedance 720p JM + HT candidate), decoys absent
   const vCatalog=await httpCall({port,path:'/api/video/catalog',host:PUBLIC_HOST,cookie:adminCookie});
   const vStatus=await httpCall({port,path:'/api/video/status',host:PUBLIC_HOST,cookie:adminCookie});
   assert.equal(vCatalog.status,200);
@@ -306,28 +307,34 @@ test('Staging entrypoint (Coolify): exact 4-model readiness (Route 3, Seedance S
   assert.equal(vStatus.json.enabled,false);
   assert.deepEqual(vStatus.json.availableModels,[]);
   assert.equal(vStatus.json.paidBlockReason,'HUBMODEL_WALLET_UNVERIFIED');
-  assert.deepEqual(vStatus.json.catalogModels.sort(),[HW_ID,ROUTE3_ID,S_ID].sort());
+  assert.deepEqual(vStatus.json.catalogModels.sort(),[HW_ID,JM_ID,ROUTE3_ID,S_ID].sort());
   assert.deepEqual(vStatus.json.candidateModels.map(c=>c.id),[HT_ID]);
   assert.equal(vStatus.json.candidateModels[0].dispatchAllowed,false);
-  assert.deepEqual(vStatus.json.availableModelsByProvider['888api'],[HW_ID]);
+  assert.deepEqual(vStatus.json.availableModelsByProvider['888api'].sort(),[HW_ID,JM_ID].sort());
 
-  // Verify real UI sdSyncFormats produces EXACT 4 model choices + matching Rupiah estimates & exact "HappyWan-720p" label (without "non-XD")
-  const ui4=evalUiModelChoices(vCatalog.json,vStatus.json);
-  assert.deepEqual(ui4.choices.map(c=>c.id).sort(),[HW_ID,ROUTE3_ID,HT_ID,S_ID].sort());
-  const hwChoice=ui4.choices.find(c=>c.id===HW_ID);
+  // Verify real UI sdSyncFormats produces EXACT 5 model choices + exact official labels & matching Rupiah estimates
+  const ui5=evalUiModelChoices(vCatalog.json,vStatus.json);
+  assert.deepEqual(ui5.choices.map(c=>c.id).sort(),[HW_ID,JM_ID,ROUTE3_ID,HT_ID,S_ID].sort());
+  const hwChoice=ui5.choices.find(c=>c.id===HW_ID);
   assert.ok(hwChoice.label.startsWith('HappyWan-720p'));
   assert.doesNotMatch(hwChoice.label,/non-XD/i);
-  const byId=id=>ui4.catalogModels.find(m=>m.id===id);
+  const jmChoice=ui5.choices.find(c=>c.id===JM_ID);
+  assert.ok(jmChoice.label.startsWith('Seedance 720p JM'));
+  const byId=id=>ui5.catalogModels.find(m=>m.id===id);
   assert.equal(byId(HW_ID).label,'HappyWan-720p');
   assert.doesNotMatch(byId(HW_ID).shortInfo||'',/non-XD/i);
-  assert.equal(ui4.estimate(byId(ROUTE3_ID),'720p',5),'Perkiraan biaya: Rp6.416 untuk 5 detik');
-  assert.equal(ui4.estimate(byId(S_ID),'720p',5),'Perkiraan biaya: Rp4.799 untuk 5 detik');
-  assert.equal(ui4.estimate(byId(HT_ID),'480p',5),'Perkiraan biaya: Rp4.113 untuk 5 detik');
-  assert.equal(ui4.estimate(byId(HT_ID),'720p',5),'Perkiraan biaya: Rp6.170 untuk 5 detik');
-  assert.equal(ui4.estimate(byId(HW_ID),'720p',5),'Perkiraan biaya: Rp3.839 untuk 5 detik');
-  assert.equal(ui4.estimate(byId(HW_ID),'720p',45),'Perkiraan biaya: Rp34.549 untuk 45 detik');
+  assert.equal(byId(JM_ID).label,'Seedance 720p JM');
+  assert.equal(ui5.estimate(byId(ROUTE3_ID),'720p',5),'Perkiraan biaya: Rp6.416 untuk 5 detik');
+  assert.equal(ui5.estimate(byId(S_ID),'720p',5),'Perkiraan biaya: Rp4.799 untuk 5 detik');
+  assert.equal(ui5.estimate(byId(HT_ID),'480p',5),'Perkiraan biaya: Rp4.113 untuk 5 detik');
+  assert.equal(ui5.estimate(byId(HT_ID),'720p',5),'Perkiraan biaya: Rp6.170 untuk 5 detik');
+  assert.equal(ui5.estimate(byId(HW_ID),'720p',5),'Perkiraan biaya: Rp3.839 untuk 5 detik');
+  assert.equal(ui5.estimate(byId(HW_ID),'720p',45),'Perkiraan biaya: Rp34.549 untuk 45 detik');
+  assert.equal(ui5.estimate(byId(JM_ID),'720p',4),'Perkiraan biaya: Rp3.619 untuk 4 detik');
+  assert.equal(ui5.estimate(byId(JM_ID),'720p',5),'Perkiraan biaya: Rp4.524 untuk 5 detik');
+  assert.equal(ui5.estimate(byId(JM_ID),'720p',30),'Perkiraan biaya: Rp27.146 untuk 30 detik');
 
-  // Paid control reports BOTH 888API & HT catalog presence read-only without enabling paid dispatch
+  // Paid control reports BOTH 888API (2 models) & HT catalog presence read-only without enabling paid dispatch
   const paidCtrl=await httpCall({port,path:'/api/hubmodel/paid-control',host:PUBLIC_HOST,cookie:adminCookie});
   assert.equal(paidCtrl.status,200);
   assert.equal(paidCtrl.json.enabled,false);
@@ -335,15 +342,16 @@ test('Staging entrypoint (Coolify): exact 4-model readiness (Route 3, Seedance S
   assert.equal(paidCtrl.json.api888CatalogReady,true);
   assert.equal(paidCtrl.json.htCatalogPresent,true);
   assert.deepEqual(paidCtrl.json.candidateModels,[HT_ID]);
-  assert.deepEqual(paidCtrl.json.availableModelsByProvider['888api'],[HW_ID]);
+  assert.deepEqual(paidCtrl.json.availableModelsByProvider['888api'].sort(),[HW_ID,JM_ID].sort());
 
-  // Admin toggle OFF hides HappyWan-720p from catalogModels; toggle ON restores it
-  assert.equal((await httpCall({port,path:'/api/admin/models',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{provider:'888api',model:HW_ID,enabled:false}})).status,200);
+  // Admin toggle OFF hides seedance2.5-720p-jm from catalogModels; toggle ON restores it
+  assert.equal((await httpCall({port,path:'/api/admin/models',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{provider:'888api',model:JM_ID,enabled:false}})).status,200);
   const vOff=await httpCall({port,path:'/api/video/status',host:PUBLIC_HOST,cookie:adminCookie});
-  assert.ok(!vOff.json.catalogModels.includes(HW_ID));
-  assert.equal((await httpCall({port,path:'/api/admin/models',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{provider:'888api',model:HW_ID,enabled:true}})).status,200);
+  assert.ok(!vOff.json.catalogModels.includes(JM_ID));
+  assert.ok(vOff.json.catalogModels.includes(HW_ID));
+  assert.equal((await httpCall({port,path:'/api/admin/models',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{provider:'888api',model:JM_ID,enabled:true}})).status,200);
 
-  // Zero-cost local preview/contract checks for ALL 4 models (0 outbound, 0 paid):
+  // Zero-cost local preview/contract checks for ALL 5 models (0 outbound, 0 paid):
   const png=Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082','hex');
   const up=await httpCall({port,path:'/api/seedance/assets?name=ref.png',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/octet-stream',body:png});
   assert.equal(up.status,201);
@@ -365,7 +373,7 @@ test('Staging entrypoint (Coolify): exact 4-model readiness (Route 3, Seedance S
   assert.equal(testSOver.status,422);
   assert.equal(testSOver.json.error,'INVALID_PROMPT');
 
-  // 3) HT 2.5 (seedance-2.5-HT（满血·官链）): verified 480p 5s 9:16 bound = ¥1.50 (Rp4.113); 720p card-only; wrong ratio/res/variant rejected
+  // 3) HT 2.5 (seedance-2.5-HT（满血·官链）): verified 480p 5s 9:16 bound = ¥1.50 (Rp4.113); 720p card-only; wrong ratio/variant rejected
   const testHt480=await httpCall({port,path:'/api/video/test',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{model:HT_ID,mode:'reference',resolution:'480p',duration:5,ratio:'9:16',prompt:'Adegan KRL @image1 HT 480p.',assets:[{assetId:imgId,role:'reference_image'}]}});
   assert.equal(testHt480.status,200,JSON.stringify(testHt480.json));
   assert.equal(testHt480.json.estimate,4113);
@@ -380,7 +388,7 @@ test('Staging entrypoint (Coolify): exact 4-model readiness (Route 3, Seedance S
   assert.equal((await httpCall({port,path:'/api/video/test',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{model:HT_ID,mode:'text_to_video',resolution:'480p',duration:5,ratio:'16:9',prompt:'Wrong ratio',assets:[]}})).status,422);
   assert.equal((await httpCall({port,path:'/api/video/test',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{model:'seedance-2.5-HT(按次)',mode:'text_to_video',resolution:'480p',duration:5,ratio:'9:16',prompt:'Reject wrong HT',assets:[]}})).json.error,'VIDEO_MODEL_NOT_DOCUMENTED');
 
-  // 4) HappyWan-720p non-XD (¥0.28/s -> 45s = ¥12.60 / Rp34.549, 15.000/15.001 prompt boundary)
+  // 4) HappyWan-720p (¥0.28/s -> 45s = ¥12.60 / Rp34.549, 15.000/15.001 prompt boundary)
   const prefix='Referensi @image1 adegan KRL malam. ';
   const p15000=prefix+'a'.repeat(15000-[...prefix].length);
   const testOk=await httpCall({port,path:'/api/video/test',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{model:HW_ID,mode:'reference',resolution:'720p',duration:45,ratio:'3:4',prompt:p15000,assets:[{assetId:imgId,role:'reference_image'}]}});
@@ -398,19 +406,37 @@ test('Staging entrypoint (Coolify): exact 4-model readiness (Route 3, Seedance S
   assert.equal(testXd.status,422);
   assert.equal(testXd.json.error,'VIDEO_MODEL_NOT_DOCUMENTED');
 
-  // Previz supports HappyWan-720p (2–45s, 5 ratios) and Hubmodel
+  // 5) Seedance 720p JM (seedance2.5-720p-jm, ¥0.33/s -> 30s = ¥9.90 / Rp27.146, 21:9 ratio, 15.000/15.001 prompt)
+  const testJm=await httpCall({port,path:'/api/video/test',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{model:JM_ID,mode:'reference',resolution:'720p',duration:30,ratio:'21:9',prompt:p15000,assets:[{assetId:imgId,role:'reference_image'}]}});
+  assert.equal(testJm.status,200,JSON.stringify(testJm.json));
+  assert.equal(testJm.json.outboundRequests,0);
+  assert.equal(testJm.json.paidCalls,0);
+  assert.equal(testJm.json.estimate,27146);
+  assert.equal(testJm.json.estimateCny,'9.90');
+  assert.equal(testJm.json.promptChars,15000);
+  assert.equal(testJm.json.promptMaxChars,15000);
+  const testJm15001=await httpCall({port,path:'/api/video/test',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{model:JM_ID,mode:'reference',resolution:'720p',duration:4,ratio:'16:9',prompt:p15000+'x',assets:[{assetId:imgId,role:'reference_image'}]}});
+  assert.equal(testJm15001.status,422);
+  assert.equal(testJm15001.json.error,'INVALID_PROMPT');
+
+  // Previz supports both 888API models (HappyWan-720p 2–45s & Seedance 720p JM 4–30s 6 ratios) + Hubmodel
   const previzTargetsRes=await httpCall({port,path:'/api/previz/targets',host:PUBLIC_HOST,cookie:adminCookie});
   assert.equal(previzTargetsRes.status,200);
   const hwTarget=previzTargetsRes.json.targets.find(t=>t.id===HW_ID);
   assert.ok(hwTarget);
   assert.equal(hwTarget.maxSeconds,45);
   assert.deepEqual(hwTarget.ratios,['16:9','9:16','1:1','4:3','3:4']);
-  const previzPlan=await httpCall({port,path:'/api/previz/plan',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{model:HW_ID,ratio:'3:4',seconds:90,story:'Faisal dan Sabrina berhenti di gerbong KRL. Oji memberi tanda diam saat siluet muncul di pintu penghubung.'}});
+  const jmTarget=previzTargetsRes.json.targets.find(t=>t.id===JM_ID);
+  assert.ok(jmTarget);
+  assert.equal(jmTarget.minSeconds,4);
+  assert.equal(jmTarget.maxSeconds,30);
+  assert.deepEqual(jmTarget.ratios,['16:9','9:16','1:1','21:9','4:3','3:4']);
+  const previzPlan=await httpCall({port,path:'/api/previz/plan',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{model:JM_ID,ratio:'21:9',seconds:60,story:'Faisal dan Sabrina berhenti di gerbong KRL. Oji memberi tanda diam saat siluet muncul di pintu penghubung.'}});
   assert.equal(previzPlan.status,200);
   assert.equal(previzPlan.json.clips.length,2);
 
-  // Paid submit remains strictly blocked (409) for ALL 4 models (zero implicit HT pilot!)
-  for(const model of [ROUTE3_ID,S_ID,HT_ID,HW_ID]){
+  // Paid submit remains strictly blocked (409) for ALL 5 models (zero implicit HT pilot!)
+  for(const model of [ROUTE3_ID,S_ID,HT_ID,HW_ID,JM_ID]){
    const sub=await httpCall({port,path:'/api/video/submit',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:adminCookie,csrf:adminCsrf,contentType:'application/json',body:{input:{model,mode:'text_to_video',resolution:model===HT_ID?'480p':'720p',duration:5,ratio:'9:16',prompt:'Paid must stay OFF'}}});
    assert.equal(sub.status,409,`Expected 409 on paid submit for ${model}`);
    assert.equal(sub.json.error,'HUBMODEL_WALLET_UNVERIFIED');
@@ -439,7 +465,7 @@ test('Staging entrypoint (Coolify): exact 4-model readiness (Route 3, Seedance S
 
   for(const [path,body] of [
    ['/api/key-pools',{group:'video',provider:'888api',label:'No',secret:'sk-no-member-key-123'}],
-   ['/api/admin/models',{provider:'888api',model:HW_ID,enabled:false}],
+   ['/api/admin/models',{provider:'888api',model:JM_ID,enabled:false}],
    ['/api/team-budget/allocate',{provider:'888api',amountIdr:10000,reason:'unauthorized'}],
    ['/api/team-budget/adjust',{provider:'888api',amountIdr:-5000,reason:'unauthorized'}],
   ]){
@@ -453,33 +479,34 @@ test('Staging entrypoint (Coolify): exact 4-model readiness (Route 3, Seedance S
   await rm(dir,{recursive:true,force:true});
  }
 
- // Scenario B: Honest missing-HT behavior when Hubmodel key does NOT list HT
- const dirNoHt=await mkdtemp(join(tmpdir(),'ds-staging-no-ht-'));
- const portNoHt=await freePort();
- const fetchNoHt=async(url)=>{
+ // Scenario B: Honest fail-closed behavior when keys omit HT and seedance2.5-720p-jm
+ const dirPartial=await mkdtemp(join(tmpdir(),'ds-staging-partial-'));
+ const portPartial=await freePort();
+ const fetchPartial=async(url)=>{
   const u=new URL(url);
   if(u.origin==='https://888api.xin'&&u.pathname==='/v1/models')return Response.json({data:[{id:HW_ID}]});
   if(u.origin==='https://huatianli.cc'&&u.pathname==='/v1/models')return Response.json({data:[{id:ROUTE3_ID},{id:S_ID}]});
   throw new Error('UNEXPECTED '+url);
  };
- const instNoHt=await startStagingConsole({env:baseEnv(dirNoHt,portNoHt),keyTestFetchImpl:fetchNoHt});
+ const instPartial=await startStagingConsole({env:baseEnv(dirPartial,portPartial),keyTestFetchImpl:fetchPartial});
  try{
-  const l=await httpCall({port:portNoHt,path:'/api/login',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,contentType:'application/json',body:{token:UNIQUE_PASS}});
+  const l=await httpCall({port:portPartial,path:'/api/login',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,contentType:'application/json',body:{token:UNIQUE_PASS}});
   const ck=l.headers['set-cookie'][0].split(';')[0],cs=l.json.csrf;
-  await httpCall({port:portNoHt,path:'/api/key-pools',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:ck,csrf:cs,contentType:'application/json',body:{group:'video',provider:'hubmodel',label:'Hub No HT',secret:'sk-hub-no-ht-123456'}});
-  await httpCall({port:portNoHt,path:'/api/key-pools',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:ck,csrf:cs,contentType:'application/json',body:{group:'video',provider:'888api',label:'888 OK',secret:'sk-888-no-ht-123456'}});
-  const cat=await httpCall({port:portNoHt,path:'/api/video/catalog',host:PUBLIC_HOST,cookie:ck});
-  const st=await httpCall({port:portNoHt,path:'/api/video/status',host:PUBLIC_HOST,cookie:ck});
-  const pc=await httpCall({port:portNoHt,path:'/api/hubmodel/paid-control',host:PUBLIC_HOST,cookie:ck});
+  await httpCall({port:portPartial,path:'/api/key-pools',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:ck,csrf:cs,contentType:'application/json',body:{group:'video',provider:'hubmodel',label:'Hub No HT',secret:'sk-hub-no-ht-123456'}});
+  await httpCall({port:portPartial,path:'/api/key-pools',method:'POST',host:PUBLIC_HOST,origin:ORIGIN,cookie:ck,csrf:cs,contentType:'application/json',body:{group:'video',provider:'888api',label:'888 No JM',secret:'sk-888-no-jm-123456'}});
+  const cat=await httpCall({port:portPartial,path:'/api/video/catalog',host:PUBLIC_HOST,cookie:ck});
+  const st=await httpCall({port:portPartial,path:'/api/video/status',host:PUBLIC_HOST,cookie:ck});
+  const pc=await httpCall({port:portPartial,path:'/api/hubmodel/paid-control',host:PUBLIC_HOST,cookie:ck});
   assert.deepEqual(st.json.candidateModels,[]);
   assert.equal(pc.json.htCatalogPresent,false);
   assert.deepEqual(pc.json.candidateModels,[]);
-  // UI honestly shows ONLY the 3 models present on the keys (no phantom HT)
+  assert.deepEqual(pc.json.availableModelsByProvider['888api'],[HW_ID]);
+  // UI honestly shows ONLY the 3 models present on the keys (no phantom HT, no phantom seedance2.5-720p-jm)
   const ui3=evalUiModelChoices(cat.json,st.json);
   assert.deepEqual(ui3.choices.map(c=>c.id).sort(),[HW_ID,ROUTE3_ID,S_ID].sort());
-  assert.ok(!ui3.choices.some(c=>c.id===HT_ID));
+  assert.ok(!ui3.choices.some(c=>c.id===HT_ID||c.id===JM_ID));
  }finally{
-  await instNoHt.close();
-  await rm(dirNoHt,{recursive:true,force:true});
+  await instPartial.close();
+  await rm(dirPartial,{recursive:true,force:true});
  }
 });
