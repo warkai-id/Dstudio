@@ -101,7 +101,7 @@
   if(is888&&stagingOff)push('route','pending',txt('888API belum dapat menerima permintaan video.','888API can’t accept video requests yet.'),fixView('team-dashboard'));
   else if(!is888&&providerBlock==='HUBMODEL_WALLET_UNVERIFIED')push('route','pending',txt('Hubmodel · menunggu kontrak resmi.','Hubmodel · awaiting verified contract.'),fixView('team-dashboard'));
   else if(status?.teamPaidPilot){
-   if(openCount>=2)push('route','fail',msg('VIDEO_ACCOUNT_FULL'),fixView('history'));
+   if(openCount>=2&&!(is888&&status.serialVideoSubmit))push('route','fail',msg('VIDEO_ACCOUNT_FULL'),fixView('history'));
    else if(!status.enabled&&!status.autoArmed)push('route','pending',is888?txt('888API · menunggu aktivasi pengiriman berbayar di server.','888API · waiting for paid dispatch activation on server.'):txt('Menunggu sakelar tes di Dashboard Admin.','Waiting for test switch in Dashboard Admin.'),fixView('team-dashboard'));
    else push('route','pass','');
   }

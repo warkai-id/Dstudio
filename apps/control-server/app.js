@@ -893,6 +893,9 @@ function sdPaintStudioJobs(allJobs){
  for(const j of visibleJobs){
   const row=document.createElement('div');row.className='simple-job-row';const text=document.createElement('span');
   text.textContent=j.status==='ready'?'✓ File MP4 siap diputar & diunduh':j.status==='submission_unknown'?'⚠ Status kirim belum pasti · cek Task Logs':j.status==='download_pending'?(j.downloadActive?'Render selesai · mengunduh file MP4':'Render selesai · menunggu file MP4'):j.status==='running'?'Sedang render video':j.status==='submitted'||j.status==='queued'?'Dalam antrean':j.status;
+  if(j.status==='waiting')text.textContent=j.dispatchBlock==='budget'
+   ?videoText('Menunggu saldo','Waiting for budget')
+   :j.dispatchBlock==='provider_busy'?videoText('Layanan sibuk · menunggu giliran kirim','Service busy · waiting to submit'):videoText('Menunggu pengiriman','Waiting to submit');
   row.append(text);
   if(j.status==='ready'){text.remove();
    if(j.expiresAt){const exp=document.createElement('small');exp.textContent='Terhapus '+new Date(j.expiresAt).toLocaleString('id-ID');row.append(exp);}
@@ -901,7 +904,7 @@ function sdPaintStudioJobs(allJobs){
    const attach=document.createElement('button');attach.type='button';attach.className='ghost';attach.textContent='Simpan ke Aset proyek aktif';attach.onclick=async()=>{attach.disabled=true;try{await api(`/api/video/jobs/${j.id}/attach`,{method:'POST',body:{}});await sdRefresh();await internalReload();await sdRenderLiveJobs();sdText('sd-live-status','Video tersimpan di Aset proyek (72 jam).');}catch(e){sdText('sd-live-status',studioError(e));}finally{attach.disabled=false;}};row.append(attach);}
   else if(j.status==='download_pending'&&j.errorCode){const desc=document.createElement('small');desc.textContent=j.errorCode==='VIDEO_RESULT_HOST_NOT_APPROVED'?`Alamat hasil ${j.resultHost||''} belum diizinkan; verifikasi domain CDN sebelum mengaktifkan unduhan.`:sdLiveError(j.errorCode);row.append(desc);}
   else if(j.status==='failed'){text.textContent=j.errorCode==='VIDEO_REFERENCE_IMAGE_DIMENSIONS'?'Gagal · '+sdLiveError(j.errorCode):'Pembuatan video gagal.';}
-  else if(j.status==='submission_unknown'){const desc=document.createElement('small');desc.textContent='Cek Task Logs di Hubmodel; jangan klik Generate lagi.';row.append(desc);}
+  else if(j.status==='submission_unknown'){const desc=document.createElement('small');desc.textContent=videoText('Jangan Generate ulang klip ini. Minta Admin memeriksa status pengirimannya.','Do not generate this clip again. Ask an admin to verify its submission.');row.append(desc);}
   list.append(row);
  }
 }

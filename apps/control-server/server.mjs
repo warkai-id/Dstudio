@@ -258,7 +258,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
        return profile&&budgetByProvider['888api'].configured&&videoEngine.staging888AvailableCents()>=(modelCostCents(id,profile.minDuration)??Infinity);
       });
       const reason=!configuredByProvider['888api']?'VIDEO_NO_ACTIVE_KEY':!models.length?'VIDEO_CATALOG_CHECK_REQUIRED':!available.length?'API888_BUDGET_REQUIRED':null;
-      return {...data,...visibility,jobs,catalogModels:[...hubCatalogAll,...models],catalogModelsByProvider,configuredByProvider,budgetByProvider,stagingPaidOff:false,paidBlockReasonByProvider:{hubmodel:'HUBMODEL_WALLET_UNVERIFIED','888api':reason},availableModels:available,enabled:available.length>0,autoArmed:true,paidBlockReason:reason,wallet:hubmodelWalletStatus(),teamPaidPilot:true,serverPolling:true};
+      return {...data,...visibility,jobs,catalogModels:[...hubCatalogAll,...models],catalogModelsByProvider,configuredByProvider,budgetByProvider,stagingPaidOff:false,paidBlockReasonByProvider:{hubmodel:'HUBMODEL_WALLET_UNVERIFIED','888api':reason},availableModels:available,enabled:available.length>0,autoArmed:true,paidBlockReason:reason,wallet:hubmodelWalletStatus(),teamPaidPilot:true,serialVideoSubmit:true,serverPolling:true};
      }
      if(htPilotEnabled){
       const keyModels=[...new Set([...data.availableModels.filter(id=>!retiredVideoModels.has(id)&&priceEntryFor(id)),...(data.candidateModels||[]).map(c=>c.id).filter(id=>id===HT_PILOT_MODEL&&hubmodelDocsPrice[id])])].filter(id=>!disabledSet.has(id));

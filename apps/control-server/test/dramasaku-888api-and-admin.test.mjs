@@ -967,6 +967,7 @@ test('888API seedance2.5-720p-jm (Seedance 720p JM): E2E POST /v1/videos -> GET 
 
   assert.equal((await admin.call('/api/health')).data.paidCallsEnabled,true);
   const liveStatus=(await admin.call('/api/video/status')).data;
+  assert.equal(liveStatus.serialVideoSubmit,true);
   assert.deepEqual(liveStatus.availableModels.sort(),[HAPPYWAN_888API_ID,SEEDANCE_JM_888API_ID].sort());
   assert.equal(liveStatus.paidBlockReasonByProvider.hubmodel,'HUBMODEL_WALLET_UNVERIFIED');
   assert.equal(liveStatus.pricingStatusByModel[SEEDANCE_JM_888API_ID],'ready');
@@ -1220,4 +1221,55 @@ test('team staging recovery is admin-only, needs provider evidence, and never su
  assert.equal((await admin.call(path)).data.jobs.length,0);
  assert.deepEqual((await admin.call('/api/team-budget')).data,before);
  assert.equal(posts,0);
+});
+
+test('888API staging serializes create ACKs, not renders; reserves timeout, respects corrected funds and 429',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ds-jm-concurrent-'));
+ const keyPool=createEncryptedKeyPools({file:join(root,'keys.enc'),key:randomBytes(32).toString('base64')});
+ await keyPool.add({provider:'888api',group:'video',label:'JM',secret:'mock-jm-parallel-key'});
+ let budget=1500,gateAck,active=0,peak=0;
+ const seen=[];
+ const firstAck=new Promise(r=>gateAck=r);
+ const catalog=async()=>Response.json({data:[{id:SEEDANCE_JM_888API_ID}]});
+ const e=createVideoEngine({root:join(root,'video'),keyPool,managed:true,enabled:true,capabilityVerified:true,teamPilot:{},
+  staging888Models:[SEEDANCE_JM_888API_ID],staging888Budget:()=>budget,catalogFetch:catalog,
+  priceVideo:()=>({unitPrice:'0.33',blockSize:1,basis:'per-second'}),
+  channelFetch:async(url,opts)=>{
+   if(opts.method!=='POST')return catalog();
+   const prompt=JSON.parse(opts.body).prompt;
+   seen.push(prompt);peak=Math.max(peak,++active);
+   try{
+    if(prompt==='shot-A'){await firstAck;throw Object.assign(new Error('timeout'),{name:'TimeoutError'});}
+    if(prompt==='shot-C')return Response.json({error:{code:'busy'}},{status:429,headers:{'Retry-After':'120'}});
+    return Response.json({id:'task_mock_'+prompt});
+   }finally{active--;}
+  }});
+ await e.init();
+ t.after(async()=>{gateAck();await e.close();await rm(root,{recursive:true,force:true});});
+ const req=(prompt,n)=>({input:{model:SEEDANCE_JM_888API_ID,mode:'text_to_video',prompt,duration:5,ratio:'9:16',resolution:'720p',assets:[]},consent:'I_ACCEPT_PROVIDER_CHARGES',actionId:'test-stg-parallel-'+n});
+ const a=await e.submit(req('shot-A',1));
+ const b=await e.submit(req('shot-B',2));
+ assert.equal((await e.submit(req('shot-A',7))).id,a.id);
+ assert.equal(e.staging888AvailableCents(),1170);
+ const run=e.pump();
+ for(let i=0;i<100&&!seen.length;i++)await new Promise(r=>setTimeout(r,5));
+ assert.deepEqual(seen,['shot-A']);
+ await e.pump();
+ assert.deepEqual(seen,['shot-A']);
+ gateAck();await run;
+ assert.equal(peak,1);
+ assert.deepEqual(seen,['shot-A','shot-B']);
+ assert.equal(e.job(a.id).status,'submission_unknown');
+ assert.equal(e.job(b.id).status,'submitted');
+ assert.equal(e.staging888AvailableCents(),1170);
+ const c=await e.submit(req('shot-C',3));
+ const d=await e.submit(req('shot-D',4));
+ budget=400;await e.pump();
+ assert.equal(e.job(c.id).dispatchBlock,'budget');
+ assert.deepEqual(seen,['shot-A','shot-B']);
+ budget=1500;await e.pump();
+ assert.deepEqual(seen,['shot-A','shot-B','shot-C']);
+ assert.equal(e.job(c.id).status,'submission_unknown');
+ assert.equal(e.job(d.id).dispatchBlock,'provider_busy');
+ await e.pump();assert.deepEqual(seen,['shot-A','shot-B','shot-C']);
 });

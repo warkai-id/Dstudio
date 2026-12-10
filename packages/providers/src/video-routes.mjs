@@ -507,6 +507,7 @@ export function channelAdapter(provider, secret, fetchImpl, options = {}) {
         const e = videoError("VIDEO_SUBMISSION_UNKNOWN", res.ok ? 502 : res.status);
         e.definitelyNotAccepted = false;
         e.feedback = feedbackCode(data, res.status);
+        if(res.status===429)e.retryMs=retryDelay(res.headers);
         throw e;
       }
       taskPath(id);

@@ -52,7 +52,16 @@ async function channelCatalog(key,fresh=false){
  // memakai jangkar yang sama untuk arsip ulang). Setelah itu file MP4
  // dihapus sweeper dan job berstatus 'expired'.
  const resultExpiresAt=j=>{if(j.status!=='ready')return null;const t=Date.parse(j.updatedAt||'');return Number.isFinite(t)?new Date(t+RESULT_TTL_MS).toISOString():null;};
- const pub=j=>({id:j.id,provider:providerOf(j),ownerId:ownerOf(j),progress:j.progress??null,downloadActive:transfers.has(j.id),downloadBytes:j.downloadBytes??0,downloadTotalBytes:j.downloadTotalBytes??null,stageLabel:j.status==='download_pending'?'render_completed_downloading':j.status==='ready'?'media_ready':j.status,httpStatus:j.httpStatus??null,feedback:j.feedback??j.pollError??null,sentAt:j.sentAt??null,...queueInfo(j,jobs,control.routes[providerOf(j)]),source:j.source||'local_generation',model:j.model,mode:j.mode||null,...(j.inputSummary?{inputSummary:j.inputSummary}:{}),createdAt:j.createdAt,updatedAt:j.updatedAt,expiresAt:resultExpiresAt(j),status:sending.has(j.id)?'sending':j.status,providerTaskId:j.providerTaskId||null,mediaSha256:j.mediaSha256||null,mediaBytes:j.mediaBytes||null,mediaDuration:j.mediaDuration||null,assetId:j.assetId&&resolveAsset(j.assetId)?j.assetId:null,assetError:j.assetError||null,previewError:j.previewError??null,errorCode:j.errorCode||null,resultHost:j.resultHost||null,needsSettlement:j.needsSettlement===true,settleError:j.settleError||null});
+ const stagingJobs=()=>jobs.filter(j=>j.teamBudgetMode&&providerOf(j)==='888api');
+ const stagingDispatchBlock=(j,teamJobs=stagingJobs())=>{
+  if(teamJobs.some(x=>(x.submitCooldownUntil??0)>Date.now()))return 'provider_busy';
+  const committed=teamJobs.filter(x=>x.status!=='waiting'&&(openJob(x)||(x.status==='ready'&&!x.settledAt)))
+   .reduce((sum,x)=>sum+(x.stagingReservedCents??Infinity),0);
+  if(!Number.isSafeInteger(j.stagingReservedCents)||j.stagingReservedCents<=0||
+     committed+j.stagingReservedCents>(staging888Budget?.()??0))return 'budget';
+  return null;
+ };
+ const pub=j=>({id:j.id,provider:providerOf(j),ownerId:ownerOf(j),progress:j.progress??null,downloadActive:transfers.has(j.id),downloadBytes:j.downloadBytes??0,downloadTotalBytes:j.downloadTotalBytes??null,stageLabel:j.status==='download_pending'?'render_completed_downloading':j.status==='ready'?'media_ready':j.status,httpStatus:j.httpStatus??null,feedback:j.feedback??j.pollError??null,sentAt:j.sentAt??null,...(j.teamBudgetMode&&staging888Models&&j.status==='waiting'?{position:stagingJobs().filter(x=>x.status==='waiting').indexOf(j)+1,etaSeconds:null,routePaused:false,dispatchBlock:stagingDispatchBlock(j)}:queueInfo(j,jobs,control.routes[providerOf(j)])),source:j.source||'local_generation',model:j.model,mode:j.mode||null,...(j.inputSummary?{inputSummary:j.inputSummary}:{}),createdAt:j.createdAt,updatedAt:j.updatedAt,expiresAt:resultExpiresAt(j),status:sending.has(j.id)?'sending':j.status,providerTaskId:j.providerTaskId||null,mediaSha256:j.mediaSha256||null,mediaBytes:j.mediaBytes||null,mediaDuration:j.mediaDuration||null,assetId:j.assetId&&resolveAsset(j.assetId)?j.assetId:null,assetError:j.assetError||null,previewError:j.previewError??null,errorCode:j.errorCode||null,resultHost:j.resultHost||null,needsSettlement:j.needsSettlement===true,settleError:j.settleError||null});
  const ready=()=>{if(!initialized)throw bad('VIDEO_NOT_INITIALIZED',503);};
  const find=id=>{if(!jobId.test(id||''))throw bad('VIDEO_JOB_NOT_FOUND',404);const j=jobs.find(x=>x.id===id);if(!j)throw bad('VIDEO_JOB_NOT_FOUND',404);return j;};
  async function save(){if(ledger){ledger.write(jobs,{control,revision});return;}const tmp=join(folder,`.video-${randomBytes(8).toString('hex')}.tmp`);await writeFile(tmp,JSON.stringify({version:1,jobs,control,revision}),{flag:'wx',mode:0o600});await rename(tmp,index);}
@@ -253,6 +262,8 @@ async function channelCatalog(key,fresh=false){
     if(creditLedger||j.teamPaidPilot){j.ledgerReleasePending=true;shouldReleaseLedger=true;}
    }else{
     j.errorCode='VIDEO_SUBMISSION_UNKNOWN';j.feedback=e.feedback??null;j.httpStatus=status;
+    if(j.teamBudgetMode&&staging888Models&&status===429)
+     j.submitCooldownUntil=Date.now()+Math.max(60_000,Number.isFinite(e.retryMs)?e.retryMs:0);
    }
   }finally{sending.delete(j.id);}
   // Persist terminal decision BEFORE releasing ledger so crash between steps recovers idempotently.
@@ -455,13 +466,22 @@ async function channelCatalog(key,fresh=false){
    if(!managed||closing||!enabled)return;
    const active=[];
    for(const id of jobs.filter(x=>x.status==='waiting').map(j=>j.id)){
+    let stagingDispatch;
     await serial(async()=>{
      if(closing)return;
-     const j=find(id),route=control.routes[providerOf(j)];
-     if(j.status!=='waiting'||(teamPilot&&!j.teamPaidPilot&&!j.teamBudgetMode)||(!j.teamPaidPilot&&!j.teamBudgetMode&&!route.enabled)||jobs.filter(x=>providerOf(x)===providerOf(j)&&usesSlot(x)).length>=route.limit)return;
+     const j=find(id),provider=providerOf(j),route=control.routes[provider];
+     if(j.status!=='waiting'||(teamPilot&&!j.teamPaidPilot&&!j.teamBudgetMode)||(!j.teamPaidPilot&&!j.teamBudgetMode&&!route.enabled))return;
+     const stagingDispatchOnly=Boolean(staging888Models&&provider==='888api'&&j.teamBudgetMode);
+     if(stagingDispatchOnly){
+      const teamJobs=stagingJobs();
+      // Serialize POSTs, not renders. A timed-out POST remains reserved but is never sent again.
+      if(teamJobs.find(x=>x.status==='waiting')?.id!==id||teamJobs.some(x=>sending.has(x.id))||stagingDispatchBlock(j,teamJobs))return;
+     }else if(jobs.filter(x=>providerOf(x)===provider&&usesSlot(x)).length>=route.limit)return;
      const send=await claim(j);if(!send)return;
-     const work=send().finally(()=>outbound.delete(work));outbound.add(work);active.push(work);
+     const work=send().finally(()=>outbound.delete(work));outbound.add(work);
+     if(stagingDispatchOnly)stagingDispatch=work;else active.push(work);
     });
+    if(stagingDispatch)await stagingDispatch;
    }
    await Promise.all(active);
   },
@@ -511,6 +531,9 @@ async function channelCatalog(key,fresh=false){
     let stagingReservedCents=null;
     if(staging888Models){
      if(provider!=='888api'||!staging888Models.includes(plan.model))throw bad('VIDEO_MODEL_NOT_AVAILABLE',409);
+     const duplicate=jobs.find(j=>j.teamBudgetMode&&providerOf(j)==='888api'&&ownerOf(j)===ownerId&&j.projectId===projectId&&openJob(j)
+      &&(j.requestHash===plan.requestHash||j.intentHash===intentHash));
+     if(duplicate)return pub(duplicate);
      const price=snapshotPrice(provider,plan.model);
      stagingReservedCents=Math.round(Number(price?.unitPrice)*100*(price?.basis==='per-submit'?1:plan.input.duration));
      if(!Number.isSafeInteger(stagingReservedCents)||stagingReservedCents<=0||stagingReservedCents>this.staging888AvailableCents())throw bad('PILOT_BUDGET_REQUIRED',409);
