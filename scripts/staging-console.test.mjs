@@ -274,7 +274,7 @@ test('Staging entrypoint (Coolify): exact 5-model readiness (Route 3, Seedance S
   });
   vm.runInContext(uiSlice,ctx);
   ctx.sdSyncFormats(status);
-  return {choices:options['sd-model']||[],catalogModels:ctx.sdCatalog.models,estimate:(model,res,sec)=>ctx.sdCatalogPriceEstimate(model,res,sec)};
+  return {choices:options['sd-model']||[],catalogModels:ctx.sdCatalog.models,prices:(models,state)=>ctx.sdComparisonPrices(models,state),estimate:(model,res,sec)=>ctx.sdCatalogPriceEstimate(model,res,sec)};
  }
 
  const inst=await startStagingConsole({env,keyTestFetchImpl});
@@ -346,6 +346,8 @@ test('Staging entrypoint (Coolify): exact 5-model readiness (Route 3, Seedance S
   assert.equal(ui5.estimate(byId(JM_ID),'720p',4),'Perkiraan biaya: Rp3.619 untuk 4 detik');
   assert.equal(ui5.estimate(byId(JM_ID),'720p',5),'Perkiraan biaya: Rp4.524 untuk 5 detik');
   assert.equal(ui5.estimate(byId(JM_ID),'720p',30),'Perkiraan biaya: Rp27.146 untuk 30 detik');
+  const prices=state=>JSON.parse(JSON.stringify(ui5.prices([byId(JM_ID),byId(HT_ID)],{[JM_ID]:state})));
+  for(const state of ['ready','waiting','off'])assert.deepEqual(prices(state),[{label:'Seedance 720p JM',state,minDuration:4,maxDuration:30,minRp:3619,maxRp:27146}]);
 
   // Paid control reports BOTH 888API (2 models) & HT catalog presence read-only without enabling paid dispatch
   const paidCtrl=await httpCall({port,path:'/api/hubmodel/paid-control',host:PUBLIC_HOST,cookie:adminCookie});

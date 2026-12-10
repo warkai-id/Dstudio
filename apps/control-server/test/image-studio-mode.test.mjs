@@ -27,8 +27,8 @@ test('Studio Gambar UI: default shows prompt, references, model/ratio/resolution
  assert.match(proBlock,/id="image-shot"/);
  assert.match(proBlock,/id="image-direction"/);
 
- // Single status line, no fabricated Rp548 price, Generate AI button disabled by default.
- assert.doesNotMatch(imgSection,/Rp548/);
+ // Price is an explicitly variable minimum in Info Harga, not the price charged.
+ assert.match(imgSection,/Info Harga<\/summary>[^]*?mulai sekitar Rp548 per gambar\. Biaya akhir mengikuti ukuran dan kualitas\. Ini bukan tarif tetap\./);
  assert.match(imgSection,/<button[^>]+id="image-generate-ai"[^>]+disabled>Hasilkan Gambar AI<\/button>/);
  assert.match(imgSection,/Hasil gambar tampil selama 60 menit\. Hasil tersimpan dapat dilihat di Aset \(72 jam\)\./);
 });

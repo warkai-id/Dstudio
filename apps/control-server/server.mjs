@@ -879,7 +879,17 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
    if(req.method==='POST'&&p==='/api/project-package/preview')return send(200,packages.preview(await readJson(95_000_000)));
    if(req.method==='POST'&&p==='/api/project-package/import'){const input=await readJson(95_000_000);return send(200,await edit(()=>packages.import(input)));}
    if(req.method==='GET'&&p==='/api/studio/status'){const img=await studioCapabilities.status({service:'image'}).catch(()=>null);return send(200,{version:'0.8.0',mode:'local_internal',tools:await localTools(),paidVideoEnabled:videoEnabled&&videoCapabilityVerified,paidTtsEnabled:false,paidImageEnabled:!!(!internalTeam&&img&&img.configured&&img.state==='connected'&&img.models.length),readOnlyVideo:readOnlyEnabled,modelCount:videoCatalog().models.length,sharing:'portable_package',maxPackageMediaBytes:64*1024*1024,multiUser:false});}
-   if(req.method==='GET'&&p==='/api/video/status')return send(200,await videoStatus(null,!isAdmin));
+   if(req.method==='GET'&&p==='/api/video/status'){
+    const state=await videoStatus(null,!isAdmin), policy=videoEngine.control();
+    const ready=new Set(state.availableModels??[]);
+    const pricingStatusByModel=Object.fromEntries(profiles.filter(m=>priceEntryFor(m.id)&&!retiredVideoModels.has(m.id)).map(m=>{
+     const route=policy.routes.find(r=>r.id===m.provider);
+     const off=route?.models?.[m.id]?.enabled===false||route?.modelList?.some(x=>x.id===m.id&&x.enabled===false);
+     const enabled=(m.provider==='888api'&&paid888Configured&&staging888Models.includes(m.id))||Boolean(route?.enabled&&(policy.mode==='auto'||policy.manual===route.id));
+     return [m.id,off?'off':ready.has(m.id)?'ready':enabled?'waiting':'off'];
+    }));
+    return send(200,{...state,pricingStatusByModel});
+   }
    if(req.method==='POST'&&p==='/api/video/import')return send(201,{job:await videoEngine.importTask(await readJson(3000),await currentProject())});
    if(req.method==='POST'&&p==='/api/video/submit'){const body=await readJson(100000);await inspectInput(body?.input);return send(201,{job:await videoEngine.submit(body,await currentProject())});}
    if(req.method==='POST'&&/^\/api\/video\/jobs\/[a-f0-9]{24}\/check$/.test(p))return send(200,{job:managedVideo?videoEngine.job(p.split('/')[4]):await videoEngine.check(p.split('/')[4])});

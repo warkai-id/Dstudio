@@ -347,6 +347,29 @@ function sdCatalogPriceEstimate(model,resolution,seconds){
  const t=typeof videoText==='function'?videoText:(id)=>id;
  return t(`Perkiraan biaya: Rp${rp.toLocaleString('id-ID')} untuk ${sec} detik`,`Estimated cost: Rp${rp.toLocaleString('en-US')} for ${sec} seconds`);
 }
+function sdComparisonPrices(models,statusByModel={}){
+ return models.flatMap(model=>{
+  const entry=SD_ESTIMATE_RATES[model.id];
+  if(!entry||entry.candidateOnly)return [];
+  const rate=entry.tiers['720p'];
+  if(rate==null)return [];
+  const estimate=seconds=>Math.round(Number((rate*seconds).toFixed(2))*SD_ESTIMATE_IDR_PER_CNY);
+  return [{label:model.label,state:statusByModel[model.id]??null,minDuration:entry.minDuration,maxDuration:entry.maxDuration,minRp:estimate(entry.minDuration),maxRp:estimate(entry.maxDuration)}];
+ });
+}
+function sdPaintComparisonPrices(){
+ const list=$('sd-price-info-list');
+ if(!list)return;
+ const rows=sdComparisonPrices(sdCatalog?.models??[],sdLiveConfiguration?.pricingStatusByModel);
+ const en=window.DramasakuLang?.language==='en';
+ const rp=n=>'Rp'+n.toLocaleString(en?'en-US':'id-ID');
+ list.replaceChildren(...rows.map(row=>{
+  const item=document.createElement('li');
+  const state=row.state==='ready'?(en?'Ready':'Siap'):row.state==='waiting'?(en?'On · not ready':'Aktif · belum siap'):row.state==='off'?'Off':'';
+  item.textContent=`${row.label} · ${row.minDuration}–${row.maxDuration} ${en?'s':'dtk'} · ${rp(row.minRp)}–${rp(row.maxRp)}${state?' · '+state:''}`;
+  return item;
+ }));
+}
 function sdUpdateEstimateDisplay(){
  const model=sdCurrent();if(!model)return;
  const slider=$('sd-duration'),sourceDuration=model.minDuration===-1;
@@ -685,8 +708,10 @@ function sdLiveError(error){
  const codes={VIDEO_REFERENCE_IMAGE_DIMENSIONS:'Hubmodel menolak dimensi gambar referensi. Periksa lebar, tinggi, dan jumlah piksel tiap @image sesuai model; Hubmodel tidak selalu menyebut file yang ditolak.',VIDEO_NO_ACTIVE_KEY:'Tidak ada kunci Hubmodel yang aktif.',VIDEO_VIDEO_DISABLED:'Video belum diaktifkan. Jalankan konsol dengan STUDIO_OFFLINE=0.',VIDEO_MODEL_PROFILE_UNVERIFIED:'Model Hubmodel belum dikonfirmasi.',VIDEO_POLL_UNAVAILABLE:'Status Hubmodel tidak dapat dibaca. Cek Task ID dan akses akun; jangan generate ulang.',VIDEO_RESULT_HOST_NOT_APPROVED:'Hasil Hubmodel tersedia, tetapi alamat unduhan belum disetujui.'};
  return codes[error]||error;
 }
+document.addEventListener('change',event=>{if(event.target?.id==='language-switch')queueMicrotask(sdPaintComparisonPrices);});
 async function sdLoad(){
  sdCatalog=await api('/api/video/catalog');
+ sdPaintComparisonPrices();
  $('sd-live').disabled=true;
  sdOptions('sd-model',sdCatalog.models,sdCatalog.models[0].id);
  sdOptions('sd-mode',sdCatalog.modes,'text_to_video');
@@ -829,6 +854,7 @@ function sdShowPlayer(job){
 const sdKnownReadyJobs=new Set();
 async function sdRenderLiveJobs({selectAvailableModel=false}={}){
  const data=await sdLiveStatus(),previous=sdLiveConfiguration;sdLiveConfiguration=data;
+ sdPaintComparisonPrices();
  if(selectAvailableModel||!previous||sdFormatSignature(data)!==sdFormatSignature(previous))sdSyncFormats(data);
  mountVideoGatePanel();videoGatePanel?.refresh();sdApplyLiveButton();
  const account=$('sd-import-account'),selected=account.value;account.replaceChildren();
@@ -897,11 +923,11 @@ const pageMeta={
  'team-dashboard':['Dashboard Admin','Hubmodel & 888API · Kontrol model, saldo terpisah, dan kesiapan Studio.'],
  'credentials':['Pengaturan Kunci API','Kelola layanan AI untuk tim.'],
  'provider-credit':['Provider & Kredit','Route, kartu provider, dan rekonsiliasi.'],
- 'engine-readiness':['Kesiapan Engine','Status gerbang generate untuk semua jalur.'],
+ 'engine-readiness':['Kesiapan Produksi','Cek model, anggaran, dan perlengkapan sebelum membuat video.'],
  'audit':['Status Studio','Lihat fitur yang siap digunakan.'],
  'assets':['Aset','Kelola media lokal untuk produksi.'],
  'team-password':['Ganti Password','Kelola password tim pada perangkat ini.'],
- 'help':['Panduan & Ketentuan','Pelajari cara menggunakan Dramasaku.']
+ 'help':['Panduan & Ketentuan','Panduan produksi video dan gambar untuk tim Dramasaku.']
 };
 const DISABLED_STUDIOS=new Set(['motion-studio','voice-studio','film-studio']);
 function navigate(view){

@@ -489,6 +489,10 @@
           $("image-status").textContent = "Siap membuat gambar.";
         }
       }
+      const priceState=$("image-price-status");
+      if(priceState)priceState.textContent=status.liveAvailable&&modelAvailable()
+        ? videoText("Siap","Ready")
+        : status.configured?videoText("Aktif · belum siap","On · not ready"):"Off";
       if ($("image-engine-status")) {
         $("image-engine-status").textContent = status.liveAvailable && modelAvailable()
           ? "Siap membuat gambar."

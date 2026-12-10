@@ -71,7 +71,7 @@ for (const [id, en] of pairs) {
 }
 
 // Pasangan baru Tugas 6: 12 fund-form + 7 lot-form + 1 tombol settle + 2 Top-up.
-// Pasangan baru redesain sidebar: 4 (Kesiapan Engine).
+// Pasangan baru redesain sidebar: 4 (Kesiapan Produksi).
 const NEW_PAIRS = [
   ['Penerima', 'Recipient'],
   ['Jenis transaksi', 'Transaction type'],
@@ -95,10 +95,10 @@ const NEW_PAIRS = [
   ['Verifikasi biaya', 'Verify cost'],
   ['Top-up otomatis: Nyala', 'Auto top-up: On'],
   ['Top-up otomatis: Mati', 'Auto top-up: Off'],
-  // Redesain sidebar (Kesiapan Engine).
-  ['◈  Kesiapan Engine', '◈  Engine Readiness'],
-  ['Kesiapan Engine', 'Engine Readiness'],
-  ['Status gerbang generate untuk semua jalur.', 'Gate status for all paths.'],
+  // Redesain sidebar (Kesiapan Produksi).
+  ['◈  Kesiapan Produksi', '◈  Production readiness'],
+  ['Kesiapan Produksi', 'Production readiness'],
+  ['Cek model, anggaran, dan perlengkapan sebelum membuat video.', 'Check your model, budget, and inputs before generating a video.'],
   ['Memeriksa kesiapan…', 'Checking readiness…'],
 ];
 
@@ -131,12 +131,12 @@ const EXPECTED_COUNT = {
   // 'Top-up otomatis: Nyala/Mati' dibangun dengan konkatenasi di
   // provider-cards.mjs — literal lengkapnya tidak ada di sumber; lihat
   // asersi konstruksi di tes hitungan, bukan hitungan literal.
-  // Redesain sidebar (Kesiapan Engine): hitungan dari grep sebelum edit.
-  '◈  Kesiapan Engine': 1, // entri sidebar ui.html
+  // Redesain sidebar (Kesiapan Produksi): hitungan dari grep sebelum edit.
+  '◈  Kesiapan Produksi': 1, // entri sidebar ui.html
   // Entri sidebar (berawalan ◈) + h2 section + pageMeta app.js + substring
-  // videoText 'Lihat di Kesiapan Engine' (video-gate-panel.js).
-  'Kesiapan Engine': 4,
-  'Status gerbang generate untuk semua jalur.': 2, // hint section + subtitle pageMeta
+  // videoText 'Lihat di Kesiapan Produksi' (video-gate-panel.js).
+  'Kesiapan Produksi': 4,
+  'Cek model, anggaran, dan perlengkapan sebelum membuat video.': 2, // hint section + subtitle pageMeta
   'Memeriksa kesiapan…': 1, // teks awal ringkasan ui.html
 };
 
@@ -196,7 +196,7 @@ test('Tugas 6: label tabel spec butir 1–20 — pasangan ATAU videoText, bukan 
     ['Belum direview QC', ['internal.js']],
     ['Belum ada jalur yang diperiksa — buka Buat Video, Studio Gerak, atau Alur Produksi untuk memeriksa.', ['app.js']],
     ['Semua jalur siap.', ['app.js']],
-    ['Lihat di Kesiapan Engine', ['video-gate-panel.js']],
+    ['Lihat di Kesiapan Produksi', ['video-gate-panel.js']],
   ];
   for (const [id, files] of videoTextItems) {
     assert.ok(!pairById.has(id), `label ${id} punya videoText DAN pasangan — anti-duplikat dilanggar`);

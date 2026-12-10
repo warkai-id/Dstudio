@@ -42,7 +42,7 @@ function paintAssetLibrary(){
   card.append(preview,internalNode('strong',asset.name),internalNode('small',(asset.retention==='project_master'?'Master proyek · ':'')+'Hapus otomatis '+limit.toLocaleString()));
   if(asset.generatedJobId){
    const link=internalNode('a','Unduh MP4');link.href='/api/video/jobs/'+asset.generatedJobId+'/media?download=1';link.download=asset.name;
-   card.append(internalNode('small','Hasil generate Hubmodel'),link);
+   card.append(internalNode('small','Hasil Video'),link);
   }
   if(asset.kind!=='audio'||asset.mime==='audio/mpeg'){
    card.append(internalButton('Lampirkan ke video',async()=>{
@@ -259,6 +259,12 @@ function internalPaintHistory(){
   if((filter&&filter!==group)||!matches(label+' '+job.model+' '+(job.providerTaskId||'')))continue;
   const row=internalNode('div',undefined,'activity-item');row.append(internalNode('span',label));
   if(job.createdAt)row.append(internalNode('small',new Date(job.createdAt).toLocaleString()));
+  if(job.inputSummary){
+   const {promptChars,referenceCounts:{image,video,audio}}=job.inputSummary;
+   row.append(internalNode('small',videoText(
+    `Prompt ${promptChars} karakter · Referensi ${image} gambar, ${video} video, ${audio} audio`,
+    `Prompt ${promptChars} characters · References ${image} images, ${video} videos, ${audio} audio clips`)));
+  }
   if(group==='ready'&&!internalIsQcApproved(job.assetId))row.append(internalNode('span',videoText('Belum direview QC','Not QC-reviewed yet'),'qc-pending'));
   if(group==='ready'&&Date.parse(job.expiresAt)>Date.now()){
    const media=internalNode('a','Lihat hasil');media.href='/api/video/jobs/'+job.id+'/media';media.target='_blank';media.rel='noopener';row.append(media);

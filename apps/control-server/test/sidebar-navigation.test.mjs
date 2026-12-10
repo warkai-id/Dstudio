@@ -190,17 +190,18 @@ test('app.js dievaluasi: navigate("provider-credit") membuka halaman baru',()=>{
  assert.equal(els.get('page-title').textContent,'Provider & Kredit');
 });
 
-// Redesain panel (spec 3 Des 2026) — Tugas 1: shell sidebar "Kesiapan Engine".
+// Redesain panel (spec 3 Des 2026) — Tugas 1: shell sidebar "Kesiapan Produksi".
 // Grup nav ENGINE (paling bawah, setelah PENGATURAN) + entri + section +
 // pageMeta. Panel-nya di Tugas 2; status span + ringkasan di Tugas 3;
 // pasangan i18n di Tugas 5.
-test('Tugas 1: sidebar "Kesiapan Engine" dan pageMeta halaman baru',()=>{
- // Entri di grup ENGINE, setelah Status Sistem (entri terakhir PENGATURAN).
+test('Tugas 1: sidebar "Kesiapan Produksi" dan pageMeta halaman baru',()=>{
+ // Satu pintu kesiapan produksi; panel lama tidak muncul di sidebar.
  const audit=uiSrc.indexOf('data-view="audit"');
  const engine=uiSrc.indexOf('data-view="engine-readiness"');
- const group=uiSrc.indexOf('<div class="nav-group-label">ENGINE</div>');
- assert.ok(audit>-1&&group>audit&&engine>group);
- assert.match(uiSrc,/data-view="engine-readiness"[^>]*>◈  Kesiapan Engine<span class="gate-status" id="engine-readiness-status" hidden><\/span><\/a>/);
+ const group=uiSrc.indexOf('<div class="nav-group-label">PRODUKSI</div>');
+ assert.equal(audit,-1);
+ assert.ok(group>-1&&engine>group);
+ assert.match(uiSrc,/data-view="engine-readiness"[^>]*>◈  Kesiapan Produksi<span class="gate-status" id="engine-readiness-status" hidden><\/span><\/a>/);
  // Halaman baru: section view + ringkasan + tiga kontainer panel kosong.
  assert.match(uiSrc,/<section class="panel view-section" id="engine-readiness">/);
  assert.match(uiSrc,/<p id="engine-readiness-summary" role="status">Memeriksa kesiapan…<\/p>/);
@@ -208,7 +209,7 @@ test('Tugas 1: sidebar "Kesiapan Engine" dan pageMeta halaman baru',()=>{
  assert.match(uiSrc,/<div id="engine-gate-motion" class="panel-inner"><\/div>/);
  assert.match(uiSrc,/<div id="engine-gate-workflow" class="panel-inner"><\/div>/);
  // pageMeta: judul halaman dari navigate().
- assert.match(appSrc,/'engine-readiness':\['Kesiapan Engine','Status gerbang generate untuk semua jalur\.'\]/);
+ assert.match(appSrc,/'engine-readiness':\['Kesiapan Produksi','Cek model, anggaran, dan perlengkapan sebelum membuat video\.'\]/);
 });
 
 test('app.js dievaluasi: navigate("engine-readiness") membuka halaman baru',()=>{
@@ -218,7 +219,7 @@ test('app.js dievaluasi: navigate("engine-readiness") membuka halaman baru',()=>
  for(const fn of winListeners.hashchange)fn();
  assert.equal(sectionById(sections,'engine-readiness').classList.contains('is-active'),true);
  assert.equal(sectionById(sections,'audit').classList.contains('is-active'),false);
- assert.equal(els.get('page-title').textContent,'Kesiapan Engine');
+ assert.equal(els.get('page-title').textContent,'Kesiapan Produksi');
 });
 
 // Redesain panel (spec 3 Des 2026) — Tugas 3: agregator status Kesiapan
@@ -268,4 +269,13 @@ test('Tugas 3: agregator dipanggil dari onBlockedChange ketiga jalur + navigate(
  assert.match(app,/dramasakuVideoGatePanel\.panels/,'agregator membaca registry modul panel');
  assert.match(motion,/window\.dramasakuEngineReadinessUpdate\(\)/,'Gerak memanggil agregator (guard)');
  assert.match(workflow,/window\.dramasakuEngineReadinessUpdate\(\)/,'workflow memanggil agregator (guard)');
+});
+
+test('Panduan produksi memakai alur Video, Gambar, dan satu job',()=>{
+ const help=uiSrc.slice(uiSrc.indexOf('id="help"')).split('</section>')[0];
+ assert.match(help,/Membuat video/);
+ assert.match(help,/Membuat gambar/);
+ assert.match(help,/jangan klik Generate lagi/);
+ assert.match(help,/72 jam/);
+ assert.doesNotMatch(help,/Uji Mode Lokal|Studio Film|Storyboard|Periksa Status Lokal/);
 });

@@ -959,6 +959,9 @@ test('888API seedance2.5-720p-jm (Seedance 720p JM): E2E POST /v1/videos -> GET 
   assert.equal(tested.status, 200);
   assert.deepEqual(tested.data.matchingVideoModels.sort(), [HAPPYWAN_888API_ID, SEEDANCE_JM_888API_ID].sort());
 
+  const beforeAllocation=(await admin.call('/api/video/status')).data;
+  assert.equal(beforeAllocation.pricingStatusByModel[SEEDANCE_JM_888API_ID],'waiting');
+  assert.ok(!beforeAllocation.availableModels.includes(SEEDANCE_JM_888API_ID));
   // Allocate Rp 50.000 ONLY on 888API (Hubmodel stays Rp 0)
   assert.equal((await admin.call('/api/team-budget/allocate', 'POST', { provider: '888api', amountIdr: 50000, reason: 'Alokasi tes Seedance 720p JM' })).status, 200);
 
@@ -966,6 +969,7 @@ test('888API seedance2.5-720p-jm (Seedance 720p JM): E2E POST /v1/videos -> GET 
   const liveStatus=(await admin.call('/api/video/status')).data;
   assert.deepEqual(liveStatus.availableModels.sort(),[HAPPYWAN_888API_ID,SEEDANCE_JM_888API_ID].sort());
   assert.equal(liveStatus.paidBlockReasonByProvider.hubmodel,'HUBMODEL_WALLET_UNVERIFIED');
+  assert.equal(liveStatus.pricingStatusByModel[SEEDANCE_JM_888API_ID],'ready');
   const hubTry=await admin.call('/api/video/preview','POST',{model:'seedance2.5-S（全参考）',prompt:'Not authorized by staging 888API'});
   assert.equal(hubTry.status,409);
   assert.equal(postCalls,0);
@@ -1013,6 +1017,9 @@ test('888API seedance2.5-720p-jm (Seedance 720p JM): E2E POST /v1/videos -> GET 
     expectedRequestHash: prev.data.requestHash,
   });
   assert.equal(sub.status, 201, JSON.stringify(sub.data));
+  assert.deepEqual(sub.data.job.inputSummary,{promptChars:15000,referenceCounts:{image:0,video:1,audio:0}});
+  const jobJson=JSON.stringify(sub.data.job);
+  assert.doesNotMatch(jobJson,/Ikuti gerakan kamera|cdn888\.example\.com|jm-ref\.mp4/);
   const secondInput={...input,prompt:prompt15000.slice(0,-1)+'k'};
   const secondPreview=await admin.call('/api/video/preview','POST',secondInput);
   assert.equal(secondPreview.status,200);

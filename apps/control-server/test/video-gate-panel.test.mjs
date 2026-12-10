@@ -274,10 +274,10 @@ test('5.3 wiring statis: ketiga jalur memanggil komponen panel yang sama',async(
   const ui=await readFile(new URL('../ui.html',import.meta.url),'utf8');
   const panel=await readFile(new URL('../video-gate-panel.js',import.meta.url),'utf8');
   assert.match(app,/mountVideoGatePanel\(\)/,'Buat Video memasang panel');
-  assert.match(ui,/id="engine-gate-video"/,'ui.html punya kontainer Buat Video di sidebar Kesiapan Engine');
+  assert.match(ui,/id="engine-gate-video"/,'ui.html punya kontainer Buat Video di sidebar Kesiapan Produksi');
   assert.match(motion,/mountMotionGatePanel\(\)/,'Gerak memasang panel di paint()');
   assert.match(motion,/preview: \(\) =>\s*api\("\/api\/motion\/preview"/,'Gerak memakai /api/motion/preview');
-  assert.match(ui,/id="engine-gate-motion"/,'ui.html punya kontainer Gerak di sidebar Kesiapan Engine');
+  assert.match(ui,/id="engine-gate-motion"/,'ui.html punya kontainer Gerak di sidebar Kesiapan Produksi');
   assert.match(workflow,/q\("#engine-gate-workflow"\)/,'workflow memasang panel ke kontainer sidebar');
   assert.match(workflow,/dramasakuVideoGatePanel\.create/,'workflow membuat panel dari modul yang sama');
   assert.match(workflow,/wfGateBlocked \|\| !record\.approvalValid/,'blokir panel dilipat ke tombol wf-send');
@@ -320,9 +320,9 @@ test('redesain sidebar Tugas 4: satu peringatan krusial di studio (alasan pertam
   assert.equal(warning.hidden,false,'cek gagal -> peringatan tampil');
   assert.match(warning.children[0],/Prompt wajib diisi/,'alasan gagal pertama tampil');
   const link=warning.children[1];
-  assert.equal(link.tagName,'A','tautan ke Kesiapan Engine');
-  assert.equal(link.href,'#engine-readiness','tautan menuju halaman Kesiapan Engine');
-  assert.equal(link.textContent,'Lihat di Kesiapan Engine');
+  assert.equal(link.tagName,'A','tautan ke Kesiapan Produksi');
+  assert.equal(link.href,'#engine-readiness','tautan menuju halaman Kesiapan Produksi');
+  assert.equal(link.textContent,'Lihat di Kesiapan Produksi');
   assert.equal(button.disabled,true,'tombol tetap terkunci saat ada peringatan');
   // Perbaiki input: semua lolos -> peringatan hilang + tombol enabled.
   input={...GOOD_INPUT};

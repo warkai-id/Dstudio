@@ -334,8 +334,13 @@
     if(firstFail){
      const a=document.createElement('a');
      a.href='#engine-readiness';
-     a.textContent=txt('Lihat di Kesiapan Engine','See in Engine Readiness');
-     warning.replaceChildren(firstFail.reason+' ',a);
+     a.textContent=txt('Lihat di Kesiapan Produksi','See production readiness');
+     const member=document.body?.dataset.role==='member';
+     const reason=member&&['session','key','route'].includes(firstFail.id)
+      ?txt('Model ini belum bisa digunakan. Estimasi biaya tetap bisa dilihat.','This model is currently unavailable. Estimated prices are still visible.')
+      :firstFail.reason;
+     if(member&&reason!==firstFail.reason)warning.replaceChildren(reason);
+     else warning.replaceChildren(reason+' ',a);
      warning.hidden=false;
     }else{
      warning.replaceChildren();
@@ -429,8 +434,10 @@
    loadData();
   }
   function destroy(){
+   document.removeEventListener?.('dramasaku:language',recompute);
    if(state.previewTimer){clearTimeout(state.previewTimer);state.previewTimer=null;}
   }
+  document.addEventListener?.('dramasaku:language',recompute);
   build(options.getContainer());
   // Evaluasi pertama saat dipasang: panel langsung menampilkan status
   // gerbang (bukan kosong) dan lencana header terisi.
