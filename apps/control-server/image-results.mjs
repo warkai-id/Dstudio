@@ -57,6 +57,25 @@ export function createImageResults({root,saveAsset,settle,loadMedia,onRecoveryIs
    await put({...record,receipt,state:'result_received',updatedAt:new Date().toISOString()});
   }),
   tryRecover:id=>serial(async()=>recover(await get(id))),
+  recoverVerifiedPng:(id,{bytes,evidenceRef,chargedMicros})=>serial(async()=>{
+   const record=await get(id);
+   if(record.state==='ready'&&record.verifiedArtifactTask===evidenceRef)return publicJob(record);
+   if(!record.provider||record.state!=='result_received'||record.costMicros!==chargedMicros)
+    throw failure('IMAGE_RECOVERY_CONFIRMATION_MISMATCH');
+   if(!/^[A-Za-z0-9_.:-]{6,120}$/.test(evidenceRef)||!Buffer.isBuffer(bytes)||bytes.length<64||bytes.length>20*1024*1024||
+    !bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))||
+    !bytes.subarray(12,16).equals(Buffer.from('IHDR'))||!bytes.subarray(-8,-4).equals(Buffer.from('IEND')))
+    throw failure('IMAGE_RECOVERY_EVIDENCE_INVALID');
+   if(record.verifiedArtifactTask&&record.verifiedArtifactTask!==evidenceRef)throw failure('IMAGE_RECOVERY_EVIDENCE_INVALID');
+   for(const name of await readdir(root)){
+    if(!/^[a-f0-9]{24}\.json$/.test(name)||name===id+'.json')continue;
+    if((await get(name.slice(0,24))).verifiedArtifactTask===evidenceRef)throw failure('IMAGE_RECOVERY_EVIDENCE_USED');
+   }
+   const next={...record,verifiedArtifactTask:evidenceRef,bytes:bytes.toString('base64'),sha256:digest(bytes),updatedAt:new Date().toISOString()};
+   delete next.receipt;
+   await put(next);
+   return recover(next);
+  }),
   teamHolds:()=>serial(async()=>{
    await mkdir(root,{recursive:true,mode:0o700});const rows=[];
    for(const name of await readdir(root)){

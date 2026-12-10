@@ -230,7 +230,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
    const existing=teamBudget.usageFor(record.id);
    if(existing&&(existing.provider!==record.provider||(existing.costMicros??existing.costCents*10000)!==record.costMicros))throw Error('IMAGE_SETTLEMENT_MISMATCH');
    if(!existing)teamBudget.recordUsage({provider:record.provider,jobId:record.id,
-    verifiedCostMicros:record.costMicros,evidenceRef:record.receipt?.requestId||('image-contract-'+record.id)});
+    verifiedCostMicros:record.costMicros,evidenceRef:record.verifiedArtifactTask||record.receipt?.requestId||('image-contract-'+record.id)});
    imageHolds.delete(record.id);
   },
  });
@@ -417,6 +417,17 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
      if(!req.headers['x-dramasaku-csrf']||denyKey(req.headers['x-dramasaku-csrf'],s.csrf))return fail(403,'CSRF_DENIED');
    }
    const isAdmin=(s.role||'admin')==='admin';
+   const imageRecovery=p.match(/^\/api\/admin\/image-recovery\/([a-f0-9]{24})$/);
+   if(imageRecovery&&req.method==='POST'){
+    if(!isAdmin)return fail(403,'ADMIN_REQUIRED');
+    if(!internalTeam||!imageProfile)return fail(404,'IMAGE_PROFILE_DISABLED');
+    const evidenceRef=req.headers['x-image-task-evidence'];
+    const chargedMicros=Number(req.headers['x-image-cost-micros']);
+    if(typeof evidenceRef!=='string'||!Number.isSafeInteger(chargedMicros)||chargedMicros<=0)
+     return fail(422,'IMAGE_RECOVERY_EVIDENCE_INVALID');
+    const bytes=await readBinary();
+    return await edit(async()=>send(200,await imageResults.recoverVerifiedPng(imageRecovery[1],{bytes,evidenceRef,chargedMicros})));
+   }
    if(p==='/api/admin/image-profile'){
     if(!isAdmin)return fail(403,'ADMIN_REQUIRED');
     if(!profileStore)return fail(404,'IMAGE_PROFILE_DISABLED');

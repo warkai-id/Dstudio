@@ -367,3 +367,24 @@ document.getElementById('private-image-profile-form')?.addEventListener('submit'
   status.textContent=err?.message==='IMAGE_JOBS_UNRESOLVED'?'Tunggu semua job Gambar selesai sebelum mengganti konfigurasi.':'Konfigurasi tidak tersimpan. Periksa file dan akses Admin.';
  }finally{button.disabled=false;}
 });
+
+document.getElementById('private-image-recovery-form')?.addEventListener('submit',async e=>{
+ e.preventDefault();
+ const form=e.currentTarget,fields=form.elements,status=document.getElementById('private-image-recovery-message');
+ const file=fields.artifact.files?.[0], cost=fields.cost.value.trim().replace(',','.');
+ if(!file||file.size>20*1024*1024||!/^\d{1,4}(?:\.\d{1,6})?$/.test(cost)){status.textContent='Periksa PNG asli dan biaya aktual.';return;}
+ const button=form.querySelector('button');button.disabled=true;
+ try{
+  const response=await fetch('/api/admin/image-recovery/'+fields.job.value,{
+   method:'POST',headers:{'content-type':'application/octet-stream','x-dramasaku-csrf':csrf,
+    'x-image-task-evidence':fields.evidence.value.trim(),'x-image-cost-micros':String(Math.round(Number(cost)*1000000))},
+   body:file,
+  });
+  const result=await response.json();
+  if(!response.ok||result.state!=='ready')throw Error(result.error||'IMAGE_ASSET_RECOVERY_PENDING');
+  status.textContent='Hasil job lama tersimpan di Aset. Tidak ada render baru.';
+  form.reset();
+  await window.dramasakuCredits?.refresh?.();
+ }catch(err){status.textContent='Pemulihan belum selesai: '+String(err?.message||'IMAGE_ASSET_RECOVERY_PENDING');}
+ finally{button.disabled=false;}
+});

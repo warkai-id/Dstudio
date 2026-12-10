@@ -53,3 +53,22 @@ test('remote receipt retries the same job, reports failure stage, and settles on
  assert.equal(charges,1);assert.equal(assets,1);
  assert.equal((await records.list())[0].state,'ready');
 });
+
+test('admin-supplied verified PNG is tied to a charged existing receipt and cannot settle twice',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'image-verified-png-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const id='e'.repeat(24), fresh='f'.repeat(24), projectId='fixture-project';let charges=0;
+ const received={provider:'fixture',costMicros:37500,charged:103,projectId};
+ const records=createImageResults({root,settle:r=>{assert.equal(r.id,id);assert.equal(r.verifiedArtifactTask,'task-fixture');charges++;},
+  saveAsset:async(bytes,name,options)=>{assert.deepEqual(bytes,png);assert.equal(options.generatedJobId,id);return {id:'a'.repeat(24)};}});
+ await records.begin({...received,id});
+ await records.begin({...received,id:fresh});
+ const attach={bytes:png,evidenceRef:'task-fixture',chargedMicros:37500};
+ await assert.rejects(records.recoverVerifiedPng(id,attach),{code:'IMAGE_RECOVERY_CONFIRMATION_MISMATCH'});
+ await records.receive(id,{url:'https://example.invalid/original-job'});
+ await records.receive(fresh,{url:'https://example.invalid/another-job'});
+ await assert.rejects(records.recoverVerifiedPng(id,{...attach,chargedMicros:1}),{code:'IMAGE_RECOVERY_CONFIRMATION_MISMATCH'});
+ assert.equal((await records.recoverVerifiedPng(id,attach)).state,'ready');
+ assert.equal((await records.recoverVerifiedPng(id,attach)).state,'ready');
+ await assert.rejects(records.recoverVerifiedPng(fresh,attach),{code:'IMAGE_RECOVERY_EVIDENCE_USED'});
+ assert.equal(charges,1);
+});
