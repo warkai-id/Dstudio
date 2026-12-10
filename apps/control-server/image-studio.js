@@ -5,7 +5,7 @@
 (async () => {
   const [
     { sizes, framings, angles },
-    { normalizeImageSpec, compileImagePrompt },
+    { normalizeImageSpec, compileImagePrompt, IMAGE_STUDIO_PROMPT_MAX },
   ] = await Promise.all([
     import("/workflow-core/index.mjs"),
     import("/workflow-core/image.mjs"),
@@ -140,8 +140,13 @@
       references: slots.map((s) => s.assetId).filter(Boolean),
     });
   const resolve = (id) => sdAssets.find((a) => a.id === id);
+  function imagePromptLimit() {
+    return live?.privateImageRoute ? (selectedModelSpec()?.maxPromptChars ?? IMAGE_STUDIO_PROMPT_MAX) : IMAGE_STUDIO_PROMPT_MAX;
+  }
   function compiled() {
-    return compileImagePrompt($("image-prompt").value, spec(), resolve);
+    return compileImagePrompt($("image-prompt").value, spec(), resolve, {
+      limit: imagePromptLimit(), privateRoute: Boolean(live?.privateImageRoute),
+    });
   }
   function modelAvailable() {
     return !!selectedModelSpec();
@@ -170,12 +175,21 @@
   }
   function preview() {
     priceCurrentSelection();
+    const field = $("image-prompt");
+    field.dataset.promptMax = String(imagePromptLimit());
+    field.removeAttribute("maxlength");
+    updatePromptCount("image-prompt");
     const hasPrompt = !!$("image-prompt").value.trim();
     let error = null;
     try {
-      $("image-compiled-prompt").textContent = hasPrompt
-        ? compiled()
-        : "Isi deskripsi gambar untuk menyusun prompt.";
+      const compiledPrompt = hasPrompt ? compiled() : null;
+      $("image-compiled-prompt").textContent = compiledPrompt ?? "Isi deskripsi gambar untuk menyusun prompt.";
+      if (hasPrompt && compiledPrompt === field.value && live?.privateImageRoute) {
+        $("image-compiled-prompt").textContent += videoText(
+          "\n\n[Info: prompt utuh dikirim. Arahan tambahan Studio tidak ditambahkan karena batas model.]",
+          "\n\n[Info: the full prompt is sent. Extra Studio directions do not fit the model limit.]"
+        );
+      }
     } catch (e) {
       error = e;
       $("image-compiled-prompt").textContent = message(e);
@@ -208,6 +222,8 @@
         PAID_CONSENT_REQUIRED:
           "Konfirmasi biaya diperlukan sebelum generate.",
         IMAGE_DIRECTION_INVALID: "Periksa deskripsi dan pilihan shot.",
+        IMAGE_PROMPT_TOO_LONG: videoText("Prompt melebihi batas " + imagePromptLimit() + " karakter. Teks tidak dipotong otomatis.", "Prompt exceeds the " + imagePromptLimit() + "-character limit. Text is not truncated."),
+        IMAGE_REFERENCE_TAG_UNBOUND: videoText("Tag referensi tidak punya lampiran. Pakai nomor sesuai urutan gambar.", "A reference tag is missing an attachment. Use the number shown beside the image."),
         IMAGE_REFERENCE_MISSING:
           "Referensi tidak tersedia. Lampirkan ulang gambar.",
         IMAGE_PROMPT_TOO_LONG:
@@ -580,7 +596,7 @@
       };
       const body = { input, consent: "I_ACCEPT_PROVIDER_CHARGES" };
       if(live.privateImageRoute){
-        if(input.prompt.length>activeModel.maxPromptChars||input.references.length>activeModel.maxReferences){
+        if(input.references.length>activeModel.maxReferences){
           $("image-status").textContent=videoText("Batas model: "+activeModel.maxPromptChars+" karakter, "+activeModel.maxReferences+" referensi.","Model limits: "+activeModel.maxPromptChars+" characters, "+activeModel.maxReferences+" references.");
           return;
         }

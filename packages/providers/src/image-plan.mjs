@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { IMAGE_STUDIO_PROMPT_MAX, countImagePromptChars } from "../../workflow/src/image.mjs";
 export const IMAGE_MODELS = Object.freeze([
   {
     id: "gpt-image-2",
@@ -45,14 +46,17 @@ export function compileImageRequest(input, resolve = () => null, modelSpecs = IM
     bad("IMAGE_INPUT_INVALID");
   const model = modelSpecs.find((m) => m.id === input.model);
   if (!model) bad("IMAGE_MODEL_UNSUPPORTED");
-  const prompt = typeof input.prompt === "string" ? input.prompt.trim() : null;
+  const rawPrompt = input.prompt;
+  const prompt = typeof rawPrompt === "string" ? rawPrompt.trim() : null;
+  const limit = model.maxPromptChars ?? 4000;
   if (
     typeof prompt !== "string" ||
     !prompt ||
-    prompt.length > 4000 ||
     /[\x00-\x08\x0b\x0e-\x1f]/.test(prompt)
   )
     bad("IMAGE_PROMPT_INVALID");
+  if (countImagePromptChars(rawPrompt) > Math.min(limit, IMAGE_STUDIO_PROMPT_MAX))
+    bad(model.maxPromptChars ? "IMAGE_PROMPT_TOO_LONG" : "IMAGE_PROMPT_INVALID");
   const size = input.size || model.sizes[0];
   if (!model.sizes.includes(size)) bad("IMAGE_SIZE_UNSUPPORTED");
   const references = input.references || [];

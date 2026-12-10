@@ -22,6 +22,8 @@ test('team image: verified catalog, exact official tariff, consent, reserve, one
   }, imageFetchImpl:async(url,opts)=>{
    assert.equal(url,'https://huatianli.cc/v1/images/generations');
    assert.equal(opts.method,'POST');assert.equal(opts.headers.authorization,'Bearer '+secret);
+   const input=JSON.parse(opts.body);
+   if(input.model==='fixture-image-two')assert.equal(input.prompt,'🌅'.repeat(20000));
    posts++;started();await go;
    return Response.json({data:[{b64_json:image}]},{headers:{'x-request-id':'fixture-img-charge'}});
   }});
@@ -43,8 +45,8 @@ test('team image: verified catalog, exact official tariff, consent, reserve, one
  cookie=login.headers.get('set-cookie').split(';')[0];csrf=login.data.csrf;
  await req('/api/key-pools',{group:'video',provider:'hubmodel',label:'Image and Video',secret});
  assert.equal((await req('/api/image/status')).data.liveAvailable,false);
- const make=(id,size,price)=>({spec:{id,label:id,ratios:{'1:1':[size]},sizes:[size],maxReferences:0,maxReferenceBytes:1024,maxSingleReferenceBytes:1024,maxPromptChars:120},sizes:[{size,providerSize:size,priceMicrosByReferenceCount:[price]}]});
- const profile={schema:1,denomination:'CNY',provider:'hubmodel',models:[make('fixture-image-one','1024x1024',57000),make('fixture-image-two','1254x1254',31000)],catalogOnly:[]};
+ const make=(id,size,price,maxPromptChars=120)=>({spec:{id,label:id,ratios:{'1:1':[size]},sizes:[size],maxReferences:0,maxReferenceBytes:1024,maxSingleReferenceBytes:1024,maxPromptChars},sizes:[{size,providerSize:size,priceMicrosByReferenceCount:[price]}]});
+ const profile={schema:1,denomination:'CNY',provider:'hubmodel',models:[make('fixture-image-one','1024x1024',57000),make('fixture-image-two','1254x1254',31000,20000)],catalogOnly:[]};
  assert.equal((await req('/api/admin/image-profile',{...profile,models:[]})).code,422);
  const valid=await req('/api/admin/image-profile',profile);
  assert.deepEqual(valid.data,{configured:true,modelCount:2});
@@ -70,9 +72,13 @@ test('team image: verified catalog, exact official tariff, consent, reserve, one
  assert.equal(bal.remainingCny,'0.043');assert.equal(bal.spentCny,'0.057');assert.equal(posts,1);
  assert.ok((await req('/api/seedance/assets')).data.assets.some(a=>a.id===job.assetId));
  assert(!JSON.stringify(job).includes(secret));
- const tier=await req('/api/images/quote',{model:'fixture-image-two',size:'1254x1254',references:[]});
+ const longInput={model:'fixture-image-two',size:'1254x1254',references:[],prompt:'🌅'.repeat(20000)};
+ const overflow=await req('/api/images/quote',{...longInput,prompt:longInput.prompt+'a'});
+ assert.equal(overflow.data.error,'IMAGE_PROMPT_TOO_LONG');
+ assert.equal(posts,1);
+ const tier=await req('/api/images/quote',longInput);
  assert.deepEqual(tier.data,{cny:'0.031',idr:85,budgetSufficient:true});
- const second=await req('/api/images/generate',{...body,expectedPriceCny:tier.data.cny,expectedPriceIdr:tier.data.idr,input:{model:'fixture-image-two',prompt:'a second cup',size:'1254x1254',references:[]}});
+ const second=await req('/api/images/generate',{...body,expectedPriceCny:tier.data.cny,expectedPriceIdr:tier.data.idr,input:longInput});
  assert.equal(second.code,202,JSON.stringify(second.data));
  for(let i=0;i<25;i++){job=(await req('/api/images/jobs')).data.jobs.find(j=>j.id===second.data.jobId);if(job?.state==='ready')break;await delay(20);}
  assert.equal(job?.state,'ready',JSON.stringify(job));

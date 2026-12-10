@@ -31,3 +31,25 @@ test('restart keeps missing provider result ambiguous and never invents an asset
   await journal.recoverAll({startup:true});assert.equal((await journal.list())[0].state,'submission_unknown');assert.equal(calls,0);
  }finally{await rm(root,{recursive:true,force:true});}
 });
+
+test('remote receipt retries the same job, reports failure stage, and settles once',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'image-retry-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const id='c'.repeat(24), projectId='fixture-project';let loaded=0, charges=0, assets=0;
+ const issues=[];
+ const receipt={url:'https://example.invalid/result'};
+ const records=createImageResults({root,onRecoveryIssue:issue=>issues.push(issue),
+  loadMedia:async r=>{assert.deepEqual(r.receipt,receipt);if(++loaded<=2)throw Error('IMAGE_PRIVATE_MEDIA_HOST');return {bytes:png,mime:'image/png'};},
+  settle:r=>{assert.equal(r.id,id);charges++;},
+  saveAsset:async(bytes,name,options)=>{assert.deepEqual(bytes,png);assert.equal(options.generatedJobId,id);assets++;return {id:'d'.repeat(24)};},
+ });
+ await records.begin({id,projectId});
+ await records.receive(id,receipt);
+ assert.deepEqual(await records.recoverAll({projectId:'different-project'}),[]);
+ assert.equal(loaded,0);
+ await records.recoverAll({projectId});await records.recoverAll({projectId});
+ assert.deepEqual(issues,[{jobId:id,stage:'media',reason:'IMAGE_PRIVATE_MEDIA_HOST'}]);
+ assert.equal(charges,0);
+ await Promise.all([records.recoverAll({projectId}),records.recoverAll({projectId})]);
+ assert.equal(charges,1);assert.equal(assets,1);
+ assert.equal((await records.list())[0].state,'ready');
+});

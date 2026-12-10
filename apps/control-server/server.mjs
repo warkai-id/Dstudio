@@ -220,6 +220,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   (paid888Configured&&p.provider===modelProvider(staging888Models[0])?videoEngine.staging888ReservedCents()*10000:0));
  const imageResults=createImageResults({
   root:join(dirname(vaultFile),'image-results'),saveAsset:(...args)=>seedance.addAsset(...args),
+  onRecoveryIssue:detail=>console.warn('IMAGE_RECOVERY_PENDING',JSON.stringify(detail)),
   loadMedia:async rec=>{
    if(!imageProfile||rec.provider!==imageProfile.provider)throw Error('IMAGE_PROFILE_REQUIRED');
    return profileAdapter(imageProfile).recover(rec.receipt,{secret:await keyPools.getForInternalTask(rec.keyId,'video',rec.provider)});
@@ -650,7 +651,10 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
     }
     if(req.method==='POST'&&p==='/api/images/quote'&&imageProfile){
      const profile=imageProfile;
-     const input=await readJson(30000);
+     const input=await readJson(128*1024);
+     const projectId=await currentProject();
+     const resolveImage=id=>{const asset=seedance.resolveAsset(id);return asset&&asset.projectId===projectId?asset:null;};
+     compileImageProfileRequest(input,resolveImage,profile);
      const catalog=await studioCapabilities.readProviderCatalog(profile.provider);
      const quote=profile.quote(input,IDR_PER_CNY);
      if(!quote||!catalog.modelIds.includes(input?.model))return fail(409,'IMAGE_MODEL_NOT_AVAILABLE');
@@ -658,7 +662,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
     }
     if(req.method==='POST'&&p==='/api/images/generate'&&imageProfile){
      const profile=imageProfile;
-     const body=await readJson(30000);
+     const body=await readJson(128*1024);
      if(body?.consent!=='I_ACCEPT_PROVIDER_CHARGES')return fail(403,'PAID_CONSENT_REQUIRED');
      const quote=profile.quote(body?.input,IDR_PER_CNY);
      if(!quote||body?.expectedPriceIdr!==quote.idr||body?.expectedPriceCny!==quote.cny)return fail(409,'IMAGE_PRICE_CONFIRMATION_REQUIRED');
@@ -943,7 +947,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
        paidCalls:active&&sufficient,reason:active?(sufficient?'':'IMAGE_BUDGET_REQUIRED'):'IMAGE_ACCOUNT_RATE_UNVERIFIED'});
    }
    if(req.method==='GET'&&p==='/api/image/status'){const st=await studioCapabilities.status({service:'image'});const live=st.configured&&st.state==='connected'&&st.models.length>0;const modelSpecs=IMAGE_MODELS.filter(m=>st.models.includes(m.id)).map(m=>({id:m.id,label:m.label,sizes:m.sizes,ratios:m.ratios||{'1:1':m.sizes},maxReferences:m.maxReferences}));return send(200,{liveAvailable:!internalTeam&&live,configured:st.configured,provider:st.provider,models:st.models,modelSpecs,paidCalls:!!(!internalTeam&&managedVideo&&live),reason:internalTeam?'HUBMODEL_WALLET_UNVERIFIED':live?'':st.configured?'IMAGE_MODEL_NOT_AVAILABLE':'IMAGE_NO_ACTIVE_KEY'});}
-   if(req.method==='GET'&&p==='/api/images/jobs'){const projectId=await currentProject();return send(200,{jobs:(await imageResults.recoverAll()).filter(j=>!j.projectId||j.projectId===projectId)});}
+   if(req.method==='GET'&&p==='/api/images/jobs'){const projectId=await currentProject();return send(200,{jobs:await imageResults.recoverAll({projectId})});}
    if(req.method==='POST'&&p==='/api/images/generate'){
      if(internalTeam)return fail(409,'HUBMODEL_WALLET_UNVERIFIED');
      if(!credits)return fail(409,'CREDIT_UNAVAILABLE');

@@ -38,9 +38,19 @@ export function normalizeImageSpec(value = {}) {
     bad();
   return { ...spec, references: [...spec.references] };
 }
-export function compileImagePrompt(brief, spec, resolve = () => null) {
+export const IMAGE_STUDIO_PROMPT_MAX = 20000;
+export const countImagePromptChars = text => [...text].length;
+export function compileImagePrompt(brief, spec, resolve = () => null, options = {}) {
   spec = normalizeImageSpec(spec);
-  if (typeof brief !== "string" || !brief.trim() || brief.length > 20000) bad();
+  const { limit = IMAGE_STUDIO_PROMPT_MAX, privateRoute = false } = options;
+  const tooLong = () => { throw Object.assign(Error("IMAGE_PROMPT_TOO_LONG"), {
+    code: "IMAGE_PROMPT_TOO_LONG", status: 422,
+  }); };
+  if (typeof brief !== "string" || !brief.trim()) bad();
+  if (countImagePromptChars(brief) > limit) {
+    if (!privateRoute) bad();
+    tooLong();
+  }
   const refs = spec.references.map((id, i) => {
     const a = resolve(id);
     if (!a || a.kind !== "image")
@@ -48,7 +58,7 @@ export function compileImagePrompt(brief, spec, resolve = () => null) {
         code: "IMAGE_REFERENCE_MISSING",
         status: 422,
       });
-    return "@Image " + (i + 1) + " = " + a.name;
+    return "@Image " + (i + 1) + (privateRoute ? "" : " = " + a.name);
   });
   const prompt = [
     "STILL IMAGE · " +
@@ -67,10 +77,11 @@ export function compileImagePrompt(brief, spec, resolve = () => null) {
   ]
     .filter(Boolean)
     .join("\n\n");
-  if (prompt.length > 20000)
-    throw Object.assign(Error("IMAGE_PROMPT_TOO_LONG"), {
-      code: "IMAGE_PROMPT_TOO_LONG",
-      status: 422,
-    });
+  if (countImagePromptChars(prompt) > limit) {
+    // Keep the user's complete brief and attached files. Only optional
+    // Studio-generated prose yields to the destination's prompt budget.
+    if (privateRoute) return brief;
+    tooLong();
+  }
   return prompt;
 }
