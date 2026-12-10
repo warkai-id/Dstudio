@@ -390,6 +390,18 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
      if(!req.headers['x-dramasaku-csrf']||denyKey(req.headers['x-dramasaku-csrf'],s.csrf))return fail(403,'CSRF_DENIED');
    }
    const isAdmin=(s.role||'admin')==='admin';
+   if(internalTeam&&staging888Paid&&p==='/api/admin/video-recovery'){
+     if(!isAdmin)return fail(403,'ADMIN_REQUIRED');
+     if(req.method==='GET')return send(200,{jobs:videoEngine.listTeam888Unknown()});
+     if(req.method==='POST'){
+       const body=await readJson(1024);
+       const id=body?.id, task=body?.providerTaskId, evidence=body?.evidenceRef;
+       const attach=typeof task==='string'&&task.length>0&&task.length<=200&&evidence===undefined;
+       const close=task===undefined&&typeof evidence==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{4,79}$/.test(evidence);
+       if(typeof id!=='string'||!/^[a-f0-9]{24}$/.test(id)||(!attach&&!close))return fail(422,'VIDEO_RECOVERY_INVALID');
+       return await edit(async()=>send(200,await videoEngine.recoverTeam888({id,providerTaskId:task,evidenceRef:evidence})));
+     }
+   }
    if(req.method==='GET'&&p==='/api/team-budget'){
      const snap=teamBudget.snapshot({canEdit:isAdmin});
      if(!snap.providers?.hubmodel?.configured&&paidPilot&&paidPilot.available()>0){

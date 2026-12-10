@@ -407,6 +407,33 @@ async function channelCatalog(key,fresh=false){
    }
    control=next;revision++;await save();return this.control();
   });},
+  listTeam888Unknown(){
+   return jobs.filter(j=>j.teamBudgetMode&&providerOf(j)==='888api'&&j.status==='submission_unknown'&&!j.providerTaskId&&!sending.has(j.id))
+    .map(j=>({id:j.id,model:j.model,sentAt:j.sentAt??j.createdAt}));
+  },
+  async recoverTeam888({id,providerTaskId,evidenceRef}){
+   return serial(async()=>{
+    const j=find(id);
+    if(!j.teamBudgetMode||providerOf(j)!=='888api'||j.status!=='submission_unknown'||j.providerTaskId||sending.has(id))
+     throw bad('VIDEO_RECONCILE_INVALID',409);
+    if(providerTaskId){
+     if(!importedTaskId.test(providerTaskId)||jobs.some(x=>providerOf(x)==='888api'&&x.providerTaskId===providerTaskId))
+      throw bad('VIDEO_TASK_ID_INVALID',409);
+     await (await adapter(j)).getStatus(providerTaskId);
+    }else if(!/^[A-Za-z0-9][A-Za-z0-9._-]{4,79}$/.test(evidenceRef??'')){
+     throw bad('VIDEO_CONFIRMATION_REQUIRED',422);
+    }
+    const previous={...j};
+    j.status=providerTaskId?'submitted':'failed';
+    j.providerTaskId=providerTaskId||null;
+    j.errorCode=providerTaskId?null:'VIDEO_NOT_CREATED';
+    j.feedback=null;
+    j.updatedAt=new Date().toISOString();
+    j.recovery={at:j.updatedAt,outcome:providerTaskId?'attached':'confirmed_not_created',...(evidenceRef?{evidenceRef}:{})};
+    try{await save();}catch(err){for(const key of Object.keys(j))delete j[key];Object.assign(j,previous);throw err;}
+    return {id:j.id,status:j.status,providerTaskId:j.providerTaskId};
+   });
+  },
   async reconcile({id,providerTaskId,outcome}){
    return serial(async()=>{
     const j=find(id);if(j.status!=='submission_unknown'||sending.has(id))throw bad('VIDEO_RECONCILE_INVALID',409);

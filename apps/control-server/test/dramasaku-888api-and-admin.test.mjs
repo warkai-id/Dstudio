@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLocalConsole } from '../server.mjs';
@@ -1171,4 +1171,53 @@ test('888API seedance2.5-720p-jm limits: 6 ratios, 4–30s, 30/10/10 & max 30 to
   const p15000 = 'Referensi @image1 ' + 'm'.repeat(15000 - 'Referensi @image1 '.length);
   assert.equal(compileVideo(req([{ assetId: 'img1', role: 'reference_image' }], { prompt: p15000 }), resolve).payload.prompt, p15000);
   assert.throws(() => compileVideo(req([{ assetId: 'img1', role: 'reference_image' }], { prompt: p15000 + 'x' }), resolve), { code: 'INVALID_PROMPT' });
+});
+
+
+test('team staging recovery is admin-only, needs provider evidence, and never submits or debits', async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ds-jm-recovery-'));
+ const video=join(root,'video');
+ const vaultFile=join(root,'vault.enc');
+ const vaultKey=randomBytes(32).toString('base64');
+ const keyPool=createEncryptedKeyPools({file:join(root,'key-pools.enc.json'),key:vaultKey});
+ const key=await keyPool.add({provider:'888api',group:'video',label:'test',secret:'mock-recovery-secret'});
+ const id='abba00000000000000000001', id2='abba00000000000000000002', other='abba00000000000000000003';
+ const job={provider:'888api',keyId:key.id,model:SEEDANCE_JM_888API_ID,teamBudgetMode:true,status:'submission_unknown',stagingReservedCents:330,createdAt:new Date().toISOString()};
+ await mkdir(video);
+ await writeFile(join(video,'video-jobs.json'),JSON.stringify({version:1,jobs:[{...job,id},{...job,id:id2},{...job,id:other,provider:'hubmodel',teamBudgetMode:false}]}));
+ let posts=0;
+ const provider=async(url,opts)=>{
+  if(opts?.method==='POST'){posts++;throw Error('unexpected paid POST');}
+  if(String(url).endsWith('/task_recovery_jm_mock_01'))return Response.json({status:'queued'});
+  return Response.json({}, {status:404});
+ };
+ const adminToken='admin-recovery-sandbox-788999', memberToken='member-recovery-sandbox-788999';
+ const port=53791;
+ const app=createLocalConsole({port,internalTeam:true,staging888Paid:true,managedVideo:true,videoEnabled:true,videoCapabilityVerified:true,
+  referenceMediaOrigin:'https://media.example.test',publicOrigin:'https://studio.example.test',channelMediaHosts:{'888api':['888api.xin']},
+  channelFetch:provider,videoFetchImpl:provider,keyTestFetchImpl:provider,adminToken,teamMemberToken:memberToken,vaultFile,vaultKey});
+ await app.listen();
+ t.after(async()=>{await new Promise(r=>app.server.close(r));await app.videoEngine.close();await rm(root,{recursive:true,force:true});});
+ const admin=makeClient('http://127.0.0.1:'+port), member=makeClient('http://127.0.0.1:'+port);
+ const path='/api/admin/video-recovery';
+ assert.equal((await member.call(path)).status,401);
+ assert.equal((await admin.login(adminToken)).status,200);
+ assert.equal((await member.login(memberToken)).status,200);
+ assert.equal((await member.call(path)).status,403);
+ assert.equal((await member.call(path,'POST',{id,evidenceRef:'ticket-888-01'})).status,403);
+ assert.deepEqual((await admin.call(path)).data.jobs.map(j=>j.id).sort(),[id,id2].sort());
+ assert.equal((await admin.call(path,'POST',{id})).status,422);
+ assert.equal((await admin.call(path,'POST',{id:other,evidenceRef:'ticket-888-01'})).status,409);
+ const before=(await admin.call('/api/team-budget')).data;
+ const attached=await admin.call(path,'POST',{id:id2,providerTaskId:'task_recovery_jm_mock_01'});
+ assert.equal(attached.status,200);
+ assert.equal(attached.data.status,'submitted');
+ assert.equal((await admin.call(path,'POST',{id,providerTaskId:'task_recovery_jm_mock_01'})).status,409);
+ const closed=await admin.call(path,'POST',{id,evidenceRef:'ticket-888-01'});
+ assert.equal(closed.status,200);
+ assert.equal(closed.data.status,'failed');
+ assert.equal((await admin.call(path,'POST',{id,evidenceRef:'ticket-888-01'})).status,409);
+ assert.equal((await admin.call(path)).data.jobs.length,0);
+ assert.deepEqual((await admin.call('/api/team-budget')).data,before);
+ assert.equal(posts,0);
 });

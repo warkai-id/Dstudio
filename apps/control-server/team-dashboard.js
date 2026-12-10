@@ -307,5 +307,46 @@
   if(latestModelsData)renderAdminModels(latestModelsData);
   renderAdminSummary();
  });
- window.dramasakuCredits={session:async session=>{if(session.authenticated)await refreshWallet();},refresh:refreshWallet};
+ const recovery=document.getElementById('team-video-recovery');
+ async function refreshRecovery(){
+  if(!recovery)return;
+  try{
+   const {jobs}=await api('/api/admin/video-recovery');
+   recovery.replaceChildren();
+   recovery.hidden=!jobs.length;
+   if(!jobs.length)return;
+   const heading=document.createElement('h3');
+   heading.textContent=t('Pemulihan pengiriman video','Video submission recovery');recovery.append(heading);
+   const help=document.createElement('p');
+   help.textContent=t('Cocokkan pekerjaan dengan Task Logs. Saldo yang tidak berubah bukan bukti pekerjaan tidak dibuat.','Match the job against Task Logs. An unchanged balance does not prove the job was not created.');recovery.append(help);
+   for(const job of jobs){
+    const row=document.createElement('div');row.className='work-row';
+    const label=document.createElement('span');label.textContent=job.model+' · '+new Date(job.sentAt).toLocaleString()+' · '+job.id;row.append(label);
+    const field=document.createElement('input');field.placeholder=t('Task ID provider atau referensi tiket','Provider Task ID or ticket reference');field.setAttribute('aria-label',field.placeholder);field.maxLength=200;row.append(field);
+    const message=document.createElement('small');message.setAttribute('role','status');
+    const buttons=[];
+    for(const attach of [true,false]){
+     const button=document.createElement('button');button.type='button';
+     button.textContent=attach?t('Sambungkan Task ID','Attach Task ID'):t('Konfirmasi tidak dibuat','Confirm not created');
+     button.addEventListener('click',async()=>{
+      const value=field.value.trim();
+      if(!value){message.textContent=t('Isi Task ID atau referensi konfirmasi resmi dulu.','Enter the Task ID or provider confirmation reference first.');return;}
+      if(!confirm(attach?t('Task ID ini benar milik pekerjaan tersebut?','Does this Task ID belong to this job?'):t('Provider sudah mengonfirmasi pekerjaan ini tidak pernah dibuat? Jangan pilih jika hanya saldo tidak berubah.','Did the provider confirm this job was never created? Do not use this if only the balance is unchanged.')))return;
+      buttons.forEach(b=>b.disabled=true);
+      try{
+       await api('/api/admin/video-recovery',{method:'POST',body:{id:job.id,...(attach?{providerTaskId:value}:{evidenceRef:value})}});
+       await refreshRecovery();
+       if(typeof sdRenderLiveJobs==='function')await sdRenderLiveJobs();
+      }catch{message.textContent=t('Belum tersimpan. Periksa lagi status dan referensi pekerjaan.','Not saved. Recheck the job status and reference.');}
+      finally{buttons.forEach(b=>b.disabled=false);}
+     });buttons.push(button);row.append(button);
+    }
+    row.append(message);recovery.append(row);
+   }
+  }catch{recovery.hidden=true;recovery.replaceChildren();}
+ }
+ window.dramasakuCredits={session:async session=>{
+  if(!session.authenticated||session.role!=='admin'){if(recovery){recovery.hidden=true;recovery.replaceChildren();}if(session.authenticated)await refreshWallet();return;}
+  await Promise.all([refreshWallet(),refreshRecovery()]);
+ },refresh:async()=>{await Promise.all([refreshWallet(),refreshRecovery()]);}};
 })();
