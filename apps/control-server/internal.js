@@ -9,9 +9,21 @@ const internalNode=(tag,text,className)=>{const el=document.createElement(tag);i
 function internalButton(label,action){const b=internalNode('button',label,'ghost');b.type='button';b.onclick=async()=>{b.disabled=true;try{await action();}finally{if(b.isConnected)b.disabled=false;}};return b;}
 const internalExpected=()=>({expectedProjectHash:internalState?.projectHash??null,expectedRevision:internalState?.revision??0});
 async function internalChange(action,body,statusId){try{await api('/api/production/'+action,{method:'POST',body:{...body,...internalExpected()}});await internalReload();if(statusId&&action!=='render')$(statusId).textContent='Tersimpan di proyek lokal.';return true;}catch(e){if(statusId)$(statusId).textContent=studioError(e);return false;}}
+/* __ASSET_MEDIA_INFO_BEGIN__ */
+function internalAssetMediaInfo(asset){
+ if(asset.generatedJobId&&asset.kind==='video'){
+  const source='/api/video/jobs/'+asset.generatedJobId+'/media';
+  return {source,download:source+'?download=1',label:'Hasil Video',downloadLabel:'Unduh MP4'};
+ }
+ const source='/api/seedance/assets/'+asset.id+'/media';
+ return asset.generatedJobId&&asset.kind==='image'
+  ?{source,download:source,label:'Hasil Gambar',downloadLabel:'Unduh Gambar'}
+  :{source};
+}
+/* __ASSET_MEDIA_INFO_END__ */
 function internalMedia(asset){
  const el=document.createElement(asset.kind==='image'?'img':asset.kind==='video'?'video':'audio');
- el.src=asset.generatedJobId?'/api/video/jobs/'+asset.generatedJobId+'/media':`/api/seedance/assets/${asset.id}/media`;el.className='internal-media';
+ el.src=internalAssetMediaInfo(asset).source;el.className='internal-media';
  if(asset.kind==='image')el.alt=asset.name;else{el.controls=true;el.preload='metadata';}
  return el;
 }
@@ -40,9 +52,12 @@ function paintAssetLibrary(){
   preview.append(internalMedia(asset),remove);
   const limit=new Date(asset.expiresAt||Date.parse(asset.createdAt)+72*3600000);
   card.append(preview,internalNode('strong',asset.name),internalNode('small',(asset.retention==='project_master'?'Master proyek · ':'')+'Hapus otomatis '+limit.toLocaleString()));
-  if(asset.generatedJobId){
-   const link=internalNode('a','Unduh MP4');link.href='/api/video/jobs/'+asset.generatedJobId+'/media?download=1';link.download=asset.name;
-   card.append(internalNode('small','Hasil Video'),link);
+  const media=internalAssetMediaInfo(asset);
+  if(media.download){
+   const label=asset.kind==='image'?videoText('Hasil Gambar','Image Result'):media.label;
+   const downloadLabel=asset.kind==='image'?videoText('Unduh Gambar','Download Image'):media.downloadLabel;
+   const link=internalNode('a',downloadLabel);link.href=media.download;link.download=asset.name;
+   card.append(internalNode('small',label),link);
   }
   if(asset.kind!=='audio'||asset.mime==='audio/mpeg'){
    card.append(internalButton('Lampirkan ke video',async()=>{
