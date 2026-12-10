@@ -34,7 +34,7 @@ test('team image: verified catalog, exact official tariff, consent, reserve, one
  }
  const html=await (await fetch(origin)).text();
  const dashboard=html.match(/<section[^>]+id="team-dashboard"[\s\S]+?<\/section>/)?.[0];
- assert.match(dashboard??'',/admin-only[^>]+><summary>Konfigurasi privat Studio Gambar/);
+ assert.match(dashboard??'',/<details class="admin-only panel-inner"><summary>Konfigurasi privat Studio Gambar/);
  assert.match(dashboard??'',/id="private-image-profile-form"/);
  assert(dashboard.indexOf('id="private-image-profile-form"')<dashboard.indexOf('id="admin-summary-box"'));
  assert(!dashboard.slice(1,dashboard.indexOf('id="private-image-profile-form"')).includes('<section'));
