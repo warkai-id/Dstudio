@@ -36,6 +36,9 @@ test('team image: verified catalog, exact official tariff, consent, reserve, one
  const dashboard=html.match(/<section[^>]+id="team-dashboard"[\s\S]+?<\/section>/)?.[0];
  assert.match(dashboard??'',/admin-only[^>]+><summary>Konfigurasi privat Studio Gambar/);
  assert.match(dashboard??'',/id="private-image-profile-form"/);
+ assert(dashboard.indexOf('id="private-image-profile-form"')<dashboard.indexOf('id="admin-summary-box"'));
+ assert(!dashboard.slice(1,dashboard.indexOf('id="private-image-profile-form"')).includes('<section'));
+
  const login=await req('/api/login',{token:adminToken});assert.equal(login.code,200);
  cookie=login.headers.get('set-cookie').split(';')[0];csrf=login.data.csrf;
  await req('/api/key-pools',{group:'video',provider:'hubmodel',label:'Image and Video',secret});
