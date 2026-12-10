@@ -32,6 +32,10 @@ test('team image: verified catalog, exact official tariff, consent, reserve, one
   const res=await fetch(origin+path,{method:body?'POST':'GET',headers:{origin,cookie,'content-type':'application/json','x-dramasaku-csrf':csrf},body:body?JSON.stringify(body):undefined});
   return {code:res.status,data:await res.json(),headers:res.headers};
  }
+ const html=await (await fetch(origin)).text();
+ const dashboard=html.match(/<section[^>]+id="team-dashboard"[\s\S]+?<\/section>/)?.[0];
+ assert.match(dashboard??'',/admin-only[^>]+><summary>Konfigurasi privat Studio Gambar/);
+ assert.match(dashboard??'',/id="private-image-profile-form"/);
  const login=await req('/api/login',{token:adminToken});assert.equal(login.code,200);
  cookie=login.headers.get('set-cookie').split(';')[0];csrf=login.data.csrf;
  await req('/api/key-pools',{group:'video',provider:'hubmodel',label:'Image and Video',secret});
