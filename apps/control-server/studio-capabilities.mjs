@@ -27,6 +27,7 @@ export function createStudioCapabilities({
   // allowVideoKey dihapus (Router A): kelompok Creative/Video tidak lagi
   // menggerbang routing — parameter lama diabaikan bila masih dikirim.
   routeProviders = () => ["hubmodel"],
+  sharedImageKey = false,
 } = {}) {
   const tester = createProviderConnectionTester({
       keyPools,
@@ -36,6 +37,21 @@ export function createStudioCapabilities({
     cache = new Map(),
     pending = new Map();
   async function candidates(service) {
+    if (service === "image" && sharedImageKey) {
+      // The current Image adapter belongs to Hubmodel. Never reuse a key across providers.
+      const found = new Map();
+      for (const group of CREATIVE_GROUPS) {
+        const { selected } = await keyPools.preview(group, "hubmodel");
+        if (selected) found.set(selected.id, { ...selected, group, provider: "hubmodel" });
+      }
+      const { pools } = await keyPools.list();
+      for (const pool of pools)
+        for (const key of pool.keys)
+          if (CREATIVE_GROUPS.includes(pool.id) && key.provider === "hubmodel" &&
+              key.enabled && (key.dailyLimit === null || key.remaining > 0) && !found.has(key.id))
+            found.set(key.id, key);
+      return [...found.values()];
+    }
     let providers = routeProviders() || [];
     providers = [...new Set(providers.filter((p) => typeof p === "string"))];
     if (!providers.length) providers = ["hubmodel"];

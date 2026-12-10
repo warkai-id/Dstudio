@@ -492,6 +492,7 @@
       const priceState=$("image-price-status");
       if(priceState)priceState.textContent=status.liveAvailable&&modelAvailable()
         ? videoText("Siap","Ready")
+        : status.models?.length?videoText("Model terbaca · belum bisa digunakan","Model detected · not available for generation")
         : status.configured?videoText("Aktif · belum siap","On · not ready"):"Off";
       if ($("image-engine-status")) {
         $("image-engine-status").textContent = status.liveAvailable && modelAvailable()

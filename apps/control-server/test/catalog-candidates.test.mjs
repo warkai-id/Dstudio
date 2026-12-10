@@ -7,10 +7,11 @@ test('HT candidates require exact ID; missing, aliases and 4k never become candi
 });
 test('Periksa Koneksi result renders exact HT candidates as unavailable, with GET-only egress',async()=>{
  const keyId='a'.repeat(24);let calls=0;
- const tester=createProviderConnectionTester({keyPools:{list:async()=>({pools:[{keys:[{id:keyId,provider:'hubmodel',group:'video',enabled:true}]}]}),getForInternalTask:async()=>'dummy-catalog-test-only'},fetchImpl:async(url,o)=>{calls++;assert.equal(url,'https://huatianli.cc/v1/models');assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.equal(o.body,undefined);return Response.json({data:[...ids,'HT2.5-4k'].map(id=>({id}))});}});
- const result=await tester.test({keyId});assert.equal(calls,1);assert.equal(result.generationCalls,0);assert.equal(result.enablesPaidGeneration,false);assert.deepEqual(result.matchingVideoModels,[]);assert.ok(result.catalogCandidates.every(m=>!m.dispatchAllowed));
+ const tester=createProviderConnectionTester({keyPools:{list:async()=>({pools:[{keys:[{id:keyId,provider:'hubmodel',group:'video',enabled:true}]}]}),getForInternalTask:async()=>'dummy-catalog-test-only'},fetchImpl:async(url,o)=>{calls++;assert.equal(url,'https://huatianli.cc/v1/models');assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.equal(o.body,undefined);return Response.json({data:[...ids,'HT2.5-4k','gpt-image-2'].map(id=>({id}))});}});
+ const result=await tester.test({keyId});assert.equal(calls,1);assert.equal(result.generationCalls,0);assert.equal(result.enablesPaidGeneration,false);assert.deepEqual(result.catalogImageModels,['gpt-image-2']);assert.deepEqual(result.matchingVideoModels,[]);assert.ok(result.catalogCandidates.every(m=>!m.dispatchAllowed));
  const source=await readFile(new URL('../admin-keys.js',import.meta.url),'utf8');
  const el=()=>({children:[],textContent:'',append(...nodes){this.children.push(...nodes);},querySelector(){return null;}});const card=el();
- const ctx=vm.createContext({document:{createElement:el},card,result});vm.runInContext(source.slice(source.indexOf('function keyCheckNote('),source.indexOf('let keyPoolLoadPromise=')),ctx);vm.runInContext('keyCheckNote(card,result,{})',ctx);
+ const ctx=vm.createContext({document:{createElement:el},videoText:id=>id,card,result});vm.runInContext(source.slice(source.indexOf('function keyCheckNote('),source.indexOf('let keyPoolLoadPromise=')),ctx);vm.runInContext('keyCheckNote(card,result,{})',ctx);
+ assert.match(card.children.find(e=>e.className==='key-image-note').textContent,/Gambar terdeteksi.*gpt-image-2/);
  const candidates=card.children.find(e=>e.className==='key-catalog-candidates');assert.equal(candidates.children.length,3);for(const [i,line] of candidates.children.entries()){assert.ok(line.textContent.startsWith(ids[i]));assert.match(line.textContent,/belum siap dipakai/);}
 });

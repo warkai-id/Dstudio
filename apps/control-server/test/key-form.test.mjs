@@ -21,7 +21,7 @@ test('successful save survives refresh failure',async()=>{const r=await run({ref
 for(const error of ['DUPLICATE_PROVIDER_KEY','INVALID_KEY_SECRET','INVALID_KEY_LABEL','AUTH_REQUIRED','CSRF_DENIED','REQUEST_TIMEOUT_UNKNOWN'])test(`actionable error without retry: ${error}`,async()=>{const r=await run({postError:error});assert.equal(r.saved,false);assert.notEqual(r.fields['pool-message'].textContent,error);assert.ok(r.fields['pool-message'].textContent.length>30);assert.equal(r.fields['pool-save'].disabled,false);assert.notEqual(r.fields['pool-secret'].value,'');});
 
 test('connection messages distinguish catalog, rejection, limits and unknown without generate',()=>{
- const ctx=vm.createContext({});vm.runInContext(helpers,ctx);
+ const ctx=vm.createContext({videoText:id=>id});vm.runInContext(helpers,ctx);
  for(const state of ['connected','rejected','rate_limited','unavailable']){
  const message=ctx.keyConnectionMessage({state,modelCount:1,matchingVideoModels:[]});
  assert.match(message,/generate|Generate/);assert.doesNotMatch(message,/undefined|secret/);

@@ -205,7 +205,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  // (Aktif + contractReady + mode auto/manual, urut prioritas). Kalau tidak
  // ada route aktif, dipakai provider manual yang dipilih admin.
  const creativeRouteProviders=()=>{const policy=videoEngine.control();const ordered=policy.routes.filter(r=>r.enabled&&r.contractReady&&(policy.mode==='auto'||r.id===policy.manual)).sort((a,b)=>a.priority-b.priority).map(r=>r.id);return ordered.length?ordered:[policy.manual??'hubmodel'];};
- const studioCapabilities=createStudioCapabilities({keyPools,fetchImpl:keyTestFetchImpl,routeProviders:creativeRouteProviders});
+ const studioCapabilities=createStudioCapabilities({keyPools,fetchImpl:keyTestFetchImpl,routeProviders:creativeRouteProviders,sharedImageKey:internalTeam});
  const imageResults=createImageResults({root:join(dirname(vaultFile),'image-results'),saveAsset:(...args)=>seedance.addAsset(...args),settle:record=>credits.settle({job:record.id,method:'invoice',evidence:record.requestHash,rupiah:record.charged})});
  const imageEngine=createImageEngine({keyPools,capabilities:studioCapabilities,fetchImpl:imageFetchImpl});
  const tts=createLocalTtsEngine({root:resolve(dirname(vaultFile),'tts-audio'),loadApiKey:slot=>vault.getForServerOnly(slot),fetchImpl:ttsFetchImpl,enabled:ttsEnabled,capabilityVerified:ttsCapabilityVerified,maxDaily:1});
@@ -832,6 +832,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
    if(req.method==='GET'&&p==='/api/image/status'){const st=await studioCapabilities.status({service:'image'});const live=st.configured&&st.state==='connected'&&st.models.length>0;const modelSpecs=IMAGE_MODELS.filter(m=>st.models.includes(m.id)).map(m=>({id:m.id,label:m.label,sizes:m.sizes,ratios:m.ratios||{'1:1':m.sizes},maxReferences:m.maxReferences}));return send(200,{liveAvailable:!internalTeam&&live,configured:st.configured,provider:st.provider,models:st.models,modelSpecs,paidCalls:!!(!internalTeam&&managedVideo&&live),reason:internalTeam?'HUBMODEL_WALLET_UNVERIFIED':live?'':st.configured?'IMAGE_MODEL_NOT_AVAILABLE':'IMAGE_NO_ACTIVE_KEY'});}
    if(req.method==='GET'&&p==='/api/images/jobs'){const projectId=await currentProject();return send(200,{jobs:(await imageResults.recoverAll()).filter(j=>!j.projectId||j.projectId===projectId)});}
    if(req.method==='POST'&&p==='/api/images/generate'){
+     if(internalTeam)return fail(409,'HUBMODEL_WALLET_UNVERIFIED');
      if(!credits)return fail(409,'CREDIT_UNAVAILABLE');
      const body=await readJson(16000);
      if(body?.consent!=='I_ACCEPT_PROVIDER_CHARGES')return fail(403,'PAID_CONSENT_REQUIRED');

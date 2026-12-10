@@ -182,3 +182,18 @@ test("Routing per-key: provider rute tanpa key jatuh kembali ke hubmodel (key Fo
   assert.deepEqual(image.models, ["gpt-image-2"]);
   assert.equal((await cap.select({ service: "image" })).id, hubKey.id);
 });
+
+test("Dramasaku detects a shared Hubmodel key without treating a different provider as image routing", async (t) => {
+  const pools = await fixturePools(t);
+  const key = await pools.add({group:"video",provider:"hubmodel",label:"Shared Hubmodel",secret:"shared-fixture-hubmodel-not-real",dailyLimit:null});
+  await pools.add({group:"video",provider:"888api",label:"Separate 888API",secret:"shared-fixture-888-not-real",dailyLimit:null});
+  const calls=[];
+  const cap=createStudioCapabilities({keyPools:pools,sharedImageKey:true,routeProviders:()=>["888api"],
+    fetchImpl:async(url,opts)=>{calls.push([url,opts.method]);return Response.json({data:[{id:"gpt-image-2"},{id:"some-video-model"}]});}});
+  assert.deepEqual((await cap.status()).models, ["gpt-image-2"]);
+  assert.equal((await cap.select({service:"image"})).id,key.id);
+  assert.deepEqual(calls,[["https://huatianli.cc/v1/models","GET"]]);
+  await pools.update({id:key.id,enabled:false});
+  assert.equal((await cap.status()).configured,false);
+  assert.equal(calls.length,1);
+});

@@ -182,14 +182,14 @@ Rani berjalan menjauh.</textarea>
 <div class="activity-list" id="history-jobs"></div>
 </section><section class="panel view-section" id="credentials">
 <div class="sectiontitle"><div><p class="eyebrow">DRAMASAKU STUDIO</p><h2>Pengaturan Kunci API</h2><p class="hint">Tambahkan kunci untuk layanan teks, gambar, dan video. Kunci yang disimpan tidak akan ditampilkan lagi.</p></div><span class="pill subtle">Hanya admin</span></div>
-<div class="key-intro"><div><strong>Kunci Gambar (Foto)</strong><p>Kelompok terpisah khusus untuk Studio Gambar (Hubmodel).</p></div><div><strong>Kunci Video</strong><p>Kelompok terpisah untuk Video: Hubmodel (Seedance) dan 888API (HappyWan-720p &amp; Seedance 720p JM).</p></div></div>
+<div class="key-intro"><div><strong>Deteksi Gambar &amp; Video</strong><p>Periksa Koneksi membaca model yang tersedia pada kunci penyedia. Model yang terbaca belum tentu siap digunakan.</p></div></div>
 <div class="two-col"><form class="workspace-form" id="keypool-form" method="post">
 <h3>Tambah Kunci API</h3>
-<p class="hint">Pilih layanan (Video atau Gambar) dan penyedia (Hubmodel atau 888API untuk Video). Tersimpan belum berarti katalog atau saldo berhasil diperiksa.</p>
-<div class="work-row"><div><label for="pool-group">Untuk layanan</label><select id="pool-group"><option value="video" selected="">Video</option><option value="creative">Gambar (Foto)</option></select></div><div><label for="pool-provider">Penyedia</label><select id="pool-provider"><option value="hubmodel">Hubmodel</option><option value="888api">888API (HappyWan-720p &amp; Seedance 720p JM)</option><option class="legacy-provider-option" value="other">Lainnya</option></select></div></div>
+<p class="hint">Pilih penyedia kunci. Tidak perlu menambahkan kunci yang sama dua kali.</p>
+<div class="work-row"><div id="pool-group-field"><label for="pool-group">Untuk layanan</label><select id="pool-group"><option value="video" selected="">Video</option><option value="creative">Gambar (Foto)</option></select></div><div><label for="pool-provider">Penyedia</label><select id="pool-provider"><option value="hubmodel">Hubmodel</option><option value="888api">888API (HappyWan-720p &amp; Seedance 720p JM)</option><option class="legacy-provider-option" value="other">Lainnya</option></select></div></div>
 <label for="pool-secret">Kunci API</label><input autocomplete="off" id="pool-secret" minlength="12" placeholder="Tempel kunci API di sini" required="" type="password"/>
 <div hidden id="quick-choice"><label for="quick-provider">Penerbit API key</label><select id="quick-provider"><option value="">Pilih penyedia</option><option value="hubmodel">Hubmodel</option><option value="888api">888API (HappyWan-720p &amp; Seedance 720p JM)</option><option class="legacy-provider-option" value="other">Lainnya</option></select></div><details id="pool-advanced"><summary>Pengaturan lanjutan / provider lain</summary>
-<p class="hint">Kunci Video dan Gambar dikelola terpisah. Tidak ada fallback antar-provider.</p>
+<p class="hint">Kunci hanya digunakan dengan penyedia yang menerbitkannya.</p>
 <label for="pool-label">Nama kunci</label><input id="pool-label" maxlength="80" placeholder="Otomatis jika dikosongkan"/>
 <div class="work-row"><div><label for="pool-limit">Batas permintaan per hari</label><input id="pool-limit" max="100000" min="1" type="number" value="100"/></div><div><label for="pool-priority">Prioritas (1 paling tinggi)</label><select id="pool-priority"><option>1</option><option>2</option><option selected="">5</option><option>7</option><option>10</option></select></div></div>
 </details>
