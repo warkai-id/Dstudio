@@ -90,7 +90,7 @@
     const sizesForRatio = map[ratioEl.value] || specObj?.sizes || ["1024x1024"];
     sizeEl.replaceChildren();
     for (const sz of sizesForRatio) {
-      const opt = internalNode("option", sz);
+      const opt = internalNode("option", sz.includes("@")?sz.split("@").at(-1):sz);
       opt.value = sz;
       sizeEl.append(opt);
     }
@@ -146,7 +146,30 @@
   function modelAvailable() {
     return !!selectedModelSpec();
   }
+  function activeReferenceLimit() {
+    return live?.privateImageRoute?(selectedModelSpec()?.maxReferences||10):10;
+  }
+  function priceCurrentSelection() {
+    const line=$("image-selected-price"), hints=$("image-reference-limits");
+    if(!line||!hints)return;
+    const m=selectedModelSpec(), tier=m?.tariff?.[$("image-output-size")?.value];
+    const active=Boolean(live?.privateImageRoute&&tier);
+    line.hidden=!active;
+    hints.textContent=active?videoText("Maksimal "+activeReferenceLimit()+" referensi JPG/PNG untuk model ini.","Up to "+activeReferenceLimit()+" JPG/PNG references for this model."):
+      videoText("Maksimal 10 gambar referensi. Format umum: JPG, PNG, WebP.","Up to 10 image references. Common formats: JPG, PNG, WebP.");
+    if(!active)return;
+    const refs=slots.filter(s=>s.assetId).length;
+    if(refs>activeReferenceLimit()){
+      line.textContent=videoText("Referensi melebihi batas model. Lepas lampiran yang tidak digunakan.","Too many references. Remove unused attachments.");
+      return;
+    }
+    const micros=tier[refs];
+    const cny=(micros/1000000).toFixed(6).replace(/0{1,4}$/,"");
+    const idr=Math.round(micros*live.idrPerCny/1000000);
+    line.textContent=videoText("Harga pilihan ini: ¥"+cny+" (≈ Rp"+idr+") / gambar","Selected price: ¥"+cny+" (≈ Rp"+idr+") / image");
+  }
   function preview() {
+    priceCurrentSelection();
     const hasPrompt = !!$("image-prompt").value.trim();
     let error = null;
     try {
@@ -162,6 +185,7 @@
       sending ||
       !live?.liveAvailable ||
       !modelAvailable() ||
+      (Boolean(live?.privateImageRoute)&&slots.filter(s=>s.assetId).length>activeReferenceLimit()) ||
       !hasPrompt ||
       !!error;
     if ($("image-generate")) $("image-generate").disabled = !hasPrompt || !!uploading;
@@ -343,29 +367,30 @@
       row.append(remove);
       root.append(row);
     }
-    $("image-add-reference").disabled = slots.length >= 10 || !!uploading;
+    $("image-add-reference").disabled = slots.length >= activeReferenceLimit() || !!uploading;
     $("image-save-draft").disabled = !internalState?.projectHash || !!uploading;
     preview();
   }
   /* __ATTACH_SLOT_BEGIN__ */
-  function attachSlot(slots, id, resolve) {
+  function attachSlot(slots, id, resolve, cap=10) {
     const asset = resolve(id);
     if (!asset || asset.kind !== "image")
       return { slots, error: null, ok: false };
     if (slots.some((s) => s.assetId === id))
       return { slots, error: "Gambar sudah dilampirkan.", ok: false };
+    if(slots.filter(s=>s.assetId).length>=cap)return {slots,error:"Maksimal "+cap+" gambar referensi.",ok:false};
     const next = slots.map((s) => ({ ...s }));
     const empty = next.find((s) => !s.assetId);
     if (empty) empty.assetId = id;
-    else if (next.length < 10) next.push({ assetId: id });
+    else if (next.length < cap) next.push({ assetId: id });
     else
-      return { slots, error: "Maksimal 10 gambar referensi.", ok: false };
+      return { slots, error: "Maksimal "+cap+" gambar referensi.", ok: false };
     return { slots: next, error: null, ok: true };
   }
   /* __ATTACH_SLOT_END__ */
   function attach(id) {
     if (uploading) return false;
-    const result = attachSlot(slots, id, resolve);
+    const result = attachSlot(slots, id, resolve, activeReferenceLimit());
     if (!result.ok) {
       if (result.error)
         $("image-reference-status").textContent = result.error;
@@ -463,7 +488,7 @@
     if (!csrf) return;
     const owner = projectId;
     try {
-      const status = await api("/api/image/status");
+      const status = await api("/api/image/status",{timeoutMs:18000});
       if (owner !== projectId) return;
       live = status;
       syncModelControls();
@@ -487,6 +512,20 @@
           $("image-status").textContent = "Pembuatan gambar AI belum tersedia.";
         } else {
           $("image-status").textContent = "Siap membuat gambar.";
+        }
+      }
+      if(Array.isArray(status.catalogPriceCards)){
+        const list=$("image-price-list"),note=$("image-price-note");
+        if(note)note.textContent=videoText("Tarif resmi per model. Angka rupiah hasil konversi; model bertarif menurut ukuran atau referensi mengikuti pilihan.", "Official tariff per model. Rupiah values are converted; size and reference tiers follow your selections.");
+        if(list){
+          list.replaceChildren();
+          for(const row of status.catalogPriceCards){
+            const price=row.priceConflict?videoText("Tarif resmi tidak konsisten","Conflicting published prices"):row.idr===null?videoText("Tarif belum tersedia","Price unavailable"):
+              (row.from?videoText("Mulai ","From "):"")+"≈ Rp"+row.idr+"/"+videoText("gambar","image");
+            const detail=row.largeCny?videoText(" · gambar besar ¥0,175; tambah ¥0,0375 per referensi"," · large image ¥0.175; add ¥0.0375 per reference"):"";
+            list.append(internalNode("li",row.id+" · "+price+detail));
+          }
+          list.hidden=!status.catalogPriceCards.length;
         }
       }
       const priceState=$("image-price-status");
@@ -540,7 +579,18 @@
         references: spec().references,
       };
       const body = { input, consent: "I_ACCEPT_PROVIDER_CHARGES" };
-      if (typeof window.dramasakuCredits?.authorize === "function") {
+      if(live.privateImageRoute){
+        if(input.prompt.length>activeModel.maxPromptChars||input.references.length>activeModel.maxReferences){
+          $("image-status").textContent=videoText("Batas model: "+activeModel.maxPromptChars+" karakter, "+activeModel.maxReferences+" referensi.","Model limits: "+activeModel.maxPromptChars+" characters, "+activeModel.maxReferences+" references.");
+          return;
+        }
+        const {cny,idr,budgetSufficient}=await api("/api/images/quote",{method:"POST",body:input,timeoutMs:18000});
+        if(!budgetSufficient){$("image-status").textContent=videoText("Saldo tidak cukup untuk pilihan ini.","Insufficient balance for this selection.");return;}
+        if(!confirm(videoText("Hasilkan satu gambar: ¥"+cny+" (≈ Rp"+idr+")?","Generate one image for ¥"+cny+" (≈ Rp"+idr+")?")))return;
+        body.expectedPriceCny=cny;body.expectedPriceIdr=idr;
+      }
+      if(live.privateImageRoute){ /* exact per-model confirmation above */ }
+      else if (typeof window.dramasakuCredits?.authorize === "function") {
         await window.dramasakuCredits.authorize("/api/images/generate", body);
       } else if (
         !confirm(
@@ -558,6 +608,7 @@
         method: "POST",
         body,
       });
+      if(state==='submitting'){ $("image-status").textContent=videoText('Gambar sedang diproses. Lihat hasil di Aset; jangan kirim ulang.','Image is processing. Check Assets; do not submit again.'); return; }
       if(state==='result_storage_failed'){ $("image-status").textContent="Penyimpanan hasil gagal. Jangan kirim ulang. Job "+jobId; return; }
       if(state==='result_received'){ $("image-status").textContent="Hasil diterima; sedang memulihkan aset. Jangan kirim ulang. Job "+jobId; return; }
       showResult(asset);
@@ -615,7 +666,7 @@
     syncProject,
   };
   $("image-add-reference").onclick = () => {
-    if (slots.length < 10) {
+    if (slots.length < activeReferenceLimit()) {
       slots.push({ assetId: null });
       paint();
     }

@@ -37,17 +37,26 @@ import {testVideoLocally} from './video-local-test.mjs';
 import {createProductionStore} from './production.mjs';
 import {createProjectPackages} from './project-package.mjs';
 import {createPrevizService} from './previz-service.mjs';
+import {createPrivateImageAdapter,compileImageProfileRequest} from './image-private-adapter.mjs';
+import {imageProfileStore} from './image-private-profile.mjs';
+import {origins as approvedImageOrigins} from '../../packages/providers/src/video-routes.mjs';
 import {createMotionService} from './motion-service.mjs';
 import {importImage} from './image-import.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 const dir=dirname(fileURLToPath(import.meta.url));
-export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBind=false,internalTeam=false,teamPilotEnabled=false,htPilotEnabled=false,staging888Paid=false,teamLogin=false,adminToken=process.env.DRAMASAKU_LOCAL_ADMIN_TOKEN,teamMemberToken=process.env.DRAMASAKU_TEAM_MEMBER_TOKEN||null,vaultKey=process.env.DRAMASAKU_VAULT_KEY_B64,vaultFile=process.env.DRAMASAKU_VAULT_FILE||resolve(dir,'../../.local-private/credentials.enc.json'),demo=null,assetRoot,videoEnabled=false,videoCapabilityVerified=false,readOnlyEnabled=false,videoFetchImpl=fetch,videoMediaHosts=[],ttsEnabled=false,ttsCapabilityVerified=false,ttsFetchImpl=fetch,keyTestFetchImpl=fetch,workflowLlmFetchImpl=fetch,imageFetchImpl=fetch,publicOrigin=null,referenceMediaOrigin=null,managedVideo=false,channelFetch=videoFetchImpl,channelMediaHosts={}}={}){
+export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBind=false,internalTeam=false,teamPilotEnabled=false,htPilotEnabled=false,staging888Paid=false,stagingImagePaid=false,teamLogin=false,adminToken=process.env.DRAMASAKU_LOCAL_ADMIN_TOKEN,teamMemberToken=process.env.DRAMASAKU_TEAM_MEMBER_TOKEN||null,vaultKey=process.env.DRAMASAKU_VAULT_KEY_B64,vaultFile=process.env.DRAMASAKU_VAULT_FILE||resolve(dir,'../../.local-private/credentials.enc.json'),demo=null,assetRoot,videoEnabled=false,videoCapabilityVerified=false,readOnlyEnabled=false,videoFetchImpl=fetch,videoMediaHosts=[],ttsEnabled=false,ttsCapabilityVerified=false,ttsFetchImpl=fetch,keyTestFetchImpl=fetch,workflowLlmFetchImpl=fetch,imageFetchImpl=fetch,publicOrigin=null,referenceMediaOrigin=null,managedVideo=false,channelFetch=videoFetchImpl,channelMediaHosts={}}={}){
  const activePilotModel=htPilotEnabled?HT_PILOT_MODEL:PILOT_MODEL;
  const activePilotCents=htPilotEnabled?HT_PILOT_CENTS:PILOT_CENTS;
  const activePilotResolution=htPilotEnabled?'480p':'720p';
  const activePilotEstimateCny=htPilotEnabled?'1.50':'1.75';
  const paid888Configured=Boolean(internalTeam&&managedVideo&&staging888Paid&&publicOrigin&&referenceMediaOrigin&&publicOrigin!==referenceMediaOrigin&&channelMediaHosts['888api']?.includes('888api.xin'));
+ const imageEnabled=Boolean(internalTeam&&managedVideo&&stagingImagePaid);
+ let imageProfile=null;
+ const profileStore=imageEnabled?imageProfileStore(join(dirname(vaultFile),'image-profile.enc'),vaultKey,approvedImageOrigins):null;
+ const rawImageFetch=imageFetchImpl;
+ const imageHolds=new Map();
+ const imageHeld=provider=>[...imageHolds.values()].filter(x=>x.provider===provider).reduce((a,x)=>a+x.micros,0);
  const staging888Models=[HAPPYWAN_888API_ID,SEEDANCE_JM_888API_ID];
  const pilotConfigured=internalTeam&&managedVideo&&(paid888Configured||(teamPilotEnabled===true&&Boolean(publicOrigin&&referenceMediaOrigin&&publicOrigin!==referenceMediaOrigin&&channelMediaHosts.hubmodel?.length))||(htPilotEnabled===true&&Boolean(publicOrigin&&(channelMediaHosts.hubmodel?.length||channelMediaHosts['888api']?.length))));
  if(internalTeam){
@@ -176,7 +185,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  };
  const videoEngine=createVideoEngine({
   staging888Models:paid888Configured?staging888Models:null,
-  staging888Budget:paid888Configured?()=>teamBudget.providerSnapshot('888api').remainingCents:null,
+  staging888Budget:paid888Configured?()=>Math.max(0,Math.floor((teamBudget.providerSnapshot('888api').remainingMicros-imageHeld('888api'))/10000)):null,
   creditLedger:pilotConfigured?null:billing,teamPilot:pilotConfigured?pilotApi:null,allowHtPilot:htPilotEnabled&&pilotConfigured,priceVideo:({provider,model})=>{
   // Tarif per provider (Hubmodel vs 888API — terpisah penuh, tanpa fallback silang).
   if(provider==='hubmodel'){
@@ -206,7 +215,24 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  // ada route aktif, dipakai provider manual yang dipilih admin.
  const creativeRouteProviders=()=>{const policy=videoEngine.control();const ordered=policy.routes.filter(r=>r.enabled&&r.contractReady&&(policy.mode==='auto'||r.id===policy.manual)).sort((a,b)=>a.priority-b.priority).map(r=>r.id);return ordered.length?ordered:[policy.manual??'hubmodel'];};
  const studioCapabilities=createStudioCapabilities({keyPools,fetchImpl:keyTestFetchImpl,routeProviders:creativeRouteProviders,sharedImageKey:internalTeam});
- const imageResults=createImageResults({root:join(dirname(vaultFile),'image-results'),saveAsset:(...args)=>seedance.addAsset(...args),settle:record=>credits.settle({job:record.id,method:'invoice',evidence:record.requestHash,rupiah:record.charged})});
+ const profileAdapter=p=>createPrivateImageAdapter({profile:p,fetchImpl:rawImageFetch,mediaHosts:[new URL(p.origin).hostname,...(channelMediaHosts[p.provider]||[])]});
+ const profileAvailable=p=>Math.max(0,teamBudget.providerSnapshot(p.provider).remainingMicros-imageHeld(p.provider)-
+  (paid888Configured&&p.provider===modelProvider(staging888Models[0])?videoEngine.staging888ReservedCents()*10000:0));
+ const imageResults=createImageResults({
+  root:join(dirname(vaultFile),'image-results'),saveAsset:(...args)=>seedance.addAsset(...args),
+  loadMedia:async rec=>{
+   if(!imageProfile||rec.provider!==imageProfile.provider)throw Error('IMAGE_PROFILE_REQUIRED');
+   return profileAdapter(imageProfile).recover(rec.receipt,{secret:await keyPools.getForInternalTask(rec.keyId,'video',rec.provider)});
+  },
+  settle:record=>{
+   if(!Number.isSafeInteger(record.costMicros))return credits.settle({job:record.id,method:'invoice',evidence:record.requestHash,rupiah:record.charged});
+   const existing=teamBudget.usageFor(record.id);
+   if(existing&&(existing.provider!==record.provider||(existing.costMicros??existing.costCents*10000)!==record.costMicros))throw Error('IMAGE_SETTLEMENT_MISMATCH');
+   if(!existing)teamBudget.recordUsage({provider:record.provider,jobId:record.id,
+    verifiedCostMicros:record.costMicros,evidenceRef:record.receipt?.requestId||('image-contract-'+record.id)});
+   imageHolds.delete(record.id);
+  },
+ });
  const imageEngine=createImageEngine({keyPools,capabilities:studioCapabilities,fetchImpl:imageFetchImpl});
  const tts=createLocalTtsEngine({root:resolve(dirname(vaultFile),'tts-audio'),loadApiKey:slot=>vault.getForServerOnly(slot),fetchImpl:ttsFetchImpl,enabled:ttsEnabled,capabilityVerified:ttsCapabilityVerified,maxDaily:1});
  const production=createProductionStore({root:resolve(dirname(vaultFile),'production'),workspace,assets:seedance});
@@ -390,6 +416,19 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
      if(!req.headers['x-dramasaku-csrf']||denyKey(req.headers['x-dramasaku-csrf'],s.csrf))return fail(403,'CSRF_DENIED');
    }
    const isAdmin=(s.role||'admin')==='admin';
+   if(p==='/api/admin/image-profile'){
+    if(!isAdmin)return fail(403,'ADMIN_REQUIRED');
+    if(!profileStore)return fail(404,'IMAGE_PROFILE_DISABLED');
+    if(req.method==='GET')return send(200,{configured:Boolean(imageProfile),modelCount:imageProfile?.models.size??0},{'cache-control':'no-store'});
+    if(req.method==='POST'){
+     const input=await readJson(240000);
+     return await edit(async()=>{
+      if((await imageResults.teamHolds()).length)return fail(409,'IMAGE_JOBS_UNRESOLVED');
+      imageProfile=await profileStore.save(input);
+      return send(200,{configured:true,modelCount:imageProfile.models.size},{'cache-control':'no-store'});
+     });
+    }
+   }
    if(internalTeam&&staging888Paid&&p==='/api/admin/video-recovery'){
      if(!isAdmin)return fail(403,'ADMIN_REQUIRED');
      if(req.method==='GET')return send(200,{jobs:videoEngine.listTeam888Unknown()});
@@ -608,6 +647,49 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
       void videoEngine.pump().catch(()=>{});
       return send(201,{job});
      });
+    }
+    if(req.method==='POST'&&p==='/api/images/quote'&&imageProfile){
+     const profile=imageProfile;
+     const input=await readJson(30000);
+     const catalog=await studioCapabilities.readProviderCatalog(profile.provider);
+     const quote=profile.quote(input,IDR_PER_CNY);
+     if(!quote||!catalog.modelIds.includes(input?.model))return fail(409,'IMAGE_MODEL_NOT_AVAILABLE');
+     return send(200,{cny:quote.cny,idr:quote.idr,budgetSufficient:profileAvailable(profile)>=quote.micros});
+    }
+    if(req.method==='POST'&&p==='/api/images/generate'&&imageProfile){
+     const profile=imageProfile;
+     const body=await readJson(30000);
+     if(body?.consent!=='I_ACCEPT_PROVIDER_CHARGES')return fail(403,'PAID_CONSENT_REQUIRED');
+     const quote=profile.quote(body?.input,IDR_PER_CNY);
+     if(!quote||body?.expectedPriceIdr!==quote.idr||body?.expectedPriceCny!==quote.cny)return fail(409,'IMAGE_PRICE_CONFIRMATION_REQUIRED');
+     const catalog=await studioCapabilities.readProviderCatalog(profile.provider,{fresh:true});
+     if(!catalog.modelIds.includes(body?.input?.model))return fail(409,'IMAGE_MODEL_NOT_AVAILABLE');
+     const projectId=await currentProject();
+     const resolveImage=id=>{const asset=seedance.resolveAsset(id);return asset&&asset.projectId===projectId?asset:null;};
+     const plan=compileImageProfileRequest(body.input,resolveImage,profile);
+     const secret=await keyPools.getForInternalTask(catalog.keyId,'video',profile.provider);
+     const job=await edit(async()=>{
+      if(!session(req))throw Object.assign(Error('AUTH_REQUIRED'),{code:'AUTH_REQUIRED',status:401});
+      const previous=(await imageResults.teamHolds()).find(r=>r.projectId===projectId&&r.requestHash===plan.requestHash);
+      if(previous)throw Object.assign(Error('IMAGE_CHECK_PREVIOUS_JOB'),{code:'IMAGE_CHECK_PREVIOUS_JOB',status:409});
+      if(profile!==imageProfile)throw Object.assign(Error('IMAGE_PRICE_CONFIRMATION_REQUIRED'),{code:'IMAGE_PRICE_CONFIRMATION_REQUIRED',status:409});
+      if(profileAvailable(profile)<quote.micros)throw Object.assign(Error('IMAGE_BUDGET_REQUIRED'),{code:'IMAGE_BUDGET_REQUIRED',status:409});
+      const id=randomBytes(12).toString('hex');imageHolds.set(id,{provider:profile.provider,micros:quote.micros});
+      try{await imageResults.begin({id,provider:profile.provider,projectId,keyId:catalog.keyId,charged:quote.idr,costMicros:quote.micros,requestHash:plan.requestHash});}
+      catch(e){imageHolds.delete(id);throw e;}
+      return id;
+     });
+     void (async()=>{
+      let receipt;
+      try{receipt=await profileAdapter(profile).submit({input:plan.input,resolveAsset:resolveImage,readAsset:id=>seedance.readAsset(id),secret,consent:body.consent});}
+      catch(e){
+       const rejected=['IMAGE_PROVIDER_REJECTED','IMAGE_REFERENCE_MISSING','IMAGE_REFERENCE_LIMIT','IMAGE_PRIVATE_REFERENCE_LIMIT'].includes(e.code);
+       await imageResults.failed(job,!rejected).then(()=>{if(rejected)imageHolds.delete(job);}).catch(()=>{});
+       return;
+      }
+      try{await imageResults.receive(job,receipt);await imageResults.tryRecover(job);}catch{}
+     })().catch(()=>{});
+     return send(202,{jobId:job,state:'submitting'});
     }
     const error=teamMutationError(req.method,p);if(error)return fail(409,error);
 
@@ -841,6 +923,25 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
      const input=await readJson(90_000);if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['project','replace','expectedCurrentInputHash'].includes(k)))return fail(422,'PROJECT_IMPORT_INVALID');
      const imported=await edit(()=>workspace.importPortable(input.project,{replace:input.replace===true,expectedCurrentInputHash:input.expectedCurrentInputHash??null}));return send(200,{workspace:imported});
    }
+   if(req.method==='GET'&&p==='/api/image/status'&&internalTeam){
+     const profile=imageProfile;
+     if(!profile)return send(200,{liveAvailable:false,configured:false,models:[],modelSpecs:[],catalogPriceCards:[],paidCalls:false,reason:'IMAGE_ACCOUNT_RATE_UNVERIFIED'});
+     const cat=await studioCapabilities.readProviderCatalog(profile.provider);
+     const specs=cat.modelIds.map(profile.spec).filter(Boolean).map(m=>({...m,
+      maxReferences:Math.min(m.maxReferences,10),
+      tariff:Object.fromEntries(m.sizes.map(size=>[size,profile.models.get(m.id).choices.get(size).priceMicrosByReferenceCount.slice(0,11)])),
+     }));
+     const active=specs.length>0;
+     const sufficient=specs.some(m=>m.sizes.some(size=>profile.quote({model:m.id,size},IDR_PER_CNY).micros<=profileAvailable(profile)));
+     const cards=specs.map(m=>{
+       const price=m.sizes.reduce((min,size)=>Math.min(min,profile.quote({model:m.id,size},IDR_PER_CNY).micros),Infinity);
+       return {id:m.id,cny:price/1000000,idr:Math.round(price*IDR_PER_CNY/1000000),from:true};
+     });
+     for(const id of profile.catalogOnly)if(cat.modelIds.includes(id))cards.push({id,cny:null,idr:null,priceConflict:true});
+     return send(200,{liveAvailable:active&&sufficient,configured:cat.configured,models:specs.map(m=>m.id),modelSpecs:specs,
+       catalogPriceCards:cards,catalogState:cat.state,privateImageRoute:active,idrPerCny:IDR_PER_CNY,
+       paidCalls:active&&sufficient,reason:active?(sufficient?'':'IMAGE_BUDGET_REQUIRED'):'IMAGE_ACCOUNT_RATE_UNVERIFIED'});
+   }
    if(req.method==='GET'&&p==='/api/image/status'){const st=await studioCapabilities.status({service:'image'});const live=st.configured&&st.state==='connected'&&st.models.length>0;const modelSpecs=IMAGE_MODELS.filter(m=>st.models.includes(m.id)).map(m=>({id:m.id,label:m.label,sizes:m.sizes,ratios:m.ratios||{'1:1':m.sizes},maxReferences:m.maxReferences}));return send(200,{liveAvailable:!internalTeam&&live,configured:st.configured,provider:st.provider,models:st.models,modelSpecs,paidCalls:!!(!internalTeam&&managedVideo&&live),reason:internalTeam?'HUBMODEL_WALLET_UNVERIFIED':live?'':st.configured?'IMAGE_MODEL_NOT_AVAILABLE':'IMAGE_NO_ACTIVE_KEY'});}
    if(req.method==='GET'&&p==='/api/images/jobs'){const projectId=await currentProject();return send(200,{jobs:(await imageResults.recoverAll()).filter(j=>!j.projectId||j.projectId===projectId)});}
    if(req.method==='POST'&&p==='/api/images/generate'){
@@ -891,7 +992,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
    if(req.method==='GET'&&p==='/api/project-package/export'){let skipped=0;const data=await edit(()=>packages.export({onMissingDrafts:n=>{skipped=n;}}));const body=JSON.stringify(data);res.writeHead(200,{'content-type':'application/json; charset=utf-8','content-disposition':'attachment; filename=dramasaku-project.studio.json','x-skipped-video-drafts':String(skipped),'content-length':Buffer.byteLength(body),...security});res.end(body);return;}
    if(req.method==='POST'&&p==='/api/project-package/preview')return send(200,packages.preview(await readJson(95_000_000)));
    if(req.method==='POST'&&p==='/api/project-package/import'){const input=await readJson(95_000_000);return send(200,await edit(()=>packages.import(input)));}
-   if(req.method==='GET'&&p==='/api/studio/status'){const img=await studioCapabilities.status({service:'image'}).catch(()=>null);return send(200,{version:'0.8.0',mode:'local_internal',tools:await localTools(),paidVideoEnabled:videoEnabled&&videoCapabilityVerified,paidTtsEnabled:false,paidImageEnabled:!!(!internalTeam&&img&&img.configured&&img.state==='connected'&&img.models.length),readOnlyVideo:readOnlyEnabled,modelCount:videoCatalog().models.length,sharing:'portable_package',maxPackageMediaBytes:64*1024*1024,multiUser:false});}
+   if(req.method==='GET'&&p==='/api/studio/status'){const img=internalTeam?null:await studioCapabilities.status({service:'image'}).catch(()=>null);return send(200,{version:'0.8.0',mode:'local_internal',tools:await localTools(),paidVideoEnabled:videoEnabled&&videoCapabilityVerified,paidTtsEnabled:false,paidImageEnabled:!!(!internalTeam&&img&&img.configured&&img.state==='connected'&&img.models.length),readOnlyVideo:readOnlyEnabled,modelCount:videoCatalog().models.length,sharing:'portable_package',maxPackageMediaBytes:64*1024*1024,multiUser:false});}
    if(req.method==='GET'&&p==='/api/video/status'){
     const state=await videoStatus(null,!isAdmin), policy=videoEngine.control();
     const ready=new Set(state.availableModels??[]);
@@ -1031,7 +1132,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   }catch(e){const expected=['SECRET_INVALID','INVALID_PROVIDER_SLOT','INVALID_STATE','INVALID_ACTION','VAULT_FORMAT_INVALID'];return fail(e.status||(e.name==='DomainError'||expected.includes(e.code||e.message)?422:500),e.code||'SERVER_ERROR');}
  });
  async function cleanAssets(){
-  if(managedVideo)await imageResults.recoverAll();
+  if(managedVideo)await imageResults.recoverAll({skipRemote:true});
   await seedance.expireAssets(production.isRenderSource);
   await videoEngine.expireResults();
   await production.expireRenders();
@@ -1046,7 +1147,11 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
     if(!job||job.released)credits.release(u.job);
    }
   }
-  if(managedVideo)await imageResults.recoverAll({startup:true});
+  if(managedVideo){
+   imageProfile=await profileStore?.load()??null;
+   for(const row of await imageResults.teamHolds())if(!teamBudget.usageFor(row.id))imageHolds.set(row.id,{provider:row.provider,micros:row.costMicros});
+   await imageResults.recoverAll({startup:true,skipRemote:true});
+  }
   await cleanAssets();
   await new Promise(resolve=>server.listen(port,host,resolve));
   let timer;

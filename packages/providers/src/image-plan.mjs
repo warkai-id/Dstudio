@@ -33,7 +33,7 @@ export const IMAGE_MODELS = Object.freeze([
 const bad = (code) => {
   throw Object.assign(Error(code), { code, status: 422 });
 };
-export function compileImageRequest(input, resolve = () => null) {
+export function compileImageRequest(input, resolve = () => null, modelSpecs = IMAGE_MODELS) {
   if (
     !input ||
     typeof input !== "object" ||
@@ -43,7 +43,7 @@ export function compileImageRequest(input, resolve = () => null) {
     )
   )
     bad("IMAGE_INPUT_INVALID");
-  const model = IMAGE_MODELS.find((m) => m.id === input.model);
+  const model = modelSpecs.find((m) => m.id === input.model);
   if (!model) bad("IMAGE_MODEL_UNSUPPORTED");
   const prompt = typeof input.prompt === "string" ? input.prompt.trim() : null;
   if (

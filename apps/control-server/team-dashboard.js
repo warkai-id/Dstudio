@@ -350,3 +350,20 @@
   await Promise.all([refreshWallet(),refreshRecovery()]);
  },refresh:async()=>{await Promise.all([refreshWallet(),refreshRecovery()]);}};
 })();
+
+document.getElementById('private-image-profile-form')?.addEventListener('submit',async e=>{
+ e.preventDefault();
+ const field=document.getElementById('private-image-profile-file');
+ const status=document.getElementById('private-image-profile-message');
+ const file=field.files?.[0];
+ const button=e.currentTarget.querySelector('button');
+ if(!file||file.size>240000){status.textContent='Pilih file JSON hingga 240 KB.';return;}
+ button.disabled=true;
+ try{
+  const data=await api('/api/admin/image-profile',{method:'POST',body:JSON.parse(await file.text())});
+  status.textContent='Konfigurasi tersimpan untuk '+data.modelCount+' model.';
+  field.value='';
+ }catch(err){
+  status.textContent=err?.message==='IMAGE_JOBS_UNRESOLVED'?'Tunggu semua job Gambar selesai sebelum mengganti konfigurasi.':'Konfigurasi tidak tersimpan. Periksa file dan akses Admin.';
+ }finally{button.disabled=false;}
+});

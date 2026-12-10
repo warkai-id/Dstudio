@@ -7,7 +7,7 @@ const failure=code=>Object.assign(Error(code),{code,status:409});
 
 // Contains output bytes, never credentials or input prompts. Recovery only saves
 // an already received result and repeats the idempotent ledger operation.
-export function createImageResults({root,saveAsset,settle}){
+export function createImageResults({root,saveAsset,settle,loadMedia}){
  let chain=Promise.resolve();
  const serial=fn=>{const next=chain.then(fn);chain=next.catch(()=>{});return next;};
  const path=id=>{if(!valid.test(id))throw failure('IMAGE_JOB_INVALID');return join(root,id+'.json');};
@@ -20,12 +20,18 @@ export function createImageResults({root,saveAsset,settle}){
  const publicJob=r=>({id:r.id,projectId:r.projectId,state:r.state,assetId:r.assetId||null,errorCode:r.errorCode||null,updatedAt:r.updatedAt});
  async function recover(record){
   if(record.state!=='result_received')return publicJob(record);
-  const bytes=Buffer.from(record.bytes,'base64');
-  if(digest(bytes)!==record.sha256)throw failure('IMAGE_RESULT_CORRUPT');
   try{
+   let bytes,name='dramasaku-gambar.png';
+   if(record.receipt){
+    const media=await loadMedia(record);
+    bytes=media.bytes;if(media.mime==='image/jpeg')name='dramasaku-gambar.jpg';
+   }else{
+    bytes=Buffer.from(record.bytes,'base64');
+    if(digest(bytes)!==record.sha256)throw failure('IMAGE_RESULT_CORRUPT');
+   }
    await settle(record);
-   const asset=await saveAsset(bytes,'dramasaku-gambar.png',{projectId:record.projectId,generatedJobId:record.id});
-   const next={...record,state:'ready',assetId:asset.id,errorCode:null,updatedAt:new Date().toISOString()};delete next.bytes;
+   const asset=await saveAsset(bytes,name,{projectId:record.projectId,generatedJobId:record.id});
+   const next={...record,state:'ready',assetId:asset.id,errorCode:null,updatedAt:new Date().toISOString()};delete next.bytes;delete next.receipt;
    await put(next);return {...publicJob(next),asset,charged:record.charged};
   }catch{
    await put({...record,errorCode:'IMAGE_ASSET_RECOVERY_PENDING',updatedAt:new Date().toISOString()});
@@ -34,6 +40,21 @@ export function createImageResults({root,saveAsset,settle}){
  }
  return {
   begin:record=>serial(()=>put({...record,state:'submitting',updatedAt:new Date().toISOString()})),
+  receive:(id,receipt)=>serial(async()=>{
+   const record=await get(id);
+   if(record.state!=='submitting')throw failure('IMAGE_JOB_STATE_INVALID');
+   await put({...record,receipt,state:'result_received',updatedAt:new Date().toISOString()});
+  }),
+  tryRecover:id=>serial(async()=>recover(await get(id))),
+  teamHolds:()=>serial(async()=>{
+   await mkdir(root,{recursive:true,mode:0o700});const rows=[];
+   for(const name of await readdir(root)){
+    if(!/^[a-f0-9]{24}\.json$/.test(name))continue;
+    const r=await get(name.slice(0,24));
+    if(typeof r.provider==='string'&&Number.isSafeInteger(r.costMicros)&&['submitting','submission_unknown','result_received'].includes(r.state))rows.push(r);
+   }
+   return rows;
+  }),
   finish:(id,result)=>serial(async()=>{
    const record=await get(id);
    const received={...record,state:'result_received',bytes:result.bytes.toString('base64'),sha256:digest(result.bytes),requestHash:result.requestHash,updatedAt:new Date().toISOString()};
@@ -44,12 +65,13 @@ export function createImageResults({root,saveAsset,settle}){
    await mkdir(root,{recursive:true,mode:0o700});const jobs=[];
    for(const name of await readdir(root)){if(!/^[a-f0-9]{24}\.json$/.test(name))continue;jobs.push(publicJob(await get(name.slice(0,24))));}return jobs;
   }),
-  recoverAll:({startup=false}={})=>serial(async()=>{
+  recoverAll:({startup=false,skipRemote=false}={})=>serial(async()=>{
    await mkdir(root,{recursive:true,mode:0o700});const jobs=[];
    for(const name of await readdir(root)){
     if(!/^[a-f0-9]{24}\.json$/.test(name))continue;
     const record=await get(name.slice(0,24));
     if(startup&&record.state==='submitting'){record.state='submission_unknown';record.errorCode='IMAGE_SUBMISSION_UNKNOWN';await put(record);}
+    if(skipRemote&&record.receipt){jobs.push(publicJob(record));continue;}
     try{jobs.push(await recover(record));}catch{jobs.push({...publicJob(record),errorCode:'IMAGE_ASSET_RECOVERY_PENDING'});}
    }
    return jobs;

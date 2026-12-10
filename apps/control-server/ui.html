@@ -49,13 +49,13 @@ Rani berjalan menjauh.</textarea>
 <p class="hint">Tulis gambaran visual, lampirkan referensi bila perlu, lalu pilih model, rasio, dan resolusi.</p>
 <label for="image-prompt">Deskripsi gambar</label><textarea class="full-textarea" id="image-prompt" maxlength="20000" placeholder="Describe subject, wardrobe, lighting and composition…" rows="5"></textarea>
 <div class="prompt-tools"><small id="image-prompt-count">0 / 20000</small><button class="ghost" type="button" data-expand-prompt="image-prompt" aria-controls="image-prompt" aria-expanded="false">Perluas prompt</button></div>
-<div class="panel-inner"><h3>Referensi Gambar</h3><p class="hint">Maksimal 10 gambar referensi. Format umum: JPG, PNG, WebP.</p><div id="image-reference-slots"></div><div class="work-actions"><button class="ghost" id="image-add-reference" type="button">+ Tambahkan gambar</button></div><p class="status" id="image-reference-status" role="status"></p><details><summary>Impor atau pilih dari gambar tersimpan</summary><label for="image-upload">Impor gambar dari komputer</label><input id="image-upload" type="file" accept="image/png,image/jpeg,image/webp" multiple><button id="image-upload-button" type="button">Impor Gambar Lokal</button><div id="image-briefs" class="activity-list"></div><div class="image-library" id="image-library"><p class="hint">Masuk untuk melihat referensi tersimpan.</p></div></details></div>
+<div class="panel-inner"><h3>Referensi Gambar</h3><p class="hint" id="image-reference-limits">Maksimal 10 gambar referensi. Format umum: JPG, PNG, WebP.</p><div id="image-reference-slots"></div><div class="work-actions"><button class="ghost" id="image-add-reference" type="button">+ Tambahkan gambar</button></div><p class="status" id="image-reference-status" role="status"></p><details><summary>Impor atau pilih dari gambar tersimpan</summary><label for="image-upload">Impor gambar dari komputer</label><input id="image-upload" type="file" accept="image/png,image/jpeg,image/webp" multiple><button id="image-upload-button" type="button">Impor Gambar Lokal</button><div id="image-briefs" class="activity-list"></div><div class="image-library" id="image-library"><p class="hint">Masuk untuk melihat referensi tersimpan.</p></div></details></div>
 <div class="simple-settings image-default-settings">
 <div><label for="image-model">Model gambar</label><select id="image-model" disabled><option value="">Belum ada model Foto aktif</option></select></div>
 <div><label for="image-ratio">Rasio</label><select id="image-ratio" disabled><option value="">—</option></select></div>
 <div><label for="image-output-size">Resolusi</label><select id="image-output-size" disabled><option value="">—</option></select></div>
 </div>
-<details class="model-card"><summary>Info Harga</summary><p class="hint">GPT Image 2: mulai sekitar Rp548 per gambar. Biaya akhir mengikuti ukuran dan kualitas. Ini bukan tarif tetap.</p><p class="hint" id="image-price-status"></p></details>
+<details class="model-card"><summary>Info Harga</summary><p class="hint" id="image-price-note">GPT Image 2: mulai sekitar Rp548 per gambar. Biaya akhir mengikuti ukuran dan kualitas. Ini bukan tarif tetap.</p><ul id="image-price-list" hidden></ul><p class="hint" id="image-selected-price" role="status" hidden></p><p class="hint" id="image-price-status"></p></details>
 <div class="work-actions"><button type="button" class="ghost" id="image-professional-toggle" aria-controls="image-professional-settings" aria-expanded="false">Mode Profesional</button></div>
 <div id="image-professional-settings" class="panel-inner" hidden>
 <h3>Mode Profesional</h3>
@@ -207,6 +207,11 @@ Rani berjalan menjauh.</textarea>
 <details class="legacy-settings" hidden=""><summary>Pengaturan lama</summary><div class="credentiallayout"><form id="savekey"><label for="slot">Layanan</label><select id="slot"><option value="story_llm">Story / LLM</option><option value="image">Image Generation</option><option value="video">Video Generation</option><option value="publishing">Publishing / Social</option></select><label for="apikey">Kunci API</label><input autocomplete="off" id="apikey" minlength="12" type="password"/><button type="submit">Simpan</button><p class="status" id="keystatus">Belum masuk.</p></form><div><div id="slotlist"></div></div></div></details>
 </section>
 <section class="panel view-section" id="provider-credit">
+<details class="admin-only team-only panel-inner"><summary>Konfigurasi privat Studio Gambar</summary>
+<p class="hint">Unggah konfigurasi model yang sudah diverifikasi. Tidak perlu memasukkan API key ke file ini.</p>
+<form id="private-image-profile-form"><label>File konfigurasi (JSON)<input id="private-image-profile-file" type="file" accept=".json,application/json" required></label>
+<button type="submit">Simpan konfigurasi Gambar</button><p role="status" id="private-image-profile-message"></p></form></details>
+
 <section id="video-central" class="key-manager-panel" hidden>
 <h3>Provider &amp; Kredit</h3><form id="route-form">
 <div class="work-row"><label>Routing<select id="route-mode"><option value="manual">Manual</option><option value="auto">Otomatis</option></select></label><label>Provider manual<select id="route-manual"></select></label></div>

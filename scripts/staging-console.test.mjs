@@ -81,6 +81,27 @@ test('staging 888API opt-in is off by default and requires its official media ho
  assert.equal(parseStagingEnv({...media,DRAMASAKU_888API_MEDIA_HOSTS:'888api.xin',DRAMASAKU_STAGING_888API_ORIGIN:'https://studio-stg.zetalgo.com'}).staging888Paid,false);
 });
 
+test('image opt-in requires online mode, matching staging origin, and approved media',()=>{
+ const base={
+  DRAMASAKU_DATA_DIR:'/tmp/ds',DRAMASAKU_PUBLIC_ORIGIN:ORIGIN,
+  DRAMASAKU_LOCAL_ADMIN_TOKEN:'01234567890123456789',
+  DRAMASAKU_VAULT_KEY_B64:Buffer.alloc(32).toString('base64'),
+  STUDIO_OFFLINE:'0',DRAMASAKU_STAGING_IMAGE_PAID:'1',
+  DRAMASAKU_STAGING_888API_ORIGIN:ORIGIN,
+  DRAMASAKU_REFERENCE_MEDIA_ORIGIN:'https://media.example.com',
+  DRAMASAKU_888API_MEDIA_HOSTS:'888api.xin'
+ };
+ assert.equal(parseStagingEnv(base).stagingImagePaid,true);
+ assert.equal(parseStagingEnv(base).staging888Paid,false);
+ for(const override of [
+  {STUDIO_OFFLINE:'1'},{DRAMASAKU_STAGING_IMAGE_PAID:''},
+  {DRAMASAKU_STAGING_888API_ORIGIN:''},
+  {DRAMASAKU_STAGING_888API_ORIGIN:'https://another.example.com'},
+  {DRAMASAKU_REFERENCE_MEDIA_ORIGIN:''},{DRAMASAKU_888API_MEDIA_HOSTS:''}
+ ])assert.equal(parseStagingEnv({...base,...override}).stagingImagePaid,false);
+});
+
+
 test('staging launcher refuses bootstrap 654321 or missing initial admin password before listen',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'ds-staging-pw-'));
  const port=await freePort();

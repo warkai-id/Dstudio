@@ -508,12 +508,12 @@ async function channelCatalog(key,fresh=false){
     return pub(j);
    });
   },
-  staging888AvailableCents(){
-   const total=staging888Budget?.()??0;
+  staging888ReservedCents(){
    const unresolved=jobs.filter(j=>j.teamBudgetMode&&providerOf(j)==='888api'&&
      (openJob(j)||j.status==='submission_unknown'||(j.status==='ready'&&!j.settledAt)));
-   return Math.max(0,total-unresolved.reduce((sum,j)=>sum+(j.stagingReservedCents??Infinity),0));
+   return unresolved.reduce((sum,j)=>sum+(j.stagingReservedCents??Infinity),0);
   },
+  staging888AvailableCents(){return Math.max(0,(staging888Budget?.()??0)-this.staging888ReservedCents());},
   async submit({input,consent,expectedRequestHash,expectedQuote,actionId}={},projectId=null,source='local_generation',ownerId='local-admin',holdCents=undefined){
    ready();
    // One Gate (Tugas 5.1): seluruh gerbang submit jalan di videoGate.check()

@@ -110,6 +110,9 @@ export function parseStagingEnv(env=process.env){
   initialTeamPassword:env.DRAMASAKU_INITIAL_TEAM_PASSWORD??'',
   payloadShape,
   staging888Paid,
+  stagingImagePaid:env.STUDIO_OFFLINE==='0'&&env.DRAMASAKU_STAGING_IMAGE_PAID==='1'&&
+   Boolean(env.DRAMASAKU_STAGING_888API_ORIGIN)&&env.DRAMASAKU_STAGING_888API_ORIGIN===publicOrigin&&
+   Boolean(referenceMediaOrigin)&&referenceMediaOrigin!==publicOrigin&&Boolean(hosts.length||api888Hosts.length),
   teamPilotEnabled:env.DRAMASAKU_TEAM_PAID_CANARY==='1'&&env.STUDIO_OFFLINE==='0',
  };
 }
@@ -193,6 +196,7 @@ export async function startStagingConsole({env=process.env,keyTestFetchImpl}={})
    internalTeam:true,
    teamPilotEnabled:config.teamPilotEnabled,
    staging888Paid:config.staging888Paid,
+   stagingImagePaid:config.stagingImagePaid,
    teamLogin:true,
    managedVideo:true,
    adminToken:config.adminToken,

@@ -11,6 +11,9 @@ import {IDR_PER_CNY} from './operator-view.mjs';
 
 const fail=(code,status=422)=>Object.assign(new Error(code),{code,status});
 const MAX_CENTS=100_000_000; // ¥1,000,000.00 safety ceiling
+const MICROS_PER_CENT=10000;
+const usageMicros=u=>Number.isSafeInteger(u?.costMicros)?u.costMicros:(Number(u?.costCents)||0)*MICROS_PER_CENT;
+const fmtMicros=n=>(n/1e6).toFixed(6).replace(/0{1,4}$/,'');
 const MAX_IDR=1_000_000_000;
 export const BUDGET_PROVIDERS=['hubmodel','888api'];
 
@@ -129,6 +132,7 @@ export function createTeamBudgetStore({file,clock=()=>new Date().toISOString()}=
     refundedCny:'0.00',
     remainingCny:'0.00',
     remainingCents:0,
+    remainingMicros:0,
     updatedAt:null,
    };
   }
@@ -136,11 +140,12 @@ export function createTeamBudgetStore({file,clock=()=>new Date().toISOString()}=
   const allocatedIdr=allocs.reduce((s,a)=>s+(Number.isSafeInteger(a?.amountIdr)?a.amountIdr:Math.round(((Number(a?.amountCents)||0)/100)*IDR_PER_CNY)),0);
   const correctionCents=adjs.reduce((s,a)=>s+(Number(a?.amountCents)||0),0);
   const correctionIdr=adjs.reduce((s,a)=>s+(Number.isSafeInteger(a?.amountIdr)?a.amountIdr:Math.round(((Number(a?.amountCents)||0)/100)*IDR_PER_CNY)),0);
-  const spentCents=uses.reduce((s,u)=>s+(Number(u?.costCents)||0),0);
+  const spentMicros=uses.reduce((s,u)=>s+usageMicros(u),0);
   const spentIdr=uses.reduce((s,u)=>s+(Number.isSafeInteger(u?.costIdr)?u.costIdr:Math.round(((Number(u?.costCents)||0)/100)*IDR_PER_CNY)),0);
   const refundedCents=refs.reduce((s,r)=>s+(Number(r?.refundCents)||0),0);
   const refundedIdr=Math.round((refundedCents/100)*IDR_PER_CNY);
-  const remainingCents=allocatedCents+correctionCents-spentCents+refundedCents;
+  const remainingMicros=(allocatedCents+correctionCents+refundedCents)*MICROS_PER_CENT-spentMicros;
+  const remainingCents=Math.floor(remainingMicros/MICROS_PER_CENT);
   const remainingIdr=allocatedIdr+correctionIdr-spentIdr+refundedIdr;
   const latestAt=[...allocs,...adjs,...uses,...refs].map(x=>x.at).filter(Boolean).sort().at(-1)??state.updatedAt;
   return {
@@ -156,10 +161,11 @@ export function createTeamBudgetStore({file,clock=()=>new Date().toISOString()}=
    remainingIdr,
    allocatedCny:fmtCny(allocatedCents),
    correctionCny:fmtCny(correctionCents),
-   spentCny:fmtCny(spentCents),
+   spentCny:fmtMicros(spentMicros),
    refundedCny:fmtCny(refundedCents),
-   remainingCny:fmtCny(remainingCents),
+   remainingCny:fmtMicros(remainingMicros),
    remainingCents,
+   remainingMicros,
    updatedAt:latestAt,
   };
  }
@@ -197,9 +203,9 @@ export function createTeamBudgetStore({file,clock=()=>new Date().toISOString()}=
   const allRemainingIdr=BUDGET_PROVIDERS.reduce((s,p)=>s+providers[p].remainingIdr,0);
   const allAllocatedCents=state.allocations.reduce((s,a)=>s+(Number(a?.amountCents)||0),0);
   const allCorrectionCents=state.adjustments.reduce((s,a)=>s+(Number(a?.amountCents)||0),0);
-  const allSpentCents=Object.values(state.usages).reduce((s,u)=>s+(Number(u?.costCents)||0),0);
+  const allSpentMicros=Object.values(state.usages).reduce((s,u)=>s+usageMicros(u),0);
   const allRefundedCents=Object.values(state.refunds).reduce((s,r)=>s+(Number(r?.refundCents)||0),0);
-  const allRemainingCents=allAllocatedCents+allCorrectionCents-allSpentCents+allRefundedCents;
+  const allRemainingMicros=(allAllocatedCents+allCorrectionCents+allRefundedCents)*MICROS_PER_CENT-allSpentMicros;
   return {
    configured:true,
    label:null,
@@ -211,9 +217,9 @@ export function createTeamBudgetStore({file,clock=()=>new Date().toISOString()}=
    refundedIdr:allRefundedIdr,
    remainingIdr:allRemainingIdr,
    allocatedCny:fmtCny(allAllocatedCents),
-   spentCny:fmtCny(allSpentCents),
+   spentCny:fmtMicros(allSpentMicros),
    refundedCny:fmtCny(allRefundedCents),
-   remainingCny:fmtCny(allRemainingCents),
+   remainingCny:fmtMicros(allRemainingMicros),
    remainingIdrEstimate:allRemainingIdr,
    hubmodelRemainingIdr:hub.remainingIdr,
    providers,
@@ -267,12 +273,18 @@ export function createTeamBudgetStore({file,clock=()=>new Date().toISOString()}=
    save();
    return snapshot({canEdit:true});
   },
-  recordUsage({provider='hubmodel',jobId,verifiedCostCny,verifiedCostIdr,evidenceRef}={}){
+  usageFor(jobId){const usage=state.usages[jobId];return usage?{...usage}:null;},
+  recordUsage({provider='hubmodel',jobId,verifiedCostCny,verifiedCostIdr,verifiedCostMicros,evidenceRef}={}){
    const prov=cleanProvider(provider);
    if(!state.configured||!providerSnapshot(prov).configured)throw fail('BUDGET_NOT_CONFIGURED',409);
    const id=cleanId(jobId,'BUDGET_JOB_ID_INVALID');
-   let costCents,costIdr;
-   if(verifiedCostIdr!==undefined&&verifiedCostIdr!==null&&String(verifiedCostIdr).trim()!==''){
+   let costCents,costIdr,costMicros;
+   if(verifiedCostMicros!==undefined){
+    if(!Number.isSafeInteger(verifiedCostMicros)||verifiedCostMicros<=0||verifiedCostMicros>MAX_CENTS*MICROS_PER_CENT)
+     throw fail('BUDGET_AMOUNT_INVALID',422);
+    costMicros=verifiedCostMicros;costCents=costMicros/MICROS_PER_CENT;
+    costIdr=Math.round(costMicros*IDR_PER_CNY/1e6);
+   }else if(verifiedCostIdr!==undefined&&verifiedCostIdr!==null&&String(verifiedCostIdr).trim()!==''){
     costIdr=parseIdr(verifiedCostIdr);
     costCents=Math.max(1,Math.round((costIdr/IDR_PER_CNY)*100));
    }else{
@@ -282,10 +294,11 @@ export function createTeamBudgetStore({file,clock=()=>new Date().toISOString()}=
    const ref=cleanId(evidenceRef,'BUDGET_EVIDENCE_REQUIRED',3,160);
    if(state.usages[id])throw fail('BUDGET_JOB_ALREADY_RECORDED',409);
    const at=clock();
-   state.usages[id]={jobId:id,provider:prov,costCents,costIdr,evidenceRef:ref,at};
+   const previousUpdatedAt=state.updatedAt;
+   state.usages[id]={jobId:id,provider:prov,costCents,costIdr,...(costMicros!==undefined?{costMicros}:{}),evidenceRef:ref,at};
    state.history.unshift({id:'use-'+id,provider:prov,kind:'usage',deltaIdr:-costIdr,deltaCents:-costCents,reason:ref,jobId:id,evidenceRef:ref,at});
    state.updatedAt=at;
-   save();
+   try{save();}catch(e){delete state.usages[id];state.history.shift();state.updatedAt=previousUpdatedAt;throw e;}
    return snapshot({canEdit:true});
   },
   recordRefund({provider,jobId,refundCny,evidenceRef}={}){

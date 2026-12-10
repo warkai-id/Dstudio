@@ -174,5 +174,11 @@ export function createStudioCapabilities({
         status: 422,
       });
   }
-  return { select, status, authorize };
+  async function readProviderCatalog(provider,{fresh=false}={}) {
+    const {selected}=await keyPools.preview("video",provider);
+    if(!selected)return {configured:false,state:"no_available_key",modelIds:[]};
+    const result=await check({...selected,group:"video",provider},{fresh});
+    return {configured:true,keyId:selected.id,state:result.state,modelIds:result.state==="connected"?(result.modelIds||[]):[]};
+  }
+  return { select, status, authorize, readProviderCatalog };
 }
