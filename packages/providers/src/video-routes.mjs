@@ -387,12 +387,16 @@ export function compileVideo(input, resolveAsset, options = {}) {
     draft: false,
     assets: refs.map((r) => ({ assetId: r.assetId, role: r.role })),
   };
+  const referenceVideoSeconds=model.id===HAPPYWAN_888API_ID&&counts.video
+    ? refs.filter(r=>r.role==="reference_video")
+        .reduce((sum,r)=>sum+resolveAsset(r.assetId).durationSeconds,0) : 0;
   const imageReport=studioReferenceImageReport(input,resolveAsset);
   return {
     input: normalized,
     status: "prepared_local",
     warnings: imageReport.warnings,
     referenceImageDimensions: imageReport.images,
+    ...(referenceVideoSeconds>0 ? {referenceVideoSeconds} : {}),
     attachmentCount: refs.length,
     model: model.id,
     mode: input.mode,

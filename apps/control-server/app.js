@@ -342,9 +342,20 @@ function sdCatalogPriceEstimate(model,resolution,seconds){
  if(rate==null)return 'Harga belum tersedia.';
  const sec=Math.floor(Number(seconds));
  if(!Number.isFinite(sec)||sec<entry.minDuration||sec>entry.maxDuration)return 'Harga belum tersedia.';
+ const t=typeof videoText==='function'?videoText:(id)=>id;
+ if(model.id==='HappyWan-720p'&&typeof sdChosen!=='undefined'&&typeof sdAssets!=='undefined'){
+  const videoRefs=sdChosen.filter(ref=>ref.role==='reference_video').map(ref=>sdAssets.find(a=>a.id===ref.assetId));
+  if(videoRefs.length){
+   if(videoRefs.some(a=>!Number.isFinite(a?.durationSeconds)||a.durationSeconds<=0))return t('Perkiraan biaya menunggu durasi video referensi.','Cost estimate waits for reference video durations.');
+   const refSeconds=videoRefs.reduce((sum,a)=>sum+a.durationSeconds,0);
+   const rp=Math.round(rate*(sec+refSeconds)*SD_ESTIMATE_IDR_PER_CNY);
+   const display=(locale)=>refSeconds.toLocaleString(locale,{maximumFractionDigits:3});
+   return t('Perkiraan biaya: Rp'+rp.toLocaleString('id-ID')+' untuk '+sec+' dtk output + '+display('id-ID')+' dtk video referensi.',
+            'Estimated cost: Rp'+rp.toLocaleString('en-US')+' for '+sec+' s output + '+display('en-US')+' s of video references.');
+  }
+ }
  const cny=Number((rate*sec).toFixed(2));
  const rp=Math.round(cny*SD_ESTIMATE_IDR_PER_CNY);
- const t=typeof videoText==='function'?videoText:(id)=>id;
  return t(`Perkiraan biaya: Rp${rp.toLocaleString('id-ID')} untuk ${sec} detik`,`Estimated cost: Rp${rp.toLocaleString('en-US')} for ${sec} seconds`);
 }
 function sdComparisonPrices(models,statusByModel={}){
@@ -755,7 +766,7 @@ async function sdOpenDraft(id,{navigate=true}={}){try{
  }catch(e){sdText('sd-plan-status',studioError(e));}}
 function sdInput(){const seed=$('sd-seed').value.trim();return {model:$('sd-model').value,mode:sdMode(),prompt:$('sd-prompt').value,promptLanguage:$('sd-prompt-language').value,ratio:$('sd-ratio').value,resolution:$('sd-resolution').value,duration:Number($('sd-duration').value),generateAudio:$('sd-audio').checked,watermark:$('sd-watermark').checked,draft:$('sd-draft').checked,...(seed===''?{}:{seed:Number(seed)}),assets:sdChosen.map(x=>({...x}))};}
 $('sd-provider')?.addEventListener('change',async()=>{sdStopPolling();sdPollCount=0;await sdRenderLiveJobs().catch(e=>sdText('sd-live-status',e.message));});
-function sdInvalidate(){sdPromptPaint();updatePromptCount('sd-prompt');sdText('sd-plan-status','Pengaturan berubah. Jalankan Uji Mode Lokal atau simpan draf terbaru.');$('sd-request').textContent='';sdText('sd-upload-status',`${sdChosen.length} referensi dipilih.`);videoGatePanel?.refresh();}
+function sdInvalidate(){if(sdCurrent()?.id==='HappyWan-720p')sdUpdateEstimateDisplay();sdPromptPaint();updatePromptCount('sd-prompt');sdText('sd-plan-status','Pengaturan berubah. Jalankan Uji Mode Lokal atau simpan draf terbaru.');$('sd-request').textContent='';sdText('sd-upload-status',`${sdChosen.length} referensi dipilih.`);videoGatePanel?.refresh();}
 for(const control of ['sd-model','sd-mode']){
  $(control).addEventListener('change',()=>{
   const before=sdTags();
@@ -821,7 +832,12 @@ $('sd-live').addEventListener('click',async()=>{
   if(plan.missingReferences.length){submitError='Pasangkan setiap lampiran dengan URL publik aset yang sama sebelum generate.';return;}
   if(window.dramasakuCredits?.quoted)window.dramasakuCredits.quoted('sd-live',plan.estimate??plan.quote,plan.estimate!=null);
   const imageWarnings=plan.warnings?.length?'\n\nPeringatan referensi:\n'+plan.warnings.join('\n'):'';
-  if(!confirm('Hasilkan satu video'+(plan.estimate!=null?' · tahan Rp'+plan.estimate.toLocaleString('id-ID')+(plan.estimateCny?' (≈ ¥'+plan.estimateCny+')':''):plan.estimateCny?' · tahan ¥'+plan.estimateCny+' CNY (estimasi)':plan.quote?' · tahan hingga Rp'+plan.quote.toLocaleString('id-ID'):'')+'?'+imageWarnings))return;
+  const happyWanBillingNote=plan.reserveCny?videoText(
+   'Hasilkan satu video? Estimasi Rp'+plan.estimate.toLocaleString('id-ID')+' (¥'+plan.estimateCny+'). Cadangan sementara ¥'+plan.reserveCny+' sampai Task ID diterima; selisih dilepas.',
+   'Generate one video? Estimated Rp'+plan.estimate.toLocaleString('en-US')+' (¥'+plan.estimateCny+'). Temporary reserve ¥'+plan.reserveCny+' until a Task ID is received; the difference is released.'
+  ):null;
+  if(happyWanBillingNote&&!confirm(happyWanBillingNote+imageWarnings))return;
+  if(!happyWanBillingNote&&!confirm('Hasilkan satu video'+(plan.estimate!=null?' · tahan Rp'+plan.estimate.toLocaleString('id-ID')+(plan.estimateCny?' (≈ ¥'+plan.estimateCny+')':''):plan.estimateCny?' · tahan ¥'+plan.estimateCny+' CNY (estimasi)':plan.quote?' · tahan hingga Rp'+plan.quote.toLocaleString('id-ID'):'')+'?'+imageWarnings))return;
   const res=await api(sdLiveBase()+'/submit',{method:'POST',body:{input,actionId:videoAction(plan.requestHash),expectedQuote:plan.estimate??plan.quote,expectedRequestHash:plan.requestHash,consent:'I_ACCEPT_PROVIDER_CHARGES'}});
   sessionStorage.removeItem('dramasaku.video.action');
   sdPollCount=0;sdPollFailures=0;

@@ -605,7 +605,7 @@ test('UI contract: Video Studio first/default, hidden studios non-destructive, I
   assert.match(appJs, /'HappyWan-720p':\{basis:'per-second',tiers:\{'720p':0\.28\},minDuration:2,maxDuration:45\}/);
 });
 
-test('888API HappyWan-720p official docs: 45s output + 30s reference video in payload.videos -> POST /v1/videos -> GET /v1/videos/{id}/content -> single debit ¥12.60 (Rp34.549)', async (t) => {
+test('888API HappyWan-720p official docs: 45s output + 30s reference video in payload.videos -> POST /v1/videos -> GET /v1/videos/{id}/content -> single debit ¥21.00 with temporary ¥25.20 reserve', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'ds-hw-45s-30s-'));
   const mp4_30s = await tinyMp4(root, 30);
   const mp4_45s = await tinyMp4(root, 45);
@@ -621,6 +621,7 @@ test('888API HappyWan-720p official docs: 45s output + 30s reference video in pa
     if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos' && opts.method === 'POST') {
       postCalls++;
       capturedPayload = JSON.parse(opts.body);
+      assert.equal(app.videoEngine.staging888ReservedCents(),2520);
       return Response.json({ id: 'task_hw_45s_001', object: 'video', status: 'queued' });
     }
     if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos/task_hw_45s_001' && opts.method === 'GET') {
@@ -641,12 +642,13 @@ test('888API HappyWan-720p official docs: 45s output + 30s reference video in pa
     videoEnabled: true,
     videoCapabilityVerified: true,
     readOnlyEnabled: true,
-    htPilotEnabled: true,
+    staging888Paid: true,
+    referenceMediaOrigin: 'https://refs-mock.example.com',
     publicOrigin: 'https://studio-mock.example.com',
     adminToken: 'admin-45s-test-token-12345678',
     vaultKey: randomBytes(32).toString('base64'),
     vaultFile: join(root, 'vault.enc'),
-    channelMediaHosts: { '888api': ['cdn888.example.com'] },
+    channelMediaHosts: { '888api': ['888api.xin', 'cdn888.example.com'] },
     keyTestFetchImpl: mockFetch,
     channelFetch: mockFetch,
     videoFetchImpl: mockFetch,
@@ -662,11 +664,11 @@ test('888API HappyWan-720p official docs: 45s output + 30s reference video in pa
   const admin = makeClient(base);
   assert.equal((await admin.login('admin-45s-test-token-12345678')).status, 200);
 
-  // Add 888API key and allocate Rp 50.000
+  // Configure with enough for the estimated debit, but not the temporary reserve.
   const k888 = await admin.call('/api/key-pools', 'POST', { group: 'video', provider: '888api', label: '888 45s', secret: SECRET_888 });
   assert.equal(k888.status, 201);
   assert.equal((await admin.call('/api/key-pools/test', 'POST', { keyId: k888.data.key.id })).status, 200);
-  assert.equal((await admin.call('/api/team-budget/allocate', 'POST', { provider: '888api', amountIdr: 50000, reason: 'Uji output 45 detik' })).status, 200);
+  assert.equal((await admin.call('/api/team-budget/allocate', 'POST', { provider: '888api', amountCny: '22', reason: 'Uji output 45 detik' })).status, 200);
 
   // Upload a 30-second reference MP4 video, inspect it, and bind a public HTTPS URL
   const loginRes = await fetch(base + '/api/login', { method: 'POST', headers: { origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ token: 'admin-45s-test-token-12345678' }) });
@@ -685,7 +687,7 @@ test('888API HappyWan-720p official docs: 45s output + 30s reference video in pa
   const bind = await admin.call(`/api/seedance/assets/${videoAssetId}/reference`, 'POST', { reference: 'https://cdn888.example.com/motion-30s.mp4' });
   assert.equal(bind.status, 200);
 
-  // Preview 45-second output with 30-second video reference -> ¥12.60 = Rp34.549
+  // Preview includes the 30-second video reference; reservation covers up to 45 seconds.
   const input = {
     model: HAPPYWAN_888API_ID,
     mode: 'reference',
@@ -697,8 +699,19 @@ test('888API HappyWan-720p official docs: 45s output + 30s reference video in pa
   };
   const prev = await admin.call('/api/video/preview', 'POST', input);
   assert.equal(prev.status, 200, JSON.stringify(prev.data));
-  assert.equal(prev.data.estimateCny, '12.60');
-  assert.equal(prev.data.estimate, 34549);
+  assert.equal(prev.data.estimateCny, '21.00');
+  assert.equal(prev.data.estimate, 57582);
+  assert.equal(prev.data.reserveCny, '25.20');
+  assert.equal(prev.data.budgetSufficient, false);
+  const blocked=await admin.call('/api/video/submit','POST',{
+    input,consent:'I_ACCEPT_PROVIDER_CHARGES',actionId:'act-hw-45s-30s-hold',
+    expectedQuote:prev.data.estimate,expectedRequestHash:prev.data.requestHash,
+  });
+  assert.equal(blocked.status,409);
+  assert.equal(postCalls,0);
+  assert.equal((await admin.call('/api/team-budget/allocate','POST',{
+    provider:'888api',amountCny:'8',reason:'Cadangan sementara HappyWan',
+  })).status,200);
 
   // Submit -> pump -> check -> ready
   const sub = await admin.call('/api/video/submit', 'POST', {
@@ -710,9 +723,12 @@ test('888API HappyWan-720p official docs: 45s output + 30s reference video in pa
   });
   assert.equal(sub.status, 201, JSON.stringify(sub.data));
   await app.videoEngine.pump();
+  assert.equal(app.videoEngine.staging888ReservedCents(),2100);
   const ready = await app.videoEngine.check(sub.data.job.id);
   assert.equal(ready.status, 'ready');
   assert.equal(postCalls, 1);
+  assert.equal(app.videoEngine.staging888ReservedCents(),0);
+  await assert.rejects(()=>app.videoEngine.check(sub.data.job.id),{code:"VIDEO_JOB_NOT_POLLABLE"});
 
   // Verify exact official payload fields sent to POST /v1/videos (including videos array!)
   assert.deepEqual(capturedPayload, {
@@ -724,10 +740,10 @@ test('888API HappyWan-720p official docs: 45s output + 30s reference video in pa
     videos: ['https://cdn888.example.com/motion-30s.mp4'],
   });
 
-  // Verify single debit of ¥12.60 (Rp34.549) on 888API; Hubmodel untouched
+  // Full-tariff debit is posted once; Hubmodel is untouched.
   const b = (await admin.call('/api/team-budget')).data;
-  assert.equal(b.providers['888api'].spentCny, '12.60');
-  assert.equal(b.providers['888api'].remainingIdr, 50000 - 34549);
+  assert.equal(b.providers['888api'].spentCny, '21.00');
+  assert.equal(b.providers['888api'].remainingIdr, 82260 - 57582);
   assert.equal(b.providers.hubmodel.spentCny, '0.00');
 });
 

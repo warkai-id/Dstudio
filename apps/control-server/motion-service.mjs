@@ -76,7 +76,7 @@ export function createMotionService({
       requestHash: plan.requestHash,
       missingReferences: plan.missingReferences ?? [],
       quote: route?.quote ?? null,
-      estimate: typeof videoEngine.estimateFor==='function'?videoEngine.estimateFor(plan.provider, plan.model, plan.input.duration):null,
+      estimate: typeof videoEngine.estimateFor==='function'?videoEngine.estimateFor(plan.provider, plan.model, plan.input.duration, plan.referenceVideoSeconds):null,
       projectId,
       paidCalls: 0,
     };

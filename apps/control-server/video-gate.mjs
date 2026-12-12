@@ -106,7 +106,7 @@ export function createVideoGate({
     if(!route)throw bad('VIDEO_ROUTE_DISABLED',409);
     // 12. Estimasi live + quote (hold = estimasi, bukan plafon).
     const clipKey=clipKeyFor(ownerId,projectId,plan);
-    const estimate=estimateFor(provider,plan.model,plan.input.duration);
+    const estimate=estimateFor(provider,plan.model,plan.input.duration,plan.referenceVideoSeconds);
     const quote=estimate??route.quote;
     // 13. Quote tidak berubah sejak preview.
     if(expectedQuote!==undefined&&expectedQuote!==quote)

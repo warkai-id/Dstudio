@@ -20,6 +20,7 @@ import {createOfflineDemo} from './demo-engine.mjs';
 import {createWorkspaceStore,portableHash} from './workspace.mjs';
 import {createSeedanceLocalStore} from '../../packages/media/src/seedance-local-store.mjs';
 import {createVideoEngine} from './video-engine.mjs';
+import {happyWanVideoQuote} from './happywan-video-price.mjs';
 import {createLocalTtsEngine} from './tts-engine.mjs';
 import {keyOnboardingInput} from './key-onboarding.mjs';
 import {createProviderConnectionTester} from './provider-connection.mjs';
@@ -101,7 +102,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  let paidPilot=null;
  const pilotApi={hold:(id,centsRequired)=>paidPilot.hold(id,centsRequired),canSend:id=>paidPilot.canSend(id),beginSend:(id,keyId)=>paidPilot.beginSend(id,keyId),release:id=>paidPilot.release(id)};
  const api888Price={
-  [HAPPYWAN_888API_ID]:{cny:0.28,perSecond:true,note:'Dokumentasi resmi 888API HappyWan-720p: ¥0,28/dtk · 2–45 dtk (5 dtk ¥1,40 ≈ Rp3.839 · 45 dtk ¥12,60 ≈ Rp34.549)'},
+  [HAPPYWAN_888API_ID]:{cny:0.28,perSecond:true,note:'Dokumentasi resmi 888API HappyWan-720p: ¥0,28/dtk × (durasi output + total durasi video referensi). Tanpa video referensi: 2–45 dtk.'},
   [SEEDANCE_JM_888API_ID]:{cny:0.33,perSecond:true,note:'Dokumentasi resmi 888API Seedance 720p JM: ¥0,33/dtk · 4–30 dtk (4 dtk ¥1,32 ≈ Rp3.619 · 30 dtk ¥9,90 ≈ Rp27.146)'},
  };
  const priceEntryFor=(model)=>hubmodelDocsPrice[model]??api888Price[model]??null;
@@ -201,6 +202,12 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   return null;
  },onJobReady:async j=>{
   if(j.provider!=='888api')return;
+  if(j.happyWanBilling){
+   const prior=teamBudget.usageFor(j.id);
+   if(prior?.provider==='888api'&&prior.evidenceRef===j.providerTaskId)return;
+   teamBudget.recordUsage({provider:'888api',jobId:j.id,verifiedCostMicros:j.happyWanBilling.costMicros,evidenceRef:j.providerTaskId});
+   return;
+  }
   const price=j.price||null;
   const maxSec=profiles.find(p=>p.id===j.model)?.maxDuration??45;
   const submittedSec=Number.isFinite(Number(j.duration))&&Number(j.duration)>0?Math.round(Number(j.duration)):null;
@@ -258,7 +265,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  // untuk dropdown Buat Video. shortInfo dihitung server dari profil +
  // tabel harga terverifikasi; model tanpa tarif terverifikasi tidak
  // mendapat shortInfo (UI menyembunyikan baris info bila <2 model aktif).
- const catalogWithShortInfo=()=>{const c=videoCatalog();return {...c,models:c.models.filter(m=>!internalTeam||!retiredVideoModels.has(m.id)).map(m=>{const contract=hubmodelPricingContract(m);const s=(internalTeam&&!htPilotEnabled)?(m.id===HAPPYWAN_888API_ID?`${m.label||m.name||m.id} — 720p · ${m.minDuration??2}–${m.maxDuration??45} detik · rasio ${(m.ratioOptions||[]).join('/')} · ref ${m.maxImages??50} gambar/${m.maxVideos??10} video/${m.maxAudios??10} audio (klip 2–45 dtk, total maks 45 dtk/kategori) · batas aplikasi ${(m.promptMaxChars??15000).toLocaleString('id-ID')} karakter (target lokal, belum limit resmi provider) · Harga belum terverifikasi.`:m.id===SEEDANCE_JM_888API_ID?`${m.label||m.name||m.id} — 720p · ${m.minDuration??4}–${m.maxDuration??30} detik · rasio ${(m.ratioOptions||[]).join('/')} · ref ${m.maxImages??30} gambar/${m.maxVideos??10} video/${m.maxAudios??10} audio (maks 30 total item, klip min 2 dtk, total maks 30 dtk/kategori) · batas aplikasi ${(m.promptMaxChars??15000).toLocaleString('id-ID')} karakter (target lokal, belum limit resmi provider) · Harga belum terverifikasi.`:`${m.label||m.name||m.id} — ${(m.resolutions||['720p']).join('/')} · ${m.minDuration??4}–${m.maxDuration??30} detik · rasio ${(m.ratioOptions||[]).join('/')} · maks. ${(m.promptMaxChars??20000).toLocaleString('id-ID')} karakter · maks. ${m.maxImages??0} gambar, ${m.maxVideos??0} video, ${m.maxAudios??0} audio (MP3) · Harga belum terverifikasi.`):modelShortInfo(m);return {...m,pricingContract:contract,...(s?{shortInfo:s}:{})};})};};
+ const catalogWithShortInfo=()=>{const c=videoCatalog();return {...c,models:c.models.filter(m=>!internalTeam||!retiredVideoModels.has(m.id)).map(m=>{const contract=hubmodelPricingContract(m);const s=(internalTeam&&!htPilotEnabled)?(m.id===HAPPYWAN_888API_ID?`${m.label||m.name||m.id} — 720p · ${m.minDuration??2}–${m.maxDuration??45} detik · rasio ${(m.ratioOptions||[]).join('/')} · ref ${m.maxImages??50} gambar/${m.maxVideos??10} video/${m.maxAudios??10} audio (klip 2–45 dtk, total maks 45 dtk/kategori) · video referensi ikut dihitung dalam biaya · batas aplikasi ${(m.promptMaxChars??15000).toLocaleString('id-ID')} karakter (target lokal, belum limit resmi provider) · Harga belum terverifikasi.`:m.id===SEEDANCE_JM_888API_ID?`${m.label||m.name||m.id} — 720p · ${m.minDuration??4}–${m.maxDuration??30} detik · rasio ${(m.ratioOptions||[]).join('/')} · ref ${m.maxImages??30} gambar/${m.maxVideos??10} video/${m.maxAudios??10} audio (maks 30 total item, klip min 2 dtk, total maks 30 dtk/kategori) · batas aplikasi ${(m.promptMaxChars??15000).toLocaleString('id-ID')} karakter (target lokal, belum limit resmi provider) · Harga belum terverifikasi.`:`${m.label||m.name||m.id} — ${(m.resolutions||['720p']).join('/')} · ${m.minDuration??4}–${m.maxDuration??30} detik · rasio ${(m.ratioOptions||[]).join('/')} · maks. ${(m.promptMaxChars??20000).toLocaleString('id-ID')} karakter · maks. ${m.maxImages??0} gambar, ${m.maxVideos??0} video, ${m.maxAudios??0} audio (MP3) · Harga belum terverifikasi.`):modelShortInfo(m);return {...m,pricingContract:contract,...(s?{shortInfo:s}:{})};})};};
  const motion=createMotionService({videoEngine,seedance,currentProject,catalog:catalogWithShortInfo});
  async function videoStatus(owner,member=false){
     const data=await videoEngine.list(owner),policy=videoEngine.control();
@@ -627,15 +634,17 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
        await inspectInput(input);
        const plan=await videoEngine.prepare(input,videoAsset,{forDispatch:true});
        if(plan.provider!==targetProvider)return fail(409,'VIDEO_MODEL_NOT_AVAILABLE');
-       const estimate=videoEngine.estimateFor(targetProvider,plan.model,plan.input.duration);
-       const requiredCents=modelCostCents(plan.model,plan.input.duration);
+       const estimate=videoEngine.estimateFor(targetProvider,plan.model,plan.input.duration,plan.referenceVideoSeconds);
+       const happyWan=plan.model===HAPPYWAN_888API_ID
+        ?happyWanVideoQuote(plan.input.duration,plan.referenceVideoSeconds,api888Price[plan.model].cny):null;
+       const requiredCents=happyWan?.reserveCents??modelCostCents(plan.model,plan.input.duration);
        if(!estimate||!requiredCents)return fail(409,'HUBMODEL_PRICING_CONTRACT_PENDING');
-       const estimateCny=(requiredCents/100).toFixed(2);
+       const estimateCny=happyWan?(happyWan.costMicros/1e6).toLocaleString('en-US',{useGrouping:false,minimumFractionDigits:2,maximumFractionDigits:6}):(requiredCents/100).toFixed(2);
        const availableCents=targetProvider==='888api'?(paid888Configured?videoEngine.staging888AvailableCents():teamBudget.providerSnapshot('888api').remainingCents):paidPilot.available();
        const budgetSufficient=availableCents>=requiredCents;
        if(p.endsWith('/preview')){
         if(targetProvider==='hubmodel'&&control.pending)return fail(409,'PILOT_PREVIOUS_RECEIPT_PENDING');
-        return send(200,{...plan,provider:targetProvider,quote:estimate,estimate,estimateCny,requiredCents,availableCny:(availableCents/100).toFixed(2),budgetSufficient});
+        return send(200,{...plan,provider:targetProvider,quote:estimate,estimate,estimateCny,requiredCents,...(happyWan?{reserveCny:(requiredCents/100).toFixed(2)}:{}),availableCny:(availableCents/100).toFixed(2),budgetSufficient});
        }
        if(targetProvider==='hubmodel'&&control.pending)return fail(409,'PILOT_PREVIOUS_RECEIPT_PENDING');
        if(!budgetSufficient)return fail(409,'PILOT_BUDGET_REQUIRED');
@@ -996,8 +1005,8 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
      const audio=await tts.audio(p.split('/')[4]);const asset=await seedance.addAsset(audio.bytes,'dramasaku-voiceover.mp3',{projectId:await currentProject()});return send(201,{asset});
    }
    if(req.method==='GET'&&p==='/api/video/catalog')return send(200,catalogWithShortInfo());
-   if(req.method==='POST'&&p==='/api/video/preview'){const input=await inspectInput(await readJson(100000));if(managedVideo){const plan=await videoEngine.prepare(input,videoAsset);return send(200,{...plan,quote:videoEngine.control().routes.find(r=>r.id===plan.provider)?.quote,estimate:videoEngine.estimateFor(plan.provider,plan.model,plan.input.duration)});}return send(200,compileVideo(input,id=>seedance.resolveAsset(id)));}
-   if(req.method==='POST'&&p==='/api/video/test'){const input=await inspectInput(await readJson(100000));if(internalTeam){const plan=compileVideo(input,id=>seedance.resolveAsset(id),{payloadShape:resolveVideoPayloadShape()});const profile=profiles.find(m=>m.id===plan.model)??candidateProfiles.find(m=>m.id===plan.model);const cardEst=hubmodelPricingCardEstimate(plan.model,plan.input.resolution,plan.input.duration);const estimate=videoEngine.estimateFor(plan.provider,plan.model,plan.input.duration)??cardEst?.idrEstimate??null;const estCents=modelCostCents(plan.model,plan.input.duration);const estimateCny=estCents!=null?(estCents/100).toFixed(2):(cardEst?cardEst.cny.toFixed(2):null);const testedBounds=plan.model===HT_PILOT_MODEL?{resolution:'480p',duration:5,ratio:'9:16',verifiedDebitCny:'1.50',withinVerifiedBound:plan.input.resolution==='480p'&&plan.input.duration===5&&plan.input.ratio==='9:16'}:null;return send(200,{plan:{mode:plan.mode,model:plan.model,provider:plan.provider,duration:plan.input.duration,ratio:plan.input.ratio,resolution:plan.input.resolution,missingReferences:plan.missingReferences},estimate,estimateCny,promptChars:[...plan.input.prompt].length,promptMaxChars:profile?.promptMaxChars??20000,testedBounds,checks:['Prompt, pengaturan dan referensi lokal valid'],outboundRequests:0,paidCalls:0,liveVerified:false});}if(managedVideo&&(profiles.some(m=>m.id===input.model)||input.model==='dramasaku-seedance-2.5')){const plan=await videoEngine.prepare(input,videoAsset);return send(200,{plan,checks:['contract'],outboundRequests:0});}return send(200,await testVideoLocally(input,seedance));}
+   if(req.method==='POST'&&p==='/api/video/preview'){const input=await inspectInput(await readJson(100000));if(managedVideo){const plan=await videoEngine.prepare(input,videoAsset);return send(200,{...plan,quote:videoEngine.control().routes.find(r=>r.id===plan.provider)?.quote,estimate:videoEngine.estimateFor(plan.provider,plan.model,plan.input.duration,plan.referenceVideoSeconds)});}return send(200,compileVideo(input,id=>seedance.resolveAsset(id)));}
+   if(req.method==='POST'&&p==='/api/video/test'){const input=await inspectInput(await readJson(100000));if(internalTeam){const plan=compileVideo(input,id=>seedance.resolveAsset(id),{payloadShape:resolveVideoPayloadShape()});const profile=profiles.find(m=>m.id===plan.model)??candidateProfiles.find(m=>m.id===plan.model);const cardEst=hubmodelPricingCardEstimate(plan.model,plan.input.resolution,plan.input.duration);const estimate=videoEngine.estimateFor(plan.provider,plan.model,plan.input.duration,plan.referenceVideoSeconds)??cardEst?.idrEstimate??null;const estCents=modelCostCents(plan.model,plan.input.duration);const estimateCny=plan.referenceVideoSeconds?(happyWanVideoQuote(plan.input.duration,plan.referenceVideoSeconds,api888Price[plan.model].cny).costMicros/1e6).toLocaleString('en-US',{useGrouping:false,minimumFractionDigits:2,maximumFractionDigits:6}):estCents!=null?(estCents/100).toFixed(2):(cardEst?cardEst.cny.toFixed(2):null);const testedBounds=plan.model===HT_PILOT_MODEL?{resolution:'480p',duration:5,ratio:'9:16',verifiedDebitCny:'1.50',withinVerifiedBound:plan.input.resolution==='480p'&&plan.input.duration===5&&plan.input.ratio==='9:16'}:null;return send(200,{plan:{mode:plan.mode,model:plan.model,provider:plan.provider,duration:plan.input.duration,ratio:plan.input.ratio,resolution:plan.input.resolution,missingReferences:plan.missingReferences},estimate,estimateCny,promptChars:[...plan.input.prompt].length,promptMaxChars:profile?.promptMaxChars??20000,testedBounds,checks:['Prompt, pengaturan dan referensi lokal valid'],outboundRequests:0,paidCalls:0,liveVerified:false});}if(managedVideo&&(profiles.some(m=>m.id===input.model)||input.model==='dramasaku-seedance-2.5')){const plan=await videoEngine.prepare(input,videoAsset);return send(200,{plan,checks:['contract'],outboundRequests:0});}return send(200,await testVideoLocally(input,seedance));}
    if(req.method==='GET'&&p==='/api/video/drafts'){const projectId=await currentProject(),jobs=seedance.listJobs().filter(j=>!j.projectId||j.projectId===projectId);return send(200,{jobs:jobs.filter(j=>j.provider==='hubmodel'),legacyJobs:jobs.filter(j=>j.provider!=='hubmodel')});}
    if(req.method==='POST'&&p==='/api/video/drafts'){const input=await inspectInput(await readJson(100000));return send(201,await seedance.createJob(input,{provider:'hubmodel',projectId:await currentProject()}));}
    if(req.method==='GET'&&/^\/api\/video\/drafts\/[a-f0-9]{24}$/.test(p)){const job=await seedance.getJob(p.split('/')[4]);if(job.provider!=='hubmodel')return fail(404,'JOB_NOT_FOUND');return send(200,{job});}

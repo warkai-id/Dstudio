@@ -1,3 +1,4 @@
+import {happyWanVideoQuote} from './happywan-video-price.mjs';
 import {validateStudioVideoReferences} from '../../packages/providers/src/studio-video-limits.mjs';
 import {browserVideo} from '../../packages/media/src/browser-video.mjs';
 import {openVideoLedger} from './video-ledger.mjs';
@@ -102,10 +103,12 @@ async function channelCatalog(key,fresh=false){
  // dengan researchPrice di operator-view.mjs); flat = tarif flat apa pun
  // durasinya. null bila model tidak punya tarif terverifikasi — pemanggil
  // jatuh kembali ke quote (plafon) seperti sebelum patch ini (D6).
- function estimateFor(provider,model,seconds){
+ function estimateFor(provider,model,seconds,referenceVideoSeconds){
   const price=snapshotPrice(provider,model);
   if(!price)return null;
   const cny=Number(price.unitPrice);
+  const hw=provider==='888api'&&model==='HappyWan-720p'?happyWanVideoQuote(seconds,referenceVideoSeconds,cny):null;
+  if(hw)return Math.round(hw.costMicros*IDR_PER_CNY/1e6);
   if(!Number.isFinite(cny)||cny<=0)return null;
   if(price.basis==='per-submit')return Math.round(cny*IDR_PER_CNY);
   const maxSec=profiles.find(p=>p.id===model)?.maxDuration??30;
@@ -254,6 +257,7 @@ async function channelCatalog(key,fresh=false){
    if(j.teamPaidPilot)teamPilot.beginSend(j.id,reserved.keyId);
    const a=channelAdapter(provider,reserved.secret,channelFetch);
    const r=await a.submit(plan);j.providerTaskId=r.providerTaskId;j.status='submitted';j.errorCode=null;
+   if(j.happyWanBilling&&Number.isSafeInteger(j.stagingReservedCents))j.stagingReservedCents=j.happyWanBilling.settlementCents;
   }catch(e){
    const status=Number.isInteger(e.status)&&e.status>=400&&e.status<=599?e.status:null;
    if((e.definitelyNotAccepted===true||e.notSent===true)&&!j.providerTaskId){
@@ -406,7 +410,7 @@ async function channelCatalog(key,fresh=false){
   // Estimasi live model+durasi (hold) dan estimasi termurah route (gate).
   // Dipakai server.mjs (videoStatus, preview) — sumber tarifnya sama
   // dengan settle (priceVideo), bukan tabel kedua.
-  estimateFor(provider,model,seconds){return estimateFor(provider,model,seconds);},
+  estimateFor(provider,model,seconds,referenceVideoSeconds){return estimateFor(provider,model,seconds,referenceVideoSeconds);},
   minEstimate(provider){return routeMinEstimate(provider);},
   async configure(input){return serial(async()=>{
    if(input.revision!==revision)throw bad('VIDEO_CONTROL_CHANGED',409);
@@ -439,6 +443,7 @@ async function channelCatalog(key,fresh=false){
     j.providerTaskId=providerTaskId||null;
     j.errorCode=providerTaskId?null:'VIDEO_NOT_CREATED';
     j.feedback=null;
+    if(providerTaskId&&j.happyWanBilling&&Number.isSafeInteger(j.stagingReservedCents))j.stagingReservedCents=j.happyWanBilling.settlementCents;
     j.updatedAt=new Date().toISOString();
     j.recovery={at:j.updatedAt,outcome:providerTaskId?'attached':'confirmed_not_created',...(evidenceRef?{evidenceRef}:{})};
     try{await save();}catch(err){for(const key of Object.keys(j))delete j[key];Object.assign(j,previous);throw err;}
@@ -529,13 +534,14 @@ async function channelCatalog(key,fresh=false){
     if(gated.duplicate)return pub(gated.duplicate);
     const {plan,provider,route,quote,estimate,clipKey,intentHash}=gated;
     let stagingReservedCents=null;
+    const price=snapshotPrice(provider,plan.model);
+    const happyWanBilling=provider==='888api'&&plan.model==='HappyWan-720p'?happyWanVideoQuote(plan.input.duration,plan.referenceVideoSeconds,price?.unitPrice):null;
     if(staging888Models){
      if(provider!=='888api'||!staging888Models.includes(plan.model))throw bad('VIDEO_MODEL_NOT_AVAILABLE',409);
      const duplicate=jobs.find(j=>j.teamBudgetMode&&providerOf(j)==='888api'&&ownerOf(j)===ownerId&&j.projectId===projectId&&openJob(j)
       &&(j.requestHash===plan.requestHash||j.intentHash===intentHash));
      if(duplicate)return pub(duplicate);
-     const price=snapshotPrice(provider,plan.model);
-     stagingReservedCents=Math.round(Number(price?.unitPrice)*100*(price?.basis==='per-submit'?1:plan.input.duration));
+     stagingReservedCents=happyWanBilling?.reserveCents??Math.round(Number(price?.unitPrice)*100*(price?.basis==='per-submit'?1:plan.input.duration));
      if(!Number.isSafeInteger(stagingReservedCents)||stagingReservedCents<=0||stagingReservedCents>this.staging888AvailableCents())throw bad('PILOT_BUDGET_REQUIRED',409);
     }
     const now=new Date().toISOString();
@@ -553,7 +559,7 @@ async function channelCatalog(key,fresh=false){
     // aktual di atas estimasi masuk jalur approveOverrun admin yang sudah ada).
     if(usesTeamPilot)teamPilot.hold(j.id,holdCents);else if(!teamBudgetMode)creditLedger?.hold(j.id,ownerId,{studio:source.startsWith('motion_')?'motion':'video',provider,model:j.model,videoCap:quote},expectedQuote??quote);
     if(stagingReservedCents!==null)j.stagingReservedCents=stagingReservedCents;
-    const price=snapshotPrice(provider,j.model);
+    if(happyWanBilling&&teamBudgetMode)j.happyWanBilling=happyWanBilling;
     if(price)j.price={...price,at:now};
     if(managed&&!usesTeamPilot&&!teamBudgetMode){route.credit-=quote;revision++;}
     jobs.push(j);

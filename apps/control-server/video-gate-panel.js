@@ -152,8 +152,10 @@
   else{
    const quote=preview.estimate??preview.quote;
    if(quote==null)push('price','fail',msg('VIDEO_BUDGET_REQUIRED'),fixView('provider-credit'));
-   else if(quote>50000)push('price','fail',msg('VIDEO_CLIP_BUDGET'),{focus:'duration',label:txt('Perbaiki','Fix')});
+   else if(quote>50000&&!preview.reserveCny)push('price','fail',msg('VIDEO_CLIP_BUDGET'),{focus:'duration',label:txt('Perbaiki','Fix')});
+   else if(preview.reserveCny&&preview.budgetSufficient===false)push('price','fail',txt('Saldo tidak cukup untuk cadangan sementara ¥'+preview.reserveCny+' (estimasi akhir '+rp(quote)+').','Balance cannot cover the temporary ¥'+preview.reserveCny+' reserve (final estimate '+rp(quote)+').'),fixView('team-dashboard'));
    else if(preview.budgetSufficient===false)push('price','fail',txt('Saldo alokasi '+(is888?'888API':'Hubmodel')+' tidak cukup (estimasi '+rp(quote)+', tersedia ≈ ¥'+String(preview.availableCny||'0.00').replace('.',',')+').',(is888?'888API':'Hubmodel')+' allocation balance is insufficient (estimate '+rp(quote)+', available ≈ ¥'+String(preview.availableCny||'0.00')+').'),fixView('team-dashboard'));
+   else if(preview.reserveCny)push('price','pass',txt('Estimasi '+rp(quote)+' · cadangan sementara ¥'+preview.reserveCny,'Estimate '+rp(quote)+' · temporary reserve ¥'+preview.reserveCny));
    else if(status?.teamPaidPilot)push('price','pass',txt('Estimasi '+rp(quote)+' · saldo '+(is888?'888API':'Hubmodel')+' mencukupi','Estimate '+rp(quote)+' · '+(is888?'888API':'Hubmodel')+' balance sufficient'));
    else if(!route)push('price','pending',txt('Memuat route…','Loading route…'));
    else if(route.credit<quote)push('price','fail',
