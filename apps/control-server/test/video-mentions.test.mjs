@@ -173,17 +173,21 @@ test('batas Hubmodel: 30 gambar boleh; audio 6 MB/30 dtk boleh, >30 dtk ditolak 
  assert.throws(()=>vm.runInContext('sdAttachmentCheck(items)',ctx),/30 detik/);
  // Tapi audio WAV tetap ditolak profil Hubmodel (hanya MP3).
  ctx.items=[asset('au2','audio','Narasi.wav',{mime:'audio/wav'})];
- assert.throws(()=>vm.runInContext('sdAttachmentCheck(items)',ctx),/REFERENCE_AUDIO_MP3_REQUIRED/);
+ assert.throws(()=>vm.runInContext('sdAttachmentCheck(items)',ctx),/VIDEO_REFERENCE_AUDIO_FORMAT/);
 });
 
-test('ringkasan lampiran memakai batas Dramasaku + grup audio terpisah',()=>{
+test('kartu Info Lampiran menampung format dan batas; ringkasan tetap ringkas',()=>{
  const ctx=buildSandbox();
  ctx.sdAssets=[asset('a1','image','Kinan.png'),asset('b1','audio','Dialog.mp3'),asset('v1','video','Gerak.mp4')];
  ctx.sdChosen=[{assetId:'a1',role:'reference_image'},{assetId:'b1',role:'reference_audio'},{assetId:'v1',role:'reference_video'}];
  vm.runInContext('sdRenderAssets()',ctx);
- assert.match(ctx.el('sd-attachment-summary').textContent,/1 \/ 30 gambar · batas Dramasaku/);
- assert.match(ctx.el('sd-audio-summary').textContent,/1 \/ 10 audio · .* detik · MP3/);
- assert.match(ctx.el('sd-video-summary').textContent,/Batas berkas: total video .*10 MB/);
+ assert.match(ctx.el('sd-attachment-summary').textContent,/1 \/ 30 gambar/);
+ assert.match(ctx.el('sd-audio-summary').textContent,/1 \/ 10 audio · .* detik$/);
+ assert.match(ctx.el('sd-video-summary').textContent,/1 \/ 10 video · .* detik$/);
+ assert.match(ctx.el('sd-rule-image').textContent,/JPG\/PNG.*10 MiB/);
+ assert.match(ctx.el('sd-rule-video').textContent,/MP4\/MOV.*10 MB gabungan/);
+ assert.match(ctx.el('sd-rule-audio').textContent,/MP3 10 MiB/);
+ assert.match(uiHtml,/<details class="attachment-rules" id="sd-attachment-rules"><summary>Info Lampiran<\/summary>/);
  assert.equal(ctx.el('sd-audio-group').hidden,false);
  // Kartu audio masuk wadah audio sendiri, bukan wadah gambar.
  assert.equal(ctx.el('sd-audio-assets').children.length,1);

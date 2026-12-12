@@ -65,7 +65,7 @@ Rani berjalan menjauh.</textarea>
 <div><label for="image-ratio">Rasio</label><select id="image-ratio" disabled><option value="">—</option></select></div>
 <div><label for="image-output-size">Resolusi</label><select id="image-output-size" disabled><option value="">—</option></select></div>
 </div>
-<details class="model-card"><summary>Info Harga</summary><p class="hint" id="image-price-note">GPT Image 2: mulai sekitar Rp548 per gambar. Biaya akhir mengikuti ukuran dan kualitas. Ini bukan tarif tetap.</p><ul id="image-price-list" hidden></ul><p class="hint" id="image-selected-price" role="status" hidden></p><p class="hint" id="image-price-status"></p></details>
+<details class="model-card"><summary>Info Harga</summary><p class="hint" id="image-price-note">Harga mengikuti model dan pengaturan yang dipilih.</p><ul id="image-price-list" hidden></ul><p class="hint" id="image-selected-price" role="status" hidden></p><p class="hint" id="image-price-status"></p></details>
 <div class="work-actions"><button type="button" class="ghost" id="image-professional-toggle" aria-controls="image-professional-settings" aria-expanded="false">Mode Profesional</button></div>
 <div id="image-professional-settings" class="panel-inner" hidden>
 <h3>Mode Profesional</h3>
@@ -113,11 +113,15 @@ Rani berjalan menjauh.</textarea>
 <div class="prompt-tools"><small id="sd-prompt-count">0 karakter</small><button class="ghost" type="button" data-expand-prompt="sd-prompt" aria-controls="sd-prompt" aria-expanded="false">Perluas prompt</button></div>
     <div class="simple-mode-row"><label for="sd-mode">Mode</label><select disabled id="sd-mode"></select></div>
     <div class="simple-mode-attachments" id="sd-reference-section" hidden>
-       <label for="sd-upload">Gambar referensi</label><input accept="image/png,image/jpeg,image/webp" id="sd-upload" multiple type="file"/>
+       <label for="sd-upload">Gambar referensi</label><input accept="image/png,image/jpeg,.png,.jpg,.jpeg" id="sd-upload" multiple type="file" aria-describedby="sd-attachment-rules"/>
+       <details class="attachment-rules" id="sd-attachment-rules"><summary>Info Lampiran</summary>
+        <p class="hint" id="sd-rule-image">Gambar: JPG/PNG, maksimal 10 MiB per file. WebP tidak diterima di Studio Video.</p>
+        <p class="hint" id="sd-rule-video"></p><p class="hint" id="sd-rule-audio"></p><p class="hint" id="sd-rule-total" hidden></p>
+       </details>
        <button hidden id="sd-upload-btn" type="button" disabled>Tambahkan</button>
        <p class="hint" id="sd-attachment-summary"></p><div class="reference-assets" id="sd-assets"></div>
-       <div id="sd-audio-group"><label for="sd-audio-upload">Audio referensi</label><input id="sd-audio-upload" multiple type="file" accept="audio/mpeg,.mp3"><p class="hint" id="sd-audio-summary"></p><div class="reference-assets" id="sd-audio-assets"></div></div>
-       <label for="sd-video-upload">Video referensi (MP4/MOV)</label><input accept="video/mp4,video/quicktime,.mp4,.mov" id="sd-video-upload" multiple type="file"/>
+       <div id="sd-audio-group"><label for="sd-audio-upload">Audio referensi karakter</label><input id="sd-audio-upload" multiple type="file" aria-describedby="sd-attachment-rules" accept="audio/mpeg,.mp3"><p class="hint" id="sd-audio-summary"></p><div class="reference-assets" id="sd-audio-assets"></div></div>
+       <label for="sd-video-upload">Video referensi (MP4/MOV)</label><input accept="video/mp4,video/quicktime,.mp4,.mov" id="sd-video-upload" multiple type="file" aria-describedby="sd-attachment-rules"/>
        <p class="hint" id="sd-video-summary"></p><div class="reference-assets" id="sd-video-assets"></div>
        <details id="sd-library"><summary>Pilih dari pustaka lokal</summary>
        <label for="sd-library-search">Cari nama media</label><input id="sd-library-search" type="search">
@@ -131,14 +135,14 @@ Rani berjalan menjauh.</textarea>
       <div><label for="sd-resolution">Resolusi</label><select id="sd-resolution"><option>480p</option></select></div>
       <div><label for="sd-ratio">Rasio</label><select id="sd-ratio" aria-describedby="sd-ratio-hint"><option value="16:9">16:9</option></select></div>
     </div>
-    <div class="simple-audio-row"><label><input checked id="sd-audio" type="checkbox"/> <span id="sd-audio-label">Video menghasilkan audio otomatis</span></label></div>
+    <div class="simple-audio-row" id="sd-audio-row" hidden><label><input checked id="sd-audio" type="checkbox"/> <span id="sd-audio-label">Video menghasilkan audio otomatis</span></label></div>
     <p class="simple-note" id="sd-modelhint"></p>
     <button id="sd-live" class="primary-generate simple-video-generate" type="button" disabled>Hasilkan Video</button>
     <p class="warning gate-warning" role="status" id="sd-gate-warning" hidden></p>
     <p class="simple-operator-message" id="sd-live-status" role="status">Memuat status video…</p>
     <details class="simple-video-advanced"><summary>Pengaturan lain</summary>
       <label for="sd-prompt-language">Bahasa prompt</label><select id="sd-prompt-language"><option value="id">Indonesia</option><option value="en">English</option></select>
-      <label><input id="sd-watermark" type="checkbox"/> Tanda air</label>
+      <label id="sd-watermark-row" hidden><input id="sd-watermark" type="checkbox"/> Tanda air</label>
       <label hidden><input id="sd-draft" type="checkbox"/> Draf cepat 480p</label>
       <label hidden for="sd-seed">Seed (belum didokumentasikan)</label><input hidden id="sd-seed" type="number" min="0" max="4294967295" placeholder="Otomatis"/>
     </details>

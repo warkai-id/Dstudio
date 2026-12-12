@@ -6,7 +6,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 const exec = promisify(execFile),
   bad = (code) => Object.assign(Error(code), { code, status: 422 });
-export async function importImage(bytes, name, { execImpl = exec } = {}) {
+export async function importImage(bytes, name, { execImpl = exec, normalizeWebp = false } = {}) {
   if (
     !Buffer.isBuffer(bytes) ||
     bytes.length < 12 ||
@@ -59,7 +59,7 @@ export async function importImage(bytes, name, { execImpl = exec } = {}) {
       stream.width * stream.height > 40_000_000
     )
       throw bad("IMAGE_DIMENSIONS_INVALID");
-    if ((png || jpg || webp) && bytes.length <= 10 * 1024 * 1024)
+    if ((png || jpg || (webp && !normalizeWebp)) && bytes.length <= 10 * 1024 * 1024)
       return { bytes, name, converted: false };
     const output = join(folder, "reference.png");
     await execImpl(

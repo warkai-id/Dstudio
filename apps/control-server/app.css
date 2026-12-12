@@ -292,3 +292,16 @@ body[data-team-dashboard="true"] #keypool-form{display:block!important}
 @media(max-width:640px){
  .admin-budget-cards{grid-template-columns:1fr}
 }
+
+.library-detail{min-width:0;max-width:100%;padding-block:6px}
+.library-detail summary{cursor:pointer}
+.library-detail summary:focus-visible{outline:2px solid #9ccaff;outline-offset:3px}
+.library-detail-body{display:grid;gap:8px;min-width:0}
+.library-detail-prompt{white-space:pre-wrap;overflow-wrap:anywhere;max-height:14rem;overflow:auto;margin:6px 0;padding:8px;background:#18181b;color:#f4f4f5;border-radius:6px}
+.library-reference-list{margin:0;padding-inline-start:1.4rem;overflow-wrap:anywhere}
+.library-reference-list img,.library-reference-list video{display:block;width:96px;max-width:100%;height:auto;border-radius:4px;margin-block:4px}
+
+#video-studio .attachment-rules{min-width:0;margin:8px 0;background:var(--panel2);border:1px solid var(--line);padding:8px 10px}
+#video-studio .attachment-rules summary{font-weight:600}
+#video-studio .attachment-rules summary:focus-visible{outline:2px solid #9ccaff;outline-offset:3px}
+#video-studio .attachment-rules .hint{margin:5px 0 0;line-height:1.4;overflow-wrap:anywhere}

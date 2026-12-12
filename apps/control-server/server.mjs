@@ -1,3 +1,5 @@
+import {validateVideoAttachments} from './video-attachment-policy.mjs';
+import {makeGenerationDetail,generationReferenceKind} from '../../packages/media/src/generation-detail.mjs';
 import {createVideoPollScheduler} from './video-poll-scheduler.mjs';
 import {openTeamPaidPilot,PILOT_MODEL,PILOT_CENTS,HT_PILOT_MODEL,HT_PILOT_CENTS} from './team-paid-pilot.mjs';
 import {createImageResults} from './image-results.mjs';
@@ -10,7 +12,7 @@ import {teamPassword,validTeamPassword} from './team-password.mjs';
 /** Dramasaku local operator console. Loopback-only; paid video/TTS requires explicit opt-in. */
 import http from 'node:http';
 import {createReadStream} from 'node:fs';
-import {readFile,mkdir,writeFile} from 'node:fs/promises';
+import {readFile,mkdir,writeFile,lstat} from 'node:fs/promises';
 import {randomBytes,timingSafeEqual,createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {dirname,join,resolve} from 'node:path';
@@ -216,7 +218,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   const secs=Math.max(1,Math.min(maxSec,rawSec));
   const cny=price?Number(price.unitPrice)*(price.basis==='per-submit'?1:secs):(api888Price[j.model]?.cny||0.28)*secs;
   teamBudget.recordUsage({provider:'888api',jobId:j.id,verifiedCostCny:cny.toFixed(2),evidenceRef:j.providerTaskId||('job-'+j.id)});
- },root:resolve(dirname(vaultFile),'video'),managed:managedVideo,catalogFetch:keyTestFetchImpl,channelFetch,channelMediaHosts,keyPool:keyPools,fetchImpl:videoFetchImpl,enabled:videoEnabled,capabilityVerified:videoCapabilityVerified,readOnlyEnabled:readOnlyEnabled,allowedMediaHosts:videoMediaHosts,archiveVideo:async(path,id,projectId)=>seedance.addAsset(await readFile(path),'dramasaku-'+id+'.mp4',{projectId,generatedJobId:id}),resolveAsset:videoAsset,dispatchAsset:deliveryOrigin?id=>delivery.resolve(seedance.resolveAsset(id),true):null});
+ },root:resolve(dirname(vaultFile),'video'),managed:managedVideo,catalogFetch:keyTestFetchImpl,channelFetch,channelMediaHosts,keyPool:keyPools,fetchImpl:videoFetchImpl,enabled:videoEnabled,capabilityVerified:videoCapabilityVerified,readOnlyEnabled:readOnlyEnabled,allowedMediaHosts:videoMediaHosts,archiveVideo:async(path,id,projectId,generationDetail)=>seedance.addAsset(await readFile(path),'dramasaku-'+id+'.mp4',{projectId,generatedJobId:id,generationDetail}),resolveAsset:videoAsset,dispatchAsset:deliveryOrigin?id=>delivery.resolve(seedance.resolveAsset(id),true):null});
  // Router A Fase 1: layanan kreatif mengikuti urutan route video yang aktif
  // (Aktif + contractReady + mode auto/manual, urut prioritas). Kalau tidak
  // ada route aktif, dipakai provider manual yang dipilih admin.
@@ -260,7 +262,12 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  const previz=createPrevizService({workspace,workflow});
  let edits=Promise.resolve();const edit=fn=>{const p=edits.then(fn);edits=p.catch(()=>{});return p;};
  const currentProject=async()=>(await workspace.read())?.projectId||null;
- const inspectInput=async input=>{if(internalTeam&&retiredVideoModels.has(input?.model))throw Object.assign(Error('MODEL_RETIRED'),{code:'MODEL_RETIRED',status:422});for(const ref of input?.assets||[])await seedance.inspectAsset(ref.assetId);return input;};
+ const inspectInput=async input=>{if(internalTeam&&retiredVideoModels.has(input?.model))throw Object.assign(Error('MODEL_RETIRED'),{code:'MODEL_RETIRED',status:422});const projectId=await currentProject();
+ const refs=Array.isArray(input?.assets)?input.assets:[];
+ const resolve=id=>seedance.resolveAsset(id);
+ for(const ref of refs){const a=resolve(ref?.assetId);if(!a||(a.projectId&&a.projectId!==projectId))throw Object.assign(Error('ASSET_NOT_FOUND'),{code:'ASSET_NOT_FOUND',status:404});}
+ validateVideoAttachments(input,resolve);
+ for(const ref of refs)await seedance.inspectAsset(ref.assetId);return input;};
  // Katalog video + shortInfo per model (dukungan + harga, Bahasa Indonesia)
  // untuk dropdown Buat Video. shortInfo dihitung server dari profil +
  // tabel harga terverifikasi; model tanpa tarif terverifikasi tidak
@@ -268,7 +275,8 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  const catalogWithShortInfo=()=>{const c=videoCatalog();return {...c,models:c.models.filter(m=>!internalTeam||!retiredVideoModels.has(m.id)).map(m=>{const contract=hubmodelPricingContract(m);const s=(internalTeam&&!htPilotEnabled)?(m.id===HAPPYWAN_888API_ID?`${m.label||m.name||m.id} — 720p · ${m.minDuration??2}–${m.maxDuration??45} detik · rasio ${(m.ratioOptions||[]).join('/')} · ref ${m.maxImages??50} gambar/${m.maxVideos??10} video/${m.maxAudios??10} audio (klip 2–45 dtk, total maks 45 dtk/kategori) · video referensi ikut dihitung dalam biaya · batas aplikasi ${(m.promptMaxChars??15000).toLocaleString('id-ID')} karakter (target lokal, belum limit resmi provider) · Harga belum terverifikasi.`:m.id===SEEDANCE_JM_888API_ID?`${m.label||m.name||m.id} — 720p · ${m.minDuration??4}–${m.maxDuration??30} detik · rasio ${(m.ratioOptions||[]).join('/')} · ref ${m.maxImages??30} gambar/${m.maxVideos??10} video/${m.maxAudios??10} audio (maks 30 total item, klip min 2 dtk, total maks 30 dtk/kategori) · batas aplikasi ${(m.promptMaxChars??15000).toLocaleString('id-ID')} karakter (target lokal, belum limit resmi provider) · Harga belum terverifikasi.`:`${m.label||m.name||m.id} — ${(m.resolutions||['720p']).join('/')} · ${m.minDuration??4}–${m.maxDuration??30} detik · rasio ${(m.ratioOptions||[]).join('/')} · maks. ${(m.promptMaxChars??20000).toLocaleString('id-ID')} karakter · maks. ${m.maxImages??0} gambar, ${m.maxVideos??0} video, ${m.maxAudios??0} audio (MP3) · Harga belum terverifikasi.`):modelShortInfo(m);return {...m,pricingContract:contract,...(s?{shortInfo:s}:{})};})};};
  const motion=createMotionService({videoEngine,seedance,currentProject,catalog:catalogWithShortInfo});
  async function videoStatus(owner,member=false){
-    const data=await videoEngine.list(owner),policy=videoEngine.control();
+    const data=await videoEngine.list(owner),policy=videoEngine.control(),projectId=await currentProject();
+    data.jobs=data.jobs.filter(j=>videoEngine.projectAllowsJob(j.id,projectId));
     const visibility=member?{availableAccounts:[],readOnlyEnabled:false}:{};
     if(internalTeam){
      const paid=await paidControlStatus();
@@ -699,7 +707,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
       if(profile!==imageProfile)throw Object.assign(Error('IMAGE_PRICE_CONFIRMATION_REQUIRED'),{code:'IMAGE_PRICE_CONFIRMATION_REQUIRED',status:409});
       if(profileAvailable(profile)<quote.micros)throw Object.assign(Error('IMAGE_BUDGET_REQUIRED'),{code:'IMAGE_BUDGET_REQUIRED',status:409});
       const id=randomBytes(12).toString('hex');imageHolds.set(id,{provider:profile.provider,micros:quote.micros});
-      try{await imageResults.begin({id,provider:profile.provider,projectId,keyId:catalog.keyId,charged:quote.idr,costMicros:quote.micros,requestHash:plan.requestHash});}
+      try{await imageResults.begin({id,provider:profile.provider,projectId,keyId:catalog.keyId,charged:quote.idr,costMicros:quote.micros,requestHash:plan.requestHash,generationDetail:makeGenerationDetail(plan.input.prompt,plan.input.references.map(assetId=>({assetId,role:'reference_image'})))});}
       catch(e){imageHolds.delete(id);throw e;}
       return id;
      });
@@ -1030,6 +1038,8 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
    }
    if(req.method==='POST'&&p==='/api/video/import')return send(201,{job:await videoEngine.importTask(await readJson(3000),await currentProject())});
    if(req.method==='POST'&&p==='/api/video/submit'){const body=await readJson(100000);await inspectInput(body?.input);return send(201,{job:await videoEngine.submit(body,await currentProject())});}
+   const scopedVideoJob=p.match(/^\/api\/video\/jobs\/([a-f0-9]{24})\/(check|attach|media)$/);
+   if(scopedVideoJob&&!await videoEngine.projectAllowsJob(scopedVideoJob[1],await currentProject()))return fail(404,'VIDEO_JOB_NOT_FOUND');
    if(req.method==='POST'&&/^\/api\/video\/jobs\/[a-f0-9]{24}\/check$/.test(p))return send(200,{job:managedVideo?videoEngine.job(p.split('/')[4]):await videoEngine.check(p.split('/')[4])});
    if(req.method==='POST'&&/^\/api\/video\/jobs\/[a-f0-9]{24}\/attach$/.test(p)){
      return await edit(async()=>{
@@ -1063,22 +1073,56 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
      return send(200,{deleted:true});
     });
    }
+   const detailMatch=p.match(/^\/api\/seedance\/assets\/([a-f0-9]{24})\/generation-detail$/);
+   if(req.method==='GET'&&detailMatch){
+    const projectId=await currentProject(),asset=seedance.resolveAsset(detailMatch[1]);
+    if(!asset||asset.projectId!==projectId||!asset.generationDetail)return fail(404,'ASSET_DETAIL_NOT_FOUND');
+    const {prompt,references}=asset.generationDetail;
+    return send(200,{prompt,references:references.map(({assetId,role})=>{
+     const ref=assetId&&seedance.resolveAsset(assetId),kind=generationReferenceKind(role);
+     return ref&&ref.projectId===projectId&&ref.kind===kind
+      ?{role,kind,assetId:ref.id,name:ref.name}:{role,kind,assetId:null};
+    })});
+   }
    if(req.method==='GET'&&p==='/api/seedance/assets'){const projectId=await currentProject();return send(200,{assets:seedance.listAssets().filter(a=>!a.projectId||a.projectId===projectId)});}
-   if(req.method==='POST'&&/^\/api\/seedance\/assets\/[a-f0-9]{24}\/reference$/.test(p)){const {reference}=await readJson(3000);return send(200,{asset:await seedance.bindReference(p.split('/')[4],reference)});}
-   if(req.method==='POST'&&/^\/api\/seedance\/assets\/[a-f0-9]{24}\/inspect$/.test(p))return send(200,{asset:await seedance.inspectAsset(p.split('/')[4])});
+   const selectedLibraryAsset=async id=>{const a=seedance.resolveAsset(id);return a&&(!a.projectId||a.projectId===await currentProject())?a:null;};
+   if(req.method==='POST'&&/^\/api\/seedance\/assets\/[a-f0-9]{24}\/reference$/.test(p)){const id=p.split('/')[4];if(!await selectedLibraryAsset(id))return fail(404,'ASSET_NOT_FOUND');const {reference}=await readJson(3000);return send(200,{asset:await seedance.bindReference(id,reference)});}
+   if(req.method==='POST'&&/^\/api\/seedance\/assets\/[a-f0-9]{24}\/inspect$/.test(p)){const id=p.split('/')[4];if(!await selectedLibraryAsset(id))return fail(404,'ASSET_NOT_FOUND');return send(200,{asset:await seedance.inspectAsset(id)});}
    if(req.method==='POST'&&p==='/api/seedance/assets'){
       const encoded=req.headers['x-asset-name']||'attachment';let name;try{name=decodeURIComponent(encoded);}catch{ return fail(422,'INVALID_ASSET_NAME');}
-      const asset=await seedance.addAsset(await readBinary(),name,{projectId:await currentProject()});return send(201,{asset});
+      const expectedKind=req.headers['x-attachment-kind']??null;
+      if(expectedKind&&!['image','video','audio'].includes(expectedKind))return fail(422,'ATTACHMENT_KIND_MISMATCH');
+      const projectId=await currentProject();
+      let asset=await seedance.addAsset(await readBinary(),name,{projectId,expectedKind});
+      if(expectedKind)try{asset=await seedance.inspectAsset(asset.id);}catch(e){await seedance.removeAsset(asset.id,projectId);throw e;}
+      return send(201,{asset});
    }
    if(req.method==='POST'&&p==='/api/image-studio/import'){
      const encoded=req.headers['x-asset-name']||'reference';let name;try{name=decodeURIComponent(encoded);}catch{return fail(422,'INVALID_ASSET_NAME');}
-     const result=await importImage(await readBinary(),name);
+     const result=await importImage(await readBinary(),name,{normalizeWebp:Boolean(imageProfile)});
      const asset=await seedance.addAsset(result.bytes,result.name,{projectId:await currentProject()});
      return send(201,{asset:await seedance.inspectAsset(asset.id),converted:result.converted});
    }
    if(req.method==='GET'&&/^\/api\/seedance\/assets\/[a-f0-9]{24}\/media$/.test(p)){
-      const id=p.split('/')[4],{asset,bytes}=await seedance.readAsset(id);
-      res.writeHead(200,{'content-type':asset.mime,'content-length':bytes.length,'content-disposition':'inline',...security});res.end(bytes);return;
+      const id=p.split('/')[4],asset=await selectedLibraryAsset(id);if(!asset)return fail(404,'ASSET_NOT_FOUND');
+      const download=u.searchParams.get('download')==='1';
+      const headers={'content-type':asset.mime,'content-disposition':download?'attachment':'inline',...security};
+      if(asset.kind==='video'){
+       const path=seedance.localPath(id),st=await lstat(path);
+       if(!st.isFile()||st.size!==asset.bytes)return fail(409,'ASSET_INTEGRITY_FAILED');
+       let begin=0,end=st.size-1;
+       if(req.headers.range){
+        const m=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
+        begin=m?.[1]?Number(m[1]):Math.max(0,st.size-Number(m?.[2]));
+        end=m?.[1]&&m?.[2]?Math.min(st.size-1,Number(m[2])):st.size-1;
+        if(!m||(!m[1]&&!m[2])||!Number.isSafeInteger(begin)||begin>end){res.writeHead(416,{...headers,'content-range':'bytes */'+st.size});res.end();return;}
+       }
+       const stream=createReadStream(path,{start:begin,end});
+       res.writeHead(req.headers.range?206:200,{...headers,'accept-ranges':'bytes','content-length':end-begin+1,...(req.headers.range?{'content-range':'bytes '+begin+'-'+end+'/'+st.size}:{})});
+       res.once('close',()=>stream.destroy());stream.on('error',()=>res.destroy());stream.pipe(res);return;
+      }
+      const {bytes}=await seedance.readAsset(id);
+      res.writeHead(200,{...headers,'content-length':bytes.length});res.end(bytes);return;
    }
    if(req.method==='GET'&&p==='/api/seedance/jobs')return send(200,{jobs:seedance.listJobs()});
    if(req.method==='GET'&&/^\/api\/seedance\/jobs\/[a-f0-9]{24}$/.test(p))return send(200,{job:await seedance.getJob(p.split('/')[4])});
@@ -1158,6 +1202,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  async function cleanAssets(){
   if(managedVideo)await imageResults.recoverAll({skipRemote:true});
   await seedance.expireAssets(production.isRenderSource);
+  await videoEngine.closeStaleStagingJobs();
   await videoEngine.expireResults();
   await production.expireRenders();
   await production.pruneMissingAssets();

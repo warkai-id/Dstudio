@@ -9,6 +9,6 @@ test('generated image preview and download use asset route; video routing stays 
  assert.equal(result.source,'/api/seedance/assets/image-id/media');
  assert.equal(result.download,result.source);
  assert.equal(result.label,'Hasil Gambar');
- assert.equal(info({id:'video-id',kind:'video',generatedJobId:'job-id'}).download,'/api/video/jobs/job-id/media?download=1');
+ assert.equal(info({id:'video-id',kind:'video',generatedJobId:'job-id'}).download,'/api/seedance/assets/video-id/media?download=1');
  assert.deepEqual(info({id:'attachment',kind:'image'}),{source:'/api/seedance/assets/attachment/media'});
 });

@@ -152,7 +152,7 @@
     return !!selectedModelSpec();
   }
   function activeReferenceLimit() {
-    return live?.privateImageRoute?(selectedModelSpec()?.maxReferences||10):10;
+    return live?.privateImageRoute?(selectedModelSpec()?.maxReferences??10):10;
   }
   function priceCurrentSelection() {
     const line=$("image-selected-price"), hints=$("image-reference-limits");
@@ -160,7 +160,7 @@
     const m=selectedModelSpec(), tier=m?.tariff?.[$("image-output-size")?.value];
     const active=Boolean(live?.privateImageRoute&&tier);
     line.hidden=!active;
-    hints.textContent=active?videoText("Maksimal "+activeReferenceLimit()+" referensi JPG/PNG untuk model ini.","Up to "+activeReferenceLimit()+" JPG/PNG references for this model."):
+    hints.textContent=active?videoText("Maksimal "+activeReferenceLimit()+" referensi JPG/PNG. WebP yang diimpor di sini diubah ke PNG.","Up to "+activeReferenceLimit()+" JPG/PNG references. WebP imported here is converted to PNG."):
       videoText("Maksimal 10 gambar referensi. Format umum: JPG, PNG, WebP.","Up to 10 image references. Common formats: JPG, PNG, WebP.");
     if(!active)return;
     const refs=slots.filter(s=>s.assetId).length;
@@ -182,6 +182,10 @@
     const hasPrompt = !!$("image-prompt").value.trim();
     let error = null;
     try {
+      if(live?.privateImageRoute&&slots.some(slot=>{
+        const asset=slot.assetId&&resolve(slot.assetId);
+        return asset&&!["image/png","image/jpeg"].includes(asset.mime);
+      }))throw Error("IMAGE_PRIVATE_REFERENCE_LIMIT");
       const compiledPrompt = hasPrompt ? compiled() : null;
       $("image-compiled-prompt").textContent = compiledPrompt ?? "Isi deskripsi gambar untuk menyusun prompt.";
       if (hasPrompt && compiledPrompt === field.value && live?.privateImageRoute) {
@@ -226,8 +230,7 @@
         IMAGE_REFERENCE_TAG_UNBOUND: videoText("Tag referensi tidak punya lampiran. Pakai nomor sesuai urutan gambar.", "A reference tag is missing an attachment. Use the number shown beside the image."),
         IMAGE_REFERENCE_MISSING:
           "Referensi tidak tersedia. Lampirkan ulang gambar.",
-        IMAGE_PROMPT_TOO_LONG:
-          "Prompt terstruktur melebihi 20.000 karakter. Ringkas deskripsi; teks tidak dipotong.",
+        IMAGE_PRIVATE_REFERENCE_LIMIT: videoText("Referensi untuk model ini harus PNG/JPG dan sesuai batas ukuran. Impor ulang atau perkecil gambarnya.", "References for this model must be PNG/JPG and within the size limit. Reimport or resize the image."),
         IMAGE_IMPORT_MAX_20MB: "Ukuran gambar maksimal 20 MB.",
         IMAGE_FORMAT_UNSUPPORTED:
           "Format belum dapat dibaca. Coba ekspor sebagai PNG atau JPG.",
@@ -327,7 +330,7 @@
         ? "Gambar dinormalisasi ke PNG dan disimpan lokal."
         : "Gambar siap digunakan.";
     } catch (e) {
-      $("image-reference-status").textContent = message(e);
+      $("image-reference-status").textContent = file.name + ": " + message(e);
     } finally {
       uploading--;
       paint();
@@ -406,6 +409,11 @@
   /* __ATTACH_SLOT_END__ */
   function attach(id) {
     if (uploading) return false;
+    const asset=resolve(id);
+    if(live?.privateImageRoute&&asset&&!["image/png","image/jpeg"].includes(asset.mime)){
+      $("image-reference-status").textContent=asset.name+": "+videoText("Impor ulang lewat Studio Gambar agar diubah ke PNG, atau pilih JPG/PNG.", "Reimport through Image Studio to convert to PNG, or choose JPG/PNG.");
+      return false;
+    }
     const result = attachSlot(slots, id, resolve, activeReferenceLimit());
     if (!result.ok) {
       if (result.error)
@@ -511,7 +519,7 @@
       const history=await api('/api/images/jobs');
       if(owner!==projectId)return;
       const pending=history.jobs?.find(j=>['submission_unknown','result_received'].includes(j.state));
-      if(pending)$("image-status").textContent=pending.state==='submission_unknown'?'Status gambar belum pasti. Jangan kirim ulang.':'Hasil gambar diterima; sedang memulihkan aset.';
+      if(pending)$("image-status").textContent=pending.state==='submission_unknown'?(pending.autoClosedAt?videoText('Job lama ditutup dari daftar aktif. Admin perlu cocokkan riwayat biaya.','Old job removed from the active list. Ask an admin to reconcile charges.'):'Status gambar belum pasti. Jangan kirim ulang.'):'Hasil gambar diterima; sedang memulihkan aset.';
       const latest=latestStudioResult(history.jobs,j=>j.state);
       if(latest?.state==='ready')showResult(sdAssets.find(a=>a.id===latest.assetId),latest.updatedAt);
       else if(latest?.state==='failed'&&!pending){

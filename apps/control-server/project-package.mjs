@@ -1,3 +1,4 @@
+import {normalizeGenerationDetail,generationReferenceKind} from '../../packages/media/src/generation-detail.mjs';
 import {normalizeMotionSpec} from '../../packages/workflow/src/motion.mjs';
 import {normalizeImageSpec,compileImagePrompt} from '../../packages/workflow/src/image.mjs';
 import {validateWorkflow} from "./workflow-store.mjs";
@@ -15,14 +16,18 @@ const bad=(code,status=422)=>Object.assign(new Error(code),{code,status});
 const exact=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).sort().join(',')===keys.sort().join(',');
 const id=/^[a-f0-9]{24}$/;
 function validate(bundle){
- if(!exact(bundle,['kind','version','exportedAt','payload','sha256'])||bundle.kind!=='studio.internal-project'||![1,2].includes(bundle.version)||hash(bundle.payload)!==bundle.sha256)throw bad('PACKAGE_INTEGRITY_INVALID');
- const p=bundle.payload;if(!exact(p,(bundle.version===2?['projectId','creative','production','assets','videoDrafts','voiceDrafts','workflow']:['projectId','creative','production','assets','videoDrafts','voiceDrafts']))||!/^[a-f0-9]{32,64}$/.test(p.projectId))throw bad('PACKAGE_INVALID');
+ if(!exact(bundle,['kind','version','exportedAt','payload','sha256'])||bundle.kind!=='studio.internal-project'||![1,2,3].includes(bundle.version)||hash(bundle.payload)!==bundle.sha256)throw bad('PACKAGE_INTEGRITY_INVALID');
+ const p=bundle.payload;if(!exact(p,(bundle.version===2||(bundle.version===3&&Object.hasOwn(p,'workflow'))?['projectId','creative','production','assets','videoDrafts','voiceDrafts','workflow']:['projectId','creative','production','assets','videoDrafts','voiceDrafts']))||!/^[a-f0-9]{32,64}$/.test(p.projectId))throw bad('PACKAGE_INVALID');
  const w=validateCreativeProject(p.creative);
  if(!Array.isArray(p.assets)||p.assets.length>100||!Array.isArray(p.videoDrafts)||p.videoDrafts.length>100||!Array.isArray(p.voiceDrafts)||p.voiceDrafts.length>200)throw bad('PACKAGE_LIMIT');
  let total=0;const registry=new Map();
  for(const a of p.assets){
-  if(!exact(a,['id','name','kind','sha256','data'])||!id.test(a.id)||registry.has(a.id)||typeof a.name!=='string'||!a.name.trim()||a.name.length>120||!['image','video','audio'].includes(a.kind)||typeof a.data!=='string'||a.data.length>(a.kind==='video'?Math.ceil(64*1024*1024/3)*4:28_000_000))throw bad('PACKAGE_ASSET_INVALID');
+  if(!exact(a,['id','name','kind','sha256','data',...(bundle.version===3&&Object.hasOwn(a||{},'generationDetail')?['generationDetail']:[])])||!id.test(a.id)||registry.has(a.id)||typeof a.name!=='string'||!a.name.trim()||a.name.length>120||!['image','video','audio'].includes(a.kind)||typeof a.data!=='string'||a.data.length>(a.kind==='video'?Math.ceil(64*1024*1024/3)*4:28_000_000))throw bad('PACKAGE_ASSET_INVALID');
   const bytes=Buffer.from(a.data,'base64');total+=bytes.length;if(bytes.toString('base64')!==a.data||bytes.length<12||sha(bytes)!==a.sha256||total>64*1024*1024)throw bad('PACKAGE_ASSET_INTEGRITY');registry.set(a.id,a);
+ }
+ for(const a of p.assets)if(Object.hasOwn(a,'generationDetail')){
+  let detail;try{detail=normalizeGenerationDetail(a.generationDetail);}catch{throw bad('PACKAGE_GENERATION_DETAIL_INVALID');}
+  if(!['image','video'].includes(a.kind)||detail.references.some(r=>r.assetId!==null&&(r.assetId===a.id||registry.get(r.assetId)?.kind!==generationReferenceKind(r.role))))throw bad('PACKAGE_GENERATION_DETAIL_INVALID');
  }
  const ps=p.production;if(!exact(ps,['briefs','reviews','timeline','events'])||!Array.isArray(ps.briefs)||ps.briefs.length>200||!Array.isArray(ps.reviews)||ps.reviews.length>100||!Array.isArray(ps.events)||ps.events.length>200||!exact(ps.timeline,['clips','audioAssetId'])||!Array.isArray(ps.timeline.clips)||ps.timeline.clips.length>24)throw bad('PACKAGE_PRODUCTION_INVALID');
  for(const b of ps.briefs)if(!exact(b,['id','kind','prompt','shotId','createdAt',...(b.imageSpec?['imageSpec']:[]),...(b.motionSpec?['motionSpec']:[])])||!id.test(b.id)||!['image','motion'].includes(b.kind)||typeof b.prompt!=='string'||!b.prompt.trim()||b.prompt.length>20000||(b.shotId&&!w.plan.shots.some(s=>s.id===b.shotId)))throw bad('PACKAGE_BRIEF_INVALID');
@@ -34,7 +39,7 @@ function validate(bundle){
  for(const e of ps.events)if(!exact(e,['at','label'])||typeof e.label!=='string'||e.label.length>500||typeof e.at!=='string'||!Number.isFinite(Date.parse(e.at)))throw bad('PACKAGE_EVENTS_INVALID');
  for(const draft of p.videoDrafts){const plan=compileVideo(draft,id=>registry.get(id));if(!exact(draft,Object.keys(plan.input)))throw bad('PACKAGE_VIDEO_INVALID');}
  for(const draft of p.voiceDrafts){const plan=compileSpeechInput(draft);if(!exact(draft,['provider','voice','language','speed','text']))throw bad('PACKAGE_VOICE_INVALID');}
- if(bundle.version===2){const wf=validateWorkflow(p.workflow);for(const assetId of [...wf.assets.map(a=>a.assetId).filter(Boolean),...wf.referenceLibrary.map(a=>a.assetId),...wf.shots.map(s=>s.storyboardAssetId).filter(Boolean)])if(!registry.has(assetId))throw bad('PACKAGE_WORKFLOW_ASSET_MISSING');}
+ if(Object.hasOwn(p,'workflow')){const wf=validateWorkflow(p.workflow);for(const assetId of [...wf.assets.map(a=>a.assetId).filter(Boolean),...wf.referenceLibrary.map(a=>a.assetId),...wf.shots.map(s=>s.storyboardAssetId).filter(Boolean)])if(!registry.has(assetId))throw bad('PACKAGE_WORKFLOW_ASSET_MISSING');}
  return {payload:p,workspace:w,bytes:total};
 }
 export function createProjectPackages({root,workspace,assets,production,tts,workflow}){
@@ -49,10 +54,10 @@ export function createProjectPackages({root,workspace,assets,production,tts,work
    }
    onMissingDrafts?.(skipped);
    const selected=new Set([...p.briefs.flatMap(b=>[...(b.imageSpec?.references||[]),...[b.motionSpec?.imageId,b.motionSpec?.videoId].filter(Boolean)]),...p.reviews.map(x=>x.assetId),...p.timeline.clips.map(x=>x.assetId),...(p.timeline.audioAssetId?[p.timeline.audioAssetId]:[]),...drafts.flatMap(d=>d.assets.map(x=>x.assetId)),...assets.listAssets().filter(a=>a.projectId===current.projectId).map(a=>a.id),...(workflowData?[...workflowData.assets.map(a=>a.assetId).filter(Boolean),...workflowData.referenceLibrary.map(a=>a.assetId),...workflowData.shots.map(s=>s.storyboardAssetId).filter(Boolean)]:[])]);
-   const files=[];let size=0;for(const id of selected){const {asset,bytes}=await assets.readAsset(id);size+=bytes.length;if(size>64*1024*1024)throw bad('PACKAGE_MAX_64_MB');files.push({id:asset.id,name:asset.name,kind:asset.kind,sha256:asset.sha256,data:bytes.toString('base64')});}
+   const files=[];let size=0;for(const id of selected){const {asset,bytes}=await assets.readAsset(id);size+=bytes.length;if(size>64*1024*1024)throw bad('PACKAGE_MAX_64_MB');files.push({id:asset.id,name:asset.name,kind:asset.kind,sha256:asset.sha256,data:bytes.toString('base64'),...(asset.generationDetail?{generationDetail:{prompt:asset.generationDetail.prompt,references:asset.generationDetail.references.map(({assetId,role})=>({assetId:selected.has(assetId)&&assets.resolveAsset(assetId)?.projectId===current.projectId?assetId:null,role}))}}:{})});}
    const payload={projectId:current.projectId,creative,production:p,assets:files,videoDrafts:drafts,voiceDrafts:await tts.exportDrafts(current.projectId),...(workflowData?{workflow:{...workflowData,documents:[],scores:[],hardChecks:[],qcSource:null,reviewer:''}}:{})};
    if(files.length>100||payload.voiceDrafts.length>200)throw bad('PACKAGE_LIMIT');
-   return {kind:'studio.internal-project',version:workflowData?2:1,exportedAt:new Date().toISOString(),payload,sha256:hash(payload)};
+   return {kind:'studio.internal-project',version:files.some(a=>a.generationDetail)?3:workflowData?2:1,exportedAt:new Date().toISOString(),payload,sha256:hash(payload)};
   },
   preview(bundle){const v=validate(bundle);return {projectName:v.workspace.input.projectName,assets:v.payload.assets.length,videoDrafts:v.payload.videoDrafts.length,voiceDrafts:v.payload.voiceDrafts.length,bytes:v.bytes,reviewPolicy:'Recipient re-confirms reviews',keysIncluded:false};},
   async import({bundle,replace=false,expectedCurrentInputHash=null,expectedProductionRevision=0}={}){
@@ -72,8 +77,11 @@ export function createProjectPackages({root,workspace,assets,production,tts,work
    // Save a recoverable package before replacing the active project. Credentials are excluded.
    if(current){const backup=await this.export();await mkdir(join(root,'project-backups'),{recursive:true,mode:0o700});await writeFile(join(root,'project-backups',Date.now()+'-'+randomBytes(4).toString('hex')+'.studio.json'),JSON.stringify(backup),{mode:0o600,flag:'wx'});}
    const mapping=new Map(),used=new Set();
-   for(const a of p.assets){const existing=assets.listAssets().find(x=>x.sha256===a.sha256&&x.projectId===p.projectId&&!used.has(x.id));const added=existing||await assets.addAsset(Buffer.from(a.data,'base64'),a.name,{projectId:p.projectId,fromPackage:true});if(added.kind!==a.kind)throw bad('PACKAGE_ASSET_TYPE_MISMATCH');await assets.inspectAsset(added.id);mapping.set(a.id,added.id);used.add(added.id);}
+   for(const a of p.assets){const existing=!a.generationDetail&&assets.listAssets().find(x=>!x.hasGenerationDetail&&x.sha256===a.sha256&&x.projectId===p.projectId&&!used.has(x.id));const added=existing||await assets.addAsset(Buffer.from(a.data,'base64'),a.name,{projectId:p.projectId,fromPackage:true});if(added.kind!==a.kind)throw bad('PACKAGE_ASSET_TYPE_MISMATCH');await assets.inspectAsset(added.id);mapping.set(a.id,added.id);used.add(added.id);}
    const convert=id=>mapping.get(id);
+   for(const a of p.assets)if(a.generationDetail)await assets.setGenerationDetail(convert(a.id),{
+    prompt:a.generationDetail.prompt,references:a.generationDetail.references.map(({assetId,role})=>({assetId:assetId?convert(assetId):null,role}))
+   });
    const imported=structuredClone(p.production);
    imported.briefs=imported.briefs.map(b=>b.motionSpec?{...b,motionSpec:{...b.motionSpec,imageId:b.motionSpec.imageId?convert(b.motionSpec.imageId):null,videoId:b.motionSpec.videoId?convert(b.motionSpec.videoId):null}}:b.imageSpec?{...b,imageSpec:{...b.imageSpec,references:b.imageSpec.references.map(convert)}}:b);
    imported.reviews=imported.reviews.map(r=>({...r,assetId:convert(r.assetId),decision:'revision',note:('Impor: konfirmasi ulang review. '+r.note).slice(0,1000)}));

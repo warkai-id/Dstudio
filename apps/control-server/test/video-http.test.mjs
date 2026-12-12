@@ -22,7 +22,8 @@ async function harness({enabled=false,verified=false}={}){
  await app.listen();const base=`http://127.0.0.1:${app.server.address().port}`;let cookie='',csrf='';
  async function call(path,method='GET',body){const r=await fetch(base+path,{method,headers:{...(cookie?{cookie}:{}),...(method!=='GET'?{origin:base,'x-dramasaku-csrf':csrf,'content-type':'application/json'}:{})},body:method==='GET'?undefined:JSON.stringify(body||{})});const set=r.headers.get('set-cookie');if(set?.startsWith('ds_session='))cookie=set.split(';')[0];const json=await r.json();if(json.csrf)csrf=json.csrf;return {status:r.status,data:json};}
  const binary=async(path,headers={})=>fetch(base+path,{headers:{cookie,...headers}});
- return {app,base,call,binary,getStats:()=>({posts,polls,downloads}),close:async()=>{await new Promise(resolve=>app.server.close(resolve));await rm(root,{recursive:true,force:true});}};
+ const upload=(body,kind)=>fetch(base+'/api/seedance/assets',{method:'POST',headers:{cookie,origin:base,'x-dramasaku-csrf':csrf,'content-type':'application/octet-stream','x-asset-name':'fixture.mp4','x-attachment-kind':kind},body});
+ return {app,base,call,binary,upload,getStats:()=>({posts,polls,downloads}),close:async()=>{await new Promise(resolve=>app.server.close(resolve));await rm(root,{recursive:true,force:true});}};
 }
 test('Hubmodel local HTTP gate: no login, no key, no capability = no paid request',async()=>{
  const h=await harness();try{
@@ -53,6 +54,15 @@ test('Hubmodel local HTTP: authenticated paid POST > status GET > verified MP4 d
   assert.equal(gallery.length,1);
   assert.equal(gallery[0].id,poll.data.job.assetId);
   assert.equal(gallery[0].generatedJobId,task);
+  assert.equal(gallery[0].hasGenerationDetail,true);
+  assert.equal(Object.hasOwn(gallery[0],'generationDetail'),false);
+  const detailPath='/api/seedance/assets/'+gallery[0].id+'/generation-detail';
+  assert.equal((await fetch(h.base+detailPath)).status,401);
+  assert.deepEqual((await h.call(detailPath)).data,{prompt:input.prompt,references:[]});
+  const assetRange=await h.binary('/api/seedance/assets/'+gallery[0].id+'/media?download=1',{range:'bytes=4-7'});
+  assert.equal(assetRange.status,206);
+  assert.match(assetRange.headers.get('content-disposition'),/^attachment/);
+  assert.equal(Buffer.from(await assetRange.arrayBuffer()).toString(),'ftyp');
   const path='/api/video/jobs/'+task+'/media';
   const download=await h.binary(path+'?download=1');
   assert.match(download.headers.get('content-disposition'),/^attachment/);
@@ -109,4 +119,41 @@ test('Import Hubmodel task by ID: authenticated GET-only recovery, no billable P
   assert.deepEqual({posts,polls,downloads},{posts:0,polls:1,downloads:1});
   assert.ok(!(await readFile(join(root,'video','video-jobs.json'),'utf8')).includes('local-mock-api-key-recovery'));
  }finally{await new Promise(resolve=>app.server.close(resolve));await rm(root,{recursive:true,force:true});}
+});
+
+test('typed video attachment rejects wrong media and failed inspection without adding an asset or job',async()=>{
+ const h=await harness();try{
+  await h.call('/api/login','POST',{token:'test-video-operator-1234567'});
+  const bytes=await readFile(fixture);
+  const wrong=await h.upload(bytes,'image');assert.equal(wrong.status,422);assert.equal((await wrong.json()).error,'ATTACHMENT_KIND_MISMATCH');
+  const damaged=await h.upload(bytes.subarray(0,32),'video');assert.equal(damaged.status,422);
+  assert.equal((await h.call('/api/seedance/assets')).data.assets.length,0);assert.equal(h.getStats().posts,0);
+  const other=await h.app.seedance.addAsset(bytes,'project-only.mp4',{projectId:'a'.repeat(32),generationDetail:{prompt:'Private to project fixture.',references:[]}});
+  assert.equal((await h.call('/api/seedance/assets/'+other.id+'/generation-detail')).status,404);
+  assert.equal((await h.binary('/api/seedance/assets/'+other.id+'/media')).status,404);
+  assert.equal((await h.call('/api/seedance/assets/'+other.id+'/inspect','POST')).status,404);
+  const valid=await h.upload(bytes,'video');assert.equal(valid.status,201);assert.equal((await valid.json()).asset.inspected,true);
+ }finally{await h.close();}
+});
+
+test('Studio Video rejects WebP both at upload and when selected from the shared library',async()=>{
+ const h=await harness({enabled:true,verified:true});try{
+  await h.call('/api/login','POST',{token:'test-video-operator-1234567'});
+  const webp=Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA','base64');
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64');
+  const typed=await h.upload(webp,'image');
+  assert.equal(typed.status,422);
+  assert.equal((await typed.json()).error,'VIDEO_REFERENCE_IMAGE_FORMAT');
+  const image=await h.app.seedance.addAsset(webp,'kept-in-library.webp');
+  assert.equal(image.mime,'image/webp');
+  const badInput={...input,mode:'reference',prompt:'Use @image1',assets:[{assetId:image.id,role:'reference_image'}]};
+  const preview=await h.call('/api/video/preview','POST',badInput);
+  assert.equal(preview.status,422);assert.equal(preview.data.error,'VIDEO_REFERENCE_IMAGE_FORMAT');
+  const submit=await h.call('/api/video/submit','POST',{input:badInput,consent:'I_ACCEPT_PROVIDER_CHARGES'});
+  assert.equal(submit.status,422);assert.equal(submit.data.error,'VIDEO_REFERENCE_IMAGE_FORMAT');
+  assert.equal(h.getStats().posts,0);
+  const pngUpload=await h.upload(png,'image');
+  assert.equal(pngUpload.status,201);
+  assert.equal((await pngUpload.json()).asset.mime,'image/png');
+ }finally{await h.close();}
 });

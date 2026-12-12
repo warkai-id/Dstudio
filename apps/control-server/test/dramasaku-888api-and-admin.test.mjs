@@ -1288,4 +1288,17 @@ test('888API staging serializes create ACKs, not renders; reserves timeout, resp
  assert.equal(e.job(c.id).status,'submission_unknown');
  assert.equal(e.job(d.id).dispatchBlock,'provider_busy');
  await e.pump();assert.deepEqual(seen,['shot-A','shot-B','shot-C']);
+ const due=Date.now()+6*60*60*1000;
+ assert.deepEqual(await e.closeStaleStagingJobs({now:due}),{unsent:1,unverified:2});
+ assert.equal(e.job(d.id).status,'cancelled');
+ assert.equal(e.job(d.id).errorCode,'VIDEO_QUEUE_TIMEOUT_NOT_SENT');
+ assert.equal(e.job(a.id).status,'submission_unknown');
+ assert.ok(e.job(a.id).autoClosedAt);
+ assert.equal(e.job(b.id).status,'submitted');
+ assert.equal(e.staging888ReservedCents(),495);
+ assert.deepEqual(await e.closeStaleStagingJobs({now:due}),{unsent:0,unverified:0});
+ await e.recoverTeam888({id:a.id,evidenceRef:'fixture-confirmed-absent'});
+ assert.equal(e.job(a.id).status,'failed');
+ assert.equal(e.staging888ReservedCents(),330);
+ assert.deepEqual(seen,['shot-A','shot-B','shot-C']);
 });

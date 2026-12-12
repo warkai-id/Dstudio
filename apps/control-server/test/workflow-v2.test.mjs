@@ -438,6 +438,26 @@ test("team package v2 round-trip carries workflow and remaps brief references", 
       png,
     );
     assert.equal(imported.data.scores.length, 0);
+    const originalPrompt = "🎬".repeat(20000);
+    const makeDetail = (prompt) => ({prompt,references:[{assetId:img.id,role:'reference_image'},{assetId:'f'.repeat(24),role:'reference_image'}]});
+    await source.assets.addAsset(png,'render-one.png',{projectId:w.projectId,generationDetail:makeDetail(originalPrompt)});
+    await source.assets.addAsset(png,'render-two.png',{projectId:w.projectId,generationDetail:makeDetail('Berbeda meski gambar sama.')});
+    const v3=await source.packages.export();
+    assert.equal(v3.version,3);
+    const exported=v3.payload.assets.filter(a=>a.generationDetail);
+    assert.equal(exported.length,2);
+    assert.ok(exported.every(a=>a.generationDetail.references[1].assetId===null));
+    const targetBefore=await target.production.state();
+    await target.packages.import({bundle:v3,replace:true,expectedCurrentInputHash:targetBefore.projectHash,expectedProductionRevision:targetBefore.revision});
+    const results=target.assets.listAssets().filter(a=>a.hasGenerationDetail).map(a=>target.assets.resolveAsset(a.id));
+    assert.equal(results.length,2);
+    assert.equal(results[0].sha256,results[1].sha256);
+    const rendered=results.find(a=>a.generationDetail.prompt===originalPrompt);
+    assert.ok(rendered);
+    assert.notEqual(rendered.generationDetail.references[0].assetId,img.id);
+    assert.equal(target.assets.resolveAsset(rendered.generationDetail.references[0].assetId).kind,'image');
+    assert.equal(rendered.generationDetail.references[1].assetId,null);
+
   } finally {
     await source.close();
     await target.close();

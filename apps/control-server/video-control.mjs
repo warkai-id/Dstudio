@@ -10,7 +10,7 @@ export const providerOf = (job) => job.provider ?? "hubmodel";
 export const openJob = (job) =>
   job.source !== "imported" && !terminal.has(job.status);
 export const usesSlot = (job) =>
-  openJob(job) && !["waiting", "download_pending"].includes(job.status);
+  openJob(job) && !job.autoClosedAt && !["waiting", "download_pending"].includes(job.status);
 // Plafon per klip (Rp50.000, diputuskan 30 Nov 2026; sebelumnya Rp30.000).
 export const clipLimit = 50000;
 

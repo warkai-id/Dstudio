@@ -11,12 +11,15 @@ test('received image survives failed gallery save and restart; concurrent recove
  const settle=r=>ledger.settle({job:r.id,method:'invoice',evidence:r.requestHash,rupiah:r.charged});
  try{
   const broken=createImageResults({root:join(root,'results'),settle,saveAsset:async()=>{throw Error('disk temporarily unavailable');}});
-  await broken.begin({id,projectId:'fixture-project',charged:548});
+  const generationDetail={prompt:'Akram dan Gika menatap bintang.',references:[]};
+  await broken.begin({id,projectId:'fixture-project',charged:548,generationDetail});
   await assert.rejects(broken.finish(id,{bytes:png,requestHash:'hash-fixture'}),{code:'IMAGE_ASSET_RECOVERY_PENDING'});
   assert.equal((await broken.list())[0].state,'result_received');assert.equal(assets.listAssets().length,0);
   const restored=createImageResults({root:join(root,'results'),settle,saveAsset:async(...args)=>{saves++;return assets.addAsset(...args);}});
   await Promise.all([restored.recoverAll({startup:true}),restored.recoverAll()]);
-  assert.equal(saves,1);assert.equal(assets.listAssets().length,1);assert.equal((await restored.list())[0].state,'ready');
+  assert.equal(saves,1);assert.equal(assets.listAssets().length,1);
+  const asset=assets.listAssets()[0];assert.equal(asset.hasGenerationDetail,true);
+  assert.deepEqual(assets.resolveAsset(asset.id).generationDetail,generationDetail);assert.equal((await restored.list())[0].state,'ready');
   assert.equal(ledger.balance('local-admin').spent,548);
   const reboot=createImageResults({root:join(root,'results'),settle,saveAsset:()=>{throw Error('must not archive again');}});await reboot.recoverAll({startup:true});
   assert.equal(ledger.balance('local-admin').spent,548);
@@ -26,9 +29,14 @@ test('restart keeps missing provider result ambiguous and never invents an asset
  const root=await mkdtemp(join(tmpdir(),'image-unknown-'));let calls=0;
  try{
   const journal=createImageResults({root,settle:()=>{calls++;},saveAsset:()=>{calls++;}});
-  await journal.begin({id:'b'.repeat(24),charged:548});
+  await journal.begin({id:'b'.repeat(24),charged:548,provider:'mock',costMicros:100});
   await journal.recoverAll();assert.equal((await journal.list())[0].state,'submitting');
   await journal.recoverAll({startup:true});assert.equal((await journal.list())[0].state,'submission_unknown');assert.equal(calls,0);
+  await journal.recoverAll({now:Date.now()+6*60*60*1000});
+  assert.ok((await journal.list())[0].autoClosedAt);
+  assert.equal((await journal.list())[0].state,'submission_unknown');
+  assert.equal((await journal.teamHolds()).length,1);
+  assert.equal(calls,0);
  }finally{await rm(root,{recursive:true,force:true});}
 });
 

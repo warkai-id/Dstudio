@@ -1,3 +1,5 @@
+import {validateVideoAttachments} from './video-attachment-policy.mjs';
+import {makeGenerationDetail} from '../../packages/media/src/generation-detail.mjs';
 import {happyWanVideoQuote} from './happywan-video-price.mjs';
 import {validateStudioVideoReferences} from '../../packages/providers/src/studio-video-limits.mjs';
 import {browserVideo} from '../../packages/media/src/browser-video.mjs';
@@ -19,6 +21,7 @@ import {createLocalVideoStore,RESULT_TTL_MS} from '../../packages/media/src/loca
 const bad=(code,status=422)=>Object.assign(new Error(code),{code,status});
 const jobId=/^[a-f0-9]{24}$/;
 const done=new Set(['ready','failed','expired','cancelled']);
+const STALE_UNCONFIRMED_MS=6*60*60*1000;
 const importedTaskId=/^[a-zA-Z0-9][a-zA-Z0-9._-]{3,180}$/;
 const accepted=new Set(['waiting','submission_unknown','submitted','queued','running','download_pending','ready','failed','expired','cancelled']);
 export function approvedVideoResultUrl(value,hosts=[]){
@@ -62,7 +65,7 @@ async function channelCatalog(key,fresh=false){
      committed+j.stagingReservedCents>(staging888Budget?.()??0))return 'budget';
   return null;
  };
- const pub=j=>({id:j.id,provider:providerOf(j),ownerId:ownerOf(j),progress:j.progress??null,downloadActive:transfers.has(j.id),downloadBytes:j.downloadBytes??0,downloadTotalBytes:j.downloadTotalBytes??null,stageLabel:j.status==='download_pending'?'render_completed_downloading':j.status==='ready'?'media_ready':j.status,httpStatus:j.httpStatus??null,feedback:j.feedback??j.pollError??null,sentAt:j.sentAt??null,...(j.teamBudgetMode&&staging888Models&&j.status==='waiting'?{position:stagingJobs().filter(x=>x.status==='waiting').indexOf(j)+1,etaSeconds:null,routePaused:false,dispatchBlock:stagingDispatchBlock(j)}:queueInfo(j,jobs,control.routes[providerOf(j)])),source:j.source||'local_generation',model:j.model,mode:j.mode||null,...(j.inputSummary?{inputSummary:j.inputSummary}:{}),createdAt:j.createdAt,updatedAt:j.updatedAt,expiresAt:resultExpiresAt(j),status:sending.has(j.id)?'sending':j.status,providerTaskId:j.providerTaskId||null,mediaSha256:j.mediaSha256||null,mediaBytes:j.mediaBytes||null,mediaDuration:j.mediaDuration||null,assetId:j.assetId&&resolveAsset(j.assetId)?j.assetId:null,assetError:j.assetError||null,previewError:j.previewError??null,errorCode:j.errorCode||null,resultHost:j.resultHost||null,needsSettlement:j.needsSettlement===true,settleError:j.settleError||null});
+ const pub=j=>({id:j.id,...(j.autoClosedAt?{autoClosedAt:j.autoClosedAt}:{}),provider:providerOf(j),ownerId:ownerOf(j),progress:j.progress??null,downloadActive:transfers.has(j.id),downloadBytes:j.downloadBytes??0,downloadTotalBytes:j.downloadTotalBytes??null,stageLabel:j.status==='download_pending'?'render_completed_downloading':j.status==='ready'?'media_ready':j.status,httpStatus:j.httpStatus??null,feedback:j.feedback??j.pollError??null,sentAt:j.sentAt??null,...(j.teamBudgetMode&&staging888Models&&j.status==='waiting'?{position:stagingJobs().filter(x=>x.status==='waiting').indexOf(j)+1,etaSeconds:null,routePaused:false,dispatchBlock:stagingDispatchBlock(j)}:queueInfo(j,jobs,control.routes[providerOf(j)])),source:j.source||'local_generation',model:j.model,mode:j.mode||null,...(j.inputSummary?{inputSummary:j.inputSummary}:{}),createdAt:j.createdAt,updatedAt:j.updatedAt,expiresAt:resultExpiresAt(j),status:sending.has(j.id)?'sending':j.status,providerTaskId:j.providerTaskId||null,mediaSha256:j.mediaSha256||null,mediaBytes:j.mediaBytes||null,mediaDuration:j.mediaDuration||null,assetId:j.assetId&&resolveAsset(j.assetId)?j.assetId:null,assetError:j.assetError||null,previewError:j.previewError??null,errorCode:j.errorCode||null,resultHost:j.resultHost||null,needsSettlement:j.needsSettlement===true,settleError:j.settleError||null});
  const ready=()=>{if(!initialized)throw bad('VIDEO_NOT_INITIALIZED',503);};
  const find=id=>{if(!jobId.test(id||''))throw bad('VIDEO_JOB_NOT_FOUND',404);const j=jobs.find(x=>x.id===id);if(!j)throw bad('VIDEO_JOB_NOT_FOUND',404);return j;};
  async function save(){if(ledger){ledger.write(jobs,{control,revision});return;}const tmp=join(folder,`.video-${randomBytes(8).toString('hex')}.tmp`);await writeFile(tmp,JSON.stringify({version:1,jobs,control,revision}),{flag:'wx',mode:0o600});await rename(tmp,index);}
@@ -78,8 +81,8 @@ async function channelCatalog(key,fresh=false){
   if(!archiveVideo||j.assetId)return;
   try{
    const path=join(folder,'mp4',j.mediaSha256+'.mp4');
-   const asset=await archiveVideo(path,j.id,j.projectId??null);
-   j.assetId=asset.id;j.assetError=null;
+   const asset=await archiveVideo(path,j.id,j.projectId??null,j.generationDetail??null);
+   j.assetId=asset.id;j.assetError=null;delete j.generationDetail;
   }catch(e){j.assetError=e.code==='LOCAL_STORAGE_QUOTA'?e.code:'VIDEO_ASSET_SAVE_FAILED';}
   await save();
  }
@@ -226,7 +229,7 @@ async function channelCatalog(key,fresh=false){
  function releaseWaiting(j){
   if(j.teamPaidPilot)j.released=true;
   else if(j.quote){control.routes[providerOf(j)].credit+=j.quote;j.released=true;revision++;}
-  delete j.input;
+  delete j.input;delete j.generationDetail;
  }
  async function claim(j){
   const provider=providerOf(j);
@@ -234,6 +237,7 @@ async function channelCatalog(key,fresh=false){
   try{
    if(j.teamPaidPilot&&!teamPilot.canSend(j.id))throw bad('PILOT_DISPATCH_REVOKED',409);
    if(creditLedger&&!creditLedger.canSend(j.id))throw bad('CREDIT_APPROVAL_REQUIRED',409);
+   validateVideoAttachments(j.input,resolveAsset);
    plan=compileVideo(j.input,resolveAsset,{forDispatch:true,allowHtPilot});
    if(plan.requestHash!==j.requestHash)throw bad('VIDEO_REQUEST_CHANGED',409);
    if(dispatchAsset)plan=compileVideo(j.input,dispatchAsset,{forDispatch:true,allowHtPilot});
@@ -318,6 +322,24 @@ async function channelCatalog(key,fresh=false){
   // aman: tandai expired + simpan DULU, baru hapus file. `now` bisa
   // diinjeksi supaya tes deterministik (tanpa sleep). No-op bila engine
   // belum init — sweeper latar tidak boleh menggagalkan start konsol.
+  async closeStaleStagingJobs({now=Date.now()}={}){
+   if(!initialized||!staging888Models)return {unsent:0,unverified:0};
+   return serial(async()=>{
+    const cutoff=now-STALE_UNCONFIRMED_MS,at=new Date(now).toISOString(),changes=[];
+    let unsent=0,unverified=0;
+    for(const j of stagingJobs()){
+     const since=Date.parse(j.sentAt||j.createdAt||'');
+     if(!Number.isFinite(since)||since>cutoff||j.providerTaskId||sending.has(j.id)||j.autoClosedAt)continue;
+     if(j.status==='waiting'&&!j.sentAt){
+      changes.push([j,{...j}]);releaseWaiting(j);j.status='cancelled';j.errorCode='VIDEO_QUEUE_TIMEOUT_NOT_SENT';j.updatedAt=at;unsent++;
+     }else if(j.status==='submission_unknown'){
+      changes.push([j,{...j}]);j.autoClosedAt=at;unverified++;
+     }
+    }
+    if(changes.length)try{await save();}catch(e){for(const [j,old] of changes){for(const k of Object.keys(j))delete j[k];Object.assign(j,old);}throw e;}
+    return {unsent,unverified};
+   });
+  },
   async expireResults({now=Date.now()}={}){
     if(!initialized)return {expired:[],removed:[]};
     return serial(async()=>{
@@ -344,6 +366,7 @@ async function channelCatalog(key,fresh=false){
    return {deleted:true,id};
   });},
   job(id){ready();return pub(find(id));},
+  projectAllowsJob(id,projectId){ready();const j=find(id);return !j.projectId||j.projectId===projectId;},
   byAction(actionId,projectId){const j=jobs.find(x=>x.actionId===actionId&&x.projectId===projectId&&x.source==='workflow');return j?pub(j):null;},
   async channelRawCatalog(provider){
    const {selected}=await keyPool.preview('video',provider);
@@ -383,6 +406,7 @@ async function channelCatalog(key,fresh=false){
    return [...found.values()];
   },
   async prepare(input,resolver=resolveAsset,options={}){
+   validateVideoAttachments(input,resolver);
    validateStudioVideoReferences(input,resolver);
    if(input?.model!=='dramasaku-seedance-2.5'){
     // Model yang sakelar admin-nya OFF tidak bisa dipakai (§5.3) — sama
@@ -401,7 +425,7 @@ async function channelCatalog(key,fresh=false){
     // live key, sesuai urutan profil.
     const candidates=enabledRouteModels(r.id,r).filter((id)=>live.includes(id));
     for(const model of candidates){
-     try{return compileVideo({...input,model},resolver,options);}catch(e){last=e;}
+     try{const candidate={...input,model};validateVideoAttachments(candidate,resolver);return compileVideo(candidate,resolver,options);}catch(e){last=e;}
     }
    }
    throw last??bad('VIDEO_NO_ROUTE',409);
@@ -424,7 +448,7 @@ async function channelCatalog(key,fresh=false){
   });},
   listTeam888Unknown(){
    return jobs.filter(j=>j.teamBudgetMode&&providerOf(j)==='888api'&&j.status==='submission_unknown'&&!j.providerTaskId&&!sending.has(j.id))
-    .map(j=>({id:j.id,model:j.model,sentAt:j.sentAt??j.createdAt}));
+    .map(j=>({id:j.id,model:j.model,sentAt:j.sentAt??j.createdAt,autoClosedAt:j.autoClosedAt??null}));
   },
   async recoverTeam888({id,providerTaskId,evidenceRef}){
    return serial(async()=>{
@@ -442,7 +466,7 @@ async function channelCatalog(key,fresh=false){
     j.status=providerTaskId?'submitted':'failed';
     j.providerTaskId=providerTaskId||null;
     j.errorCode=providerTaskId?null:'VIDEO_NOT_CREATED';
-    j.feedback=null;
+    j.feedback=null;delete j.autoClosedAt;if(!providerTaskId)delete j.generationDetail;
     if(providerTaskId&&j.happyWanBilling&&Number.isSafeInteger(j.stagingReservedCents))j.stagingReservedCents=j.happyWanBilling.settlementCents;
     j.updatedAt=new Date().toISOString();
     j.recovery={at:j.updatedAt,outcome:providerTaskId?'attached':'confirmed_not_created',...(evidenceRef?{evidenceRef}:{})};
@@ -460,7 +484,7 @@ async function channelCatalog(key,fresh=false){
      await (await adapter(j)).getStatus(providerTaskId);
      j.providerTaskId=providerTaskId;j.status='submitted';j.errorCode=null;j.feedback=null;
     }
-    j.updatedAt=new Date().toISOString();await save();if(j.released)creditLedger?.release(j.id);return pub(j);
+    delete j.autoClosedAt;j.updatedAt=new Date().toISOString();await save();if(j.released)creditLedger?.release(j.id);return pub(j);
    });
   },
   async cancel(id,owner){return serial(async()=>{const j=find(id);if(ownerOf(j)!==owner)throw bad('VIDEO_JOB_NOT_FOUND',404);
@@ -493,7 +517,7 @@ async function channelCatalog(key,fresh=false){
   creditJob(id){const job=jobs.find(j=>j.id===id);return job?{id:job.id,released:job.released===true,state:sending.has(id)?'sending':job.status,taskId:job.providerTaskId}:null;},
   pendingIds(){return jobs.filter(j=>!(transfers.size&&j.status==='download_pending')&&j.providerTaskId&&['submitted','queued','running','download_pending'].includes(j.status)&&Date.now()>=(j.retryAt??0)).map(j=>j.id);},
   motionJobs(projectId){ready();return jobs.filter(j=>j.projectId===projectId&&['motion_camera','motion_reference'].includes(j.source)).slice(-30).reverse().map(pub);},
-  async list(owner=null){ready();const keys=await accounts();const [hubModels,api888Models]=await Promise.all([this.channelModelIds('hubmodel'),this.channelModelIds('888api')]);return {provider:'hubmodel',enabled,readOnlyEnabled,capabilityVerified,credentialVerified:keys.length>0,activationState:'manual',availableModels:[...new Set([...hubModels,...api888Models])],availableModelsByProvider:{hubmodel:hubModels,'888api':api888Models},candidateModels:await this.channelCandidateModels('hubmodel'),autoActivation:false,configured:keys.length>0,autoRetry:false,costEstimate:'provider_quote_required',modelCompatibility:'Hubmodel Seedance 2.5 & 888API (HappyWan-720p & Seedance 720p JM) · katalog live per provider, tanpa fallback silang',availableAccounts:keys.map(k=>({id:k.id,label:k.label,provider:k.provider})),managed,occupied:jobs.filter(j=>ownerOf(j)===(owner??'local-admin')&&openJob(j)).length,jobs:[...new Set([...jobs.filter(j=>(!owner||ownerOf(j)===owner)&&openJob(j)),...jobs.filter(j=>!owner||ownerOf(j)===owner).slice(-30)])].filter(j=>j.status!=='expired').sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(pub)};},
+  async list(owner=null){ready();const keys=await accounts();const [hubModels,api888Models]=await Promise.all([this.channelModelIds('hubmodel'),this.channelModelIds('888api')]);return {provider:'hubmodel',enabled,readOnlyEnabled,capabilityVerified,credentialVerified:keys.length>0,activationState:'manual',availableModels:[...new Set([...hubModels,...api888Models])],availableModelsByProvider:{hubmodel:hubModels,'888api':api888Models},candidateModels:await this.channelCandidateModels('hubmodel'),autoActivation:false,configured:keys.length>0,autoRetry:false,costEstimate:'provider_quote_required',modelCompatibility:'Hubmodel Seedance 2.5 & 888API (HappyWan-720p & Seedance 720p JM) · katalog live per provider, tanpa fallback silang',availableAccounts:keys.map(k=>({id:k.id,label:k.label,provider:k.provider})),managed,occupied:jobs.filter(j=>ownerOf(j)===(owner??'local-admin')&&openJob(j)&&!j.autoClosedAt).length,jobs:[...new Set([...jobs.filter(j=>(!owner||ownerOf(j)===owner)&&openJob(j)),...jobs.filter(j=>!owner||ownerOf(j)===owner).slice(-30)])].filter(j=>j.status!=='expired').sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(pub)};},
   // Import a task already created on Hubmodel or 888API. Only GET status and GET media/content; no billable POST.
   async importTask({providerTaskId,keyId}={},projectId=null){ready();if(!readOnlyEnabled)throw bad('VIDEO_READ_ONLY_IMPORT_DISABLED',403);
    if(typeof providerTaskId!=='string'||!importedTaskId.test(providerTaskId))throw bad('VIDEO_TASK_ID_INVALID',422);
@@ -553,7 +577,8 @@ async function channelCatalog(key,fresh=false){
      if(Object.hasOwn(referenceCounts,kind))referenceCounts[kind]++;
     }
     const inputSummary={promptChars:[...plan.input.prompt].length,referenceCounts};
-    const j={id:randomBytes(12).toString('hex'),ownerId,projectId,source,clipKey,intentHash,provider,model:plan.model,mode:plan.mode,duration:plan.input.duration,actionId,requestHash:plan.requestHash,input:plan.input,inputSummary,teamPaidPilot:usesTeamPilot,teamBudgetMode,quote:managed&&!usesTeamPilot&&!teamBudgetMode?quote:0,createdAt:now,updatedAt:now,status:'waiting'};
+    const generationDetail=makeGenerationDetail(plan.input.prompt,(plan.input.assets??[]).map(({assetId,role})=>({assetId,role})));
+    const j={id:randomBytes(12).toString('hex'),ownerId,projectId,generationDetail,source,clipKey,intentHash,provider,model:plan.model,mode:plan.mode,duration:plan.input.duration,actionId,requestHash:plan.requestHash,input:plan.input,inputSummary,teamPaidPilot:usesTeamPilot,teamBudgetMode,quote:managed&&!usesTeamPilot&&!teamBudgetMode?quote:0,createdAt:now,updatedAt:now,status:'waiting'};
     // Dana yang ditahan = estimasi (videoCap di ledger = jumlah hold; ambang
     // overrun di settle ikut estimasi ini, bukan plafon — selisih biaya
     // aktual di atas estimasi masuk jalur approveOverrun admin yang sudah ada).
@@ -593,8 +618,8 @@ async function channelCatalog(key,fresh=false){
    const j=find(id);
    if(!archiveVideo||j.status!=='ready')throw bad('VIDEO_MEDIA_NOT_READY',404);
    const media=await this.mediaPath(id);media.stream.destroy();
-   const asset=await archiveVideo(media.path,id,projectId);
-   if(projectId===(j.projectId??null)){j.assetId=asset.id;j.assetError=null;await save();}
+   const asset=await archiveVideo(media.path,id,projectId,projectId===(j.projectId??null)?j.generationDetail??null:null);
+   if(projectId===(j.projectId??null)){j.assetId=asset.id;j.assetError=null;delete j.generationDetail;await save();}
    return asset;
   });},
   async mediaPath(id,{preview=false}={}){ready();const j=find(id);if(j.status!=='ready'||!/^[a-f0-9]{64}$/.test(j.mediaSha256||''))throw bad('VIDEO_MEDIA_NOT_READY',404);

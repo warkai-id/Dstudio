@@ -4,6 +4,7 @@ import {join,resolve} from 'node:path';
 import {randomBytes,createHash} from 'node:crypto';
 import {compileVideo} from '../../providers/src/video-routes.mjs';
 import {validateProviderReference} from '../../providers/src/video-plan.mjs';
+import {normalizeGenerationDetail} from './generation-detail.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 const exec=promisify(execFile);
@@ -46,7 +47,7 @@ export function createSeedanceLocalStore({root,clock=Date.now}={}){
  }
  return Object.freeze({
  async init(){await mkdir(folder,{recursive:true,mode:0o700});try{const state=JSON.parse(await readFile(idx,'utf8'));if(state.schema!==1||!Array.isArray(state.assets)||!Array.isArray(state.jobs))throw Error('INVALID_LOCAL_INDEX');assets=state.assets;jobs=state.jobs;pending=state.pending??[];if(!Array.isArray(pending)||pending.some(id=>typeof id!=='string'||!validId.test(id)))throw Error('INVALID_LOCAL_INDEX');}catch(e){if(e.code!=='ENOENT')throw e;await persist();}},
- listAssets(){return structuredClone(assets).reverse().map(asset=>({...asset,expiresAt:new Date(expiresAt(asset)).toISOString()}));},
+ listAssets(){return structuredClone(assets).reverse().map(({generationDetail,...asset})=>({...asset,...(generationDetail?{hasGenerationDetail:true}:{}),expiresAt:new Date(expiresAt(asset)).toISOString()}));},
  async expireAssets(inUse=()=>false){return serialize(()=>removeFiles(assets.filter(a=>expiresAt(a)<=clock()&&!inUse(a.id)).map(a=>a.id)));},
  async removeAsset(id,projectId){return serialize(async()=>{
   const found=this.resolveAsset(id);
@@ -57,29 +58,38 @@ export function createSeedanceLocalStore({root,clock=Date.now}={}){
  async pinMaster(id,projectId){return serialize(async()=>{
   const a=this.resolveAsset(id);if(!a||(a.projectId&&a.projectId!==projectId))throw new AssetValidationError('ASSET_NOT_FOUND');
   const next=assets.map(item=>item.id===id?{...item,retention:'project_master'}:item);
-  await persist(next);assets=next;return structuredClone(this.resolveAsset(id));
+  await persist(next);assets=next;const {generationDetail,...publicAsset}=this.resolveAsset(id);return structuredClone(publicAsset);
  });},
- async addAsset(bytes,name,{projectId=null,generatedJobId=null,fromPackage=false}={}){return serialize(async()=>{
+ async addAsset(bytes,name,{projectId=null,generatedJobId=null,fromPackage=false,generationDetail=null,expectedKind=null}={}){return serialize(async()=>{
   if(generatedJobId&&!validId.test(generatedJobId))throw new AssetValidationError('INVALID_JOB_ID');
   const existing=generatedJobId&&assets.find(a=>a.generatedJobId===generatedJobId&&a.projectId===projectId);
-  if(existing)return structuredClone(existing);
+  if(existing){const {generationDetail,...asset}=existing;return structuredClone(asset);}
+  const detail=generationDetail?normalizeGenerationDetail(generationDetail):null;
   const maxBytes=(generatedJobId?120:fromPackage?64:20)*1024*1024;
   if(!Buffer.isBuffer(bytes)||bytes.length>maxBytes||bytes.length<12)throw new AssetValidationError('ASSET_SIZE_INVALID');
-  const type=sniff(bytes);if(bytes.length>(type.kind==='video'?maxBytes:type.max))throw new AssetValidationError('ASSET_TOO_LARGE');
+  const type=sniff(bytes);if(expectedKind&&type.kind!==expectedKind)throw new AssetValidationError('ATTACHMENT_KIND_MISMATCH');
+  if(expectedKind==='image'&&!['image/png','image/jpeg'].includes(type.mime))throw new AssetValidationError('VIDEO_REFERENCE_IMAGE_FORMAT');
+  if(bytes.length>(type.kind==='video'?maxBytes:type.max))throw new AssetValidationError('ASSET_TOO_LARGE');
   if(assets.length>=250||assets.reduce((total,a)=>total+a.bytes,0)+bytes.length>500*1024*1024)throw new AssetValidationError('LOCAL_STORAGE_QUOTA');
   if(typeof name!=='string'||!name.trim()||name.length>180)throw new AssetValidationError('INVALID_ASSET_NAME');
   const clean=name.replace(/[\x00-\x1f\x7f]/g,'').split(/[\\/]/).pop().slice(0,120)||'attachment';
   const id=randomBytes(12).toString('hex'),path=join(folder,id+'.bin');
   const f=await open(path,'wx',0o600);try{await f.writeFile(bytes);}finally{await f.close();}
-  const asset={id,name:clean,kind:type.kind,mime:type.mime,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),createdAt:new Date(clock()).toISOString(),projectId,...(generatedJobId?{generatedJobId}:{})};
+  const asset={id,name:clean,kind:type.kind,mime:type.mime,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),createdAt:new Date(clock()).toISOString(),projectId,...(generatedJobId?{generatedJobId}:{}),...(detail?{generationDetail:detail}:{})};
   const next=[...assets,asset];
   try{await persist(next);}catch(e){await rm(path,{force:true});throw e;}
-  assets=next;return structuredClone(asset);
+  assets=next;const {generationDetail:_,...publicAsset}=asset;return structuredClone(publicAsset);
+ });},
+ async setGenerationDetail(id,value){return serialize(async()=>{
+  const current=this.resolveAsset(id);if(!current)throw new AssetValidationError('ASSET_NOT_FOUND');
+  const detail=normalizeGenerationDetail(value);
+  const next=assets.map(a=>a.id===id?{...a,generationDetail:detail}:a);
+  await persist(next);assets=next;
  });},
  async inspectAsset(id){
   const asset=this.resolveAsset(id);if(!asset)throw new AssetValidationError('ASSET_NOT_FOUND');
   await this.readAsset(id);
-  if(asset.inspected)return structuredClone(asset);
+  if(asset.inspected){const {generationDetail,...publicAsset}=asset;return structuredClone(publicAsset);}
   try{
    const {stdout}=await exec('ffprobe',['-v','error','-protocol_whitelist','file,pipe','-show_streams','-show_format','-of','json',join(folder,id+'.bin')],{timeout:12000,maxBuffer:1000000});
    const data=JSON.parse(stdout),stream=data.streams?.find(s=>s.codec_type===(asset.kind==='audio'?'audio':'video'));
@@ -88,12 +98,12 @@ export function createSeedanceLocalStore({root,clock=Date.now}={}){
    const duration=Number(data.format?.duration||stream.duration||0),[num,den]=String(stream.avg_frame_rate||'0/1').split('/').map(Number);
    if(asset.kind!=='image'&&(!Number.isFinite(duration)||duration<=0||duration>600))throw Error('Duration invalid');
    Object.assign(asset,{inspected:true,width:stream.width||null,height:stream.height||null,durationSeconds:asset.kind==='image'?null:duration,fps:den?num/den:0,hasAudio:data.streams.some(s=>s.codec_type==='audio')});
-   await serialize(()=>persist());return structuredClone(asset);
+   await serialize(()=>persist());const {generationDetail,...publicAsset}=asset;return structuredClone(publicAsset);
   }catch{throw new AssetValidationError('MEDIA_UNREADABLE_OR_FFPROBE_MISSING');}
  },
  async bindReference(id,value){return serialize(async()=>{
   const a=this.resolveAsset(id);if(!a)throw new AssetValidationError('ASSET_NOT_FOUND');
-  const ref=value===''?null:validateProviderReference(value);a.providerReference=ref;await persist();return structuredClone(a);
+  const ref=value===''?null:validateProviderReference(value);a.providerReference=ref;await persist();const {generationDetail,...publicAsset}=a;return structuredClone(publicAsset);
  });},
  async readAsset(id){const asset=this.resolveAsset(id);if(!asset)throw new AssetValidationError('ASSET_NOT_FOUND');const path=join(folder,asset.id+'.bin'),s=await lstat(path);if(!s.isFile()||s.isSymbolicLink()||s.size!==asset.bytes)throw new AssetValidationError('ASSET_INTEGRITY_FAILED');const bytes=await readFile(path);if(createHash('sha256').update(bytes).digest('hex')!==asset.sha256)throw new AssetValidationError('ASSET_INTEGRITY_FAILED');return {asset,bytes};},
  listJobs(){return jobs.slice(-100).reverse().map(j=>({id:j.id,provider:j.provider||'hubmodel',projectId:j.projectId||null,model:j.model,mode:j.mode,status:j.status,requestHash:j.requestHash,createdAt:j.createdAt,attachmentCount:j.attachmentCount,paidCalls:j.paidCalls}));},

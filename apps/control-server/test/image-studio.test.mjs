@@ -100,6 +100,16 @@ test("importImage: PNG kecil 1x1 lolos apa adanya, nama dipertahankan", async ()
   assert.deepEqual(result.bytes, pngBytes);
 });
 
+test("live image import normalizes a valid WebP to PNG; general import preserves it", async (t) => {
+  const {execFileSync}=await import('node:child_process');
+  try{execFileSync("ffmpeg",["-version"]);}catch{t.skip("FFmpeg unavailable");return;}
+  const bytes=execFileSync("ffmpeg",["-v","error","-f","image2pipe","-i","pipe:0","-frames:v","1","-c:v","libwebp","-f","webp","pipe:1"],{input:pngBytes});
+  assert.equal((await importImage(bytes,"ref.webp")).converted,false);
+  const result=await importImage(bytes,"ref.webp",{normalizeWebp:true});
+  assert.equal(result.converted,true);assert.equal(result.name,"ref.png");
+  assert.equal(result.bytes.toString("ascii",1,4),"PNG");
+});
+
 test("importImage: buffer bukan gambar ditolak", async () => {
   await assert.rejects(
     importImage(Buffer.from("bukan gambar sama sekali...."), "catatan.txt"),
