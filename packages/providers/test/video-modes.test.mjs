@@ -137,3 +137,27 @@ test('Hubmodel POST tolerates slow ACK longer than poll timeout without aborting
  );
  assert.equal(timeoutPostCalls, 1);
 });
+
+test('JM allows a 120s submit acknowledgement while HappyWan and polling keep their limits', async () => {
+ const timeout = AbortSignal.timeout;
+ const observed = [];
+ const calls = [];
+ AbortSignal.timeout = (ms) => {
+  observed.push(ms);
+  return timeout.call(AbortSignal, ms);
+ };
+ try {
+  const adapter = channelAdapter('888api', 'dummy-no-real-key-123', async (_url, opts) => {
+   calls.push(opts.method);
+   if (opts.method === 'POST') return Response.json({ id: 'task_submit_timeout_jm' });
+   return Response.json({ status: 'queued' });
+  });
+  await adapter.submit({ payload: { model: 'seedance2.5-720p-jm' } });
+  await adapter.getStatus('task_submit_timeout_jm');
+  await adapter.submit({ payload: { model: 'HappyWan-720p' } });
+ } finally {
+  AbortSignal.timeout = timeout;
+ }
+ assert.deepEqual(calls, ['POST', 'GET', 'POST']);
+ assert.deepEqual(observed, [120_000, 30_000, 90_000]);
+});

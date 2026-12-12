@@ -459,6 +459,7 @@ function isDefinitiveHubmodelPromptLimitRejection(provider, status, data, prompt
 }
 
 export const SUBMIT_TIMEOUT_MS = 90_000;
+const JM_SUBMIT_TIMEOUT_MS = 120_000;
 export const POLL_TIMEOUT_MS = 30_000;
 export const CONTENT_TIMEOUT_MS = 120_000;
 
@@ -468,7 +469,9 @@ export function channelAdapter(provider, secret, fetchImpl, options = {}) {
     throw videoError("VIDEO_CONTRACT_PENDING");
   const path = provider === "888api" ? "/v1/videos" : "/v1/video/generations";
   const endpoint = origin + path;
-  const submitTimeoutMs = options.submitTimeoutMs ?? SUBMIT_TIMEOUT_MS;
+  const submitTimeoutFor = (plan) => options.submitTimeoutMs ??
+    (provider === "888api" && plan.payload.model === "seedance2.5-720p-jm"
+      ? JM_SUBMIT_TIMEOUT_MS : SUBMIT_TIMEOUT_MS);
   const pollTimeoutMs = options.pollTimeoutMs ?? POLL_TIMEOUT_MS;
   const contentTimeoutMs = options.contentTimeoutMs ?? CONTENT_TIMEOUT_MS;
   const headers = {
@@ -493,7 +496,7 @@ export function channelAdapter(provider, secret, fetchImpl, options = {}) {
       const res = await call(endpoint, {
           method: "POST",
           body: JSON.stringify(plan.payload),
-          signal: AbortSignal.timeout(submitTimeoutMs),
+          signal: AbortSignal.timeout(submitTimeoutFor(plan)),
         }),
         data = await responseJson(res);
       const id = data.task_id || data.id || data.data?.task_id || data.data?.id;
