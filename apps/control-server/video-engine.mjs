@@ -30,7 +30,7 @@ export function approvedVideoResultUrl(value,hosts=[]){
  if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||isIP(u.hostname)||u.hostname==='localhost'||u.hostname.endsWith('.local')||u.hostname.endsWith('.internal')||!known.includes(u.hostname.toLowerCase())||!/^\/[\w%/.,~+@!$&'()*;=:-]+$/i.test(u.pathname))throw bad('VIDEO_RESULT_HOST_NOT_APPROVED',409);
  return u;
 }
-export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl,priceVideo=null,downloadIdleTimeoutMs=30000,downloadTotalTimeoutMs=900000,teamPilot=null,allowHtPilot=false,staging888Models=null,staging888Budget=null,onJobReady=null}={}){
+export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,prepareDeliveryAssets=null,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl,priceVideo=null,downloadIdleTimeoutMs=30000,downloadTotalTimeoutMs=900000,teamPilot=null,allowHtPilot=false,staging888Models=null,staging888Budget=null,onJobReady=null}={}){
  if(typeof root!=='string'||!root||!keyPool||typeof fetchImpl!=='function')throw bad('VIDEO_ENGINE_CONFIG_INVALID');
  if(priceVideo!==null&&typeof priceVideo!=='function')throw bad('VIDEO_ENGINE_CONFIG_INVALID');
  const folder=resolve(root),index=join(folder,'video-jobs.json');let jobs=[],initialized=false,chain=Promise.resolve();
@@ -65,7 +65,7 @@ async function channelCatalog(key,fresh=false){
      committed+j.stagingReservedCents>(staging888Budget?.()??0))return 'budget';
   return null;
  };
- const pub=j=>({id:j.id,...(j.autoClosedAt?{autoClosedAt:j.autoClosedAt}:{}),provider:providerOf(j),ownerId:ownerOf(j),progress:j.progress??null,downloadActive:transfers.has(j.id),downloadBytes:j.downloadBytes??0,downloadTotalBytes:j.downloadTotalBytes??null,stageLabel:j.status==='download_pending'?'render_completed_downloading':j.status==='ready'?'media_ready':j.status,httpStatus:j.httpStatus??null,feedback:j.feedback??j.pollError??null,sentAt:j.sentAt??null,...(j.teamBudgetMode&&staging888Models&&j.status==='waiting'?{position:stagingJobs().filter(x=>x.status==='waiting').indexOf(j)+1,etaSeconds:null,routePaused:false,dispatchBlock:stagingDispatchBlock(j)}:queueInfo(j,jobs,control.routes[providerOf(j)])),source:j.source||'local_generation',model:j.model,mode:j.mode||null,...(j.inputSummary?{inputSummary:j.inputSummary}:{}),createdAt:j.createdAt,updatedAt:j.updatedAt,expiresAt:resultExpiresAt(j),status:sending.has(j.id)?'sending':j.status,providerTaskId:j.providerTaskId||null,mediaSha256:j.mediaSha256||null,mediaBytes:j.mediaBytes||null,mediaDuration:j.mediaDuration||null,assetId:j.assetId&&resolveAsset(j.assetId)?j.assetId:null,assetError:j.assetError||null,previewError:j.previewError??null,errorCode:j.errorCode||null,resultHost:j.resultHost||null,needsSettlement:j.needsSettlement===true,settleError:j.settleError||null});
+ const pub=j=>({id:j.id,...(j.autoClosedAt?{autoClosedAt:j.autoClosedAt}:{}),provider:providerOf(j),ownerId:ownerOf(j),progress:j.progress??null,downloadActive:transfers.has(j.id),downloadBytes:j.downloadBytes??0,downloadTotalBytes:j.downloadTotalBytes??null,stageLabel:j.status==='download_pending'?'render_completed_downloading':j.status==='ready'?'media_ready':j.status,httpStatus:j.httpStatus??null,feedback:j.feedback??j.pollError??null,sentAt:j.sentAt??null,...(j.teamBudgetMode&&staging888Models&&j.status==='waiting'?{position:stagingJobs().filter(x=>x.status==='waiting').indexOf(j)+1,etaSeconds:null,routePaused:false,dispatchBlock:stagingDispatchBlock(j)}:queueInfo(j,jobs,control.routes[providerOf(j)])),source:j.source||'local_generation',model:j.model,mode:j.mode||null,...(j.inputSummary?{inputSummary:j.inputSummary}:{}),...(j.submitDiagnostics?{submitDiagnostics:j.submitDiagnostics}:{}),createdAt:j.createdAt,updatedAt:j.updatedAt,expiresAt:resultExpiresAt(j),status:sending.has(j.id)?'sending':j.status,providerTaskId:j.providerTaskId||null,mediaSha256:j.mediaSha256||null,mediaBytes:j.mediaBytes||null,mediaDuration:j.mediaDuration||null,assetId:j.assetId&&resolveAsset(j.assetId)?j.assetId:null,assetError:j.assetError||null,previewError:j.previewError??null,errorCode:j.errorCode||null,resultHost:j.resultHost||null,needsSettlement:j.needsSettlement===true,settleError:j.settleError||null});
  const ready=()=>{if(!initialized)throw bad('VIDEO_NOT_INITIALIZED',503);};
  const find=id=>{if(!jobId.test(id||''))throw bad('VIDEO_JOB_NOT_FOUND',404);const j=jobs.find(x=>x.id===id);if(!j)throw bad('VIDEO_JOB_NOT_FOUND',404);return j;};
  async function save(){if(ledger){ledger.write(jobs,{control,revision});return;}const tmp=join(folder,`.video-${randomBytes(8).toString('hex')}.tmp`);await writeFile(tmp,JSON.stringify({version:1,jobs,control,revision}),{flag:'wx',mode:0o600});await rename(tmp,index);}
@@ -252,24 +252,61 @@ async function channelCatalog(key,fresh=false){
     if(!verified.includes(j.model))throw bad('VIDEO_MODEL_NOT_AVAILABLE',409);
    }});
   }catch(e){releaseWaiting(j);if(!managed)jobs.splice(jobs.indexOf(j),1);j.status='failed';j.errorCode=e.code??'VIDEO_PREFLIGHT_FAILED';await save();if(j.teamPaidPilot)teamPilot.release(j.id);else creditLedger?.release(j.id);if(!managed)throw e;return;}
+  const refAssets=(j.input?.assets||[]).map(ref=>resolveAsset(ref?.assetId)).filter(Boolean);
+  const localRefAssets=refAssets.filter(a=>!a.providerReference||a.providerReference.includes('/reference-media/'));
+  const refStats={
+   originalBytes:refAssets.reduce((sum,a)=>sum+(Number.isSafeInteger(a?.bytes)?a.bytes:0),0),
+   deliveryBytes:refAssets.reduce((sum,a)=>sum+(Number.isSafeInteger(a?.bytes)?a.bytes:0),0),
+   optimizedCount:0,
+  };
+  if(typeof prepareDeliveryAssets==='function'&&localRefAssets.length){
+   try{
+    const prepared=await prepareDeliveryAssets(localRefAssets);
+    if(prepared&&Number.isSafeInteger(prepared.deliveryBytes)){
+     const extBytes=refAssets.filter(a=>!localRefAssets.includes(a)).reduce((sum,a)=>sum+(Number.isSafeInteger(a?.bytes)?a.bytes:0),0);
+     refStats.originalBytes=prepared.originalBytes+extBytes;
+     refStats.deliveryBytes=prepared.deliveryBytes+extBytes;
+     refStats.optimizedCount=prepared.optimizedCount??0;
+    }
+   }catch{/* non-fatal: fall back to original files */}
+  }
   j.sentAt=new Date().toISOString();j.keyId=reserved.keyId;j.status='submission_unknown';delete j.input;
   await save();
   sending.add(j.id);
   return async()=>{
   let shouldReleaseLedger=false;
+  const a=channelAdapter(provider,reserved.secret,channelFetch);
+  const timeoutMs=typeof a.submitTimeoutFor==='function'?a.submitTimeoutFor(plan):null;
+  const submitStart=Date.now();
   try{
    if(j.teamPaidPilot)teamPilot.beginSend(j.id,reserved.keyId);
-   const a=channelAdapter(provider,reserved.secret,channelFetch);
    const r=await a.submit(plan);j.providerTaskId=r.providerTaskId;j.status='submitted';j.errorCode=null;
+   j.submitDiagnostics={
+    durationMs:Math.max(0,Date.now()-submitStart),
+    timeoutMs,
+    errorName:null,
+    networkCode:null,
+    httpStatus:200,
+    referenceBytesOriginal:refStats.originalBytes,
+    referenceBytesDelivery:refStats.deliveryBytes,
+    referenceOptimizedCount:refStats.optimizedCount,
+    outcome:'accepted',
+   };
    if(j.happyWanBilling&&Number.isSafeInteger(j.stagingReservedCents))j.stagingReservedCents=j.happyWanBilling.settlementCents;
   }catch(e){
+   const durationMs=Math.max(0,Date.now()-submitStart);
    const status=Number.isInteger(e.status)&&e.status>=400&&e.status<=599?e.status:null;
+   const errorName=typeof e?.name==='string'&&e.name?e.name:null;
+   const networkCode=typeof e?.cause?.code==='string'?e.cause.code:(typeof e?.code==='string'&&!/^VIDEO_/.test(e.code)?e.code:null);
+   const isTimeout=errorName==='TimeoutError'||errorName==='AbortError'||networkCode==='UND_ERR_HEADERS_TIMEOUT'||networkCode==='UND_ERR_CONNECT_TIMEOUT'||networkCode==='ETIMEDOUT';
    if((e.definitelyNotAccepted===true||e.notSent===true)&&!j.providerTaskId){
     j.status='failed';j.errorCode=e.feedback||'VIDEO_PROMPT_TOO_LONG';j.feedback=e.feedback??null;j.httpStatus=status;
+    j.submitDiagnostics={durationMs,timeoutMs,errorName,networkCode,httpStatus:status,referenceBytesOriginal:refStats.originalBytes,referenceBytesDelivery:refStats.deliveryBytes,referenceOptimizedCount:refStats.optimizedCount,outcome:'rejected'};
     if(!j.released)releaseWaiting(j);
     if(creditLedger||j.teamPaidPilot){j.ledgerReleasePending=true;shouldReleaseLedger=true;}
    }else{
     j.errorCode='VIDEO_SUBMISSION_UNKNOWN';j.feedback=e.feedback??null;j.httpStatus=status;
+    j.submitDiagnostics={durationMs,timeoutMs,errorName,networkCode,httpStatus:status,referenceBytesOriginal:refStats.originalBytes,referenceBytesDelivery:refStats.deliveryBytes,referenceOptimizedCount:refStats.optimizedCount,outcome:isTimeout?'timeout':status?'http_error':networkCode?'network_error':'unknown'};
     if(j.teamBudgetMode&&staging888Models&&status===429)
      j.submitCooldownUntil=Date.now()+Math.max(60_000,Number.isFinite(e.retryMs)?e.retryMs:0);
    }

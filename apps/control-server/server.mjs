@@ -27,6 +27,7 @@ import {createLocalTtsEngine} from './tts-engine.mjs';
 import {keyOnboardingInput} from './key-onboarding.mjs';
 import {createProviderConnectionTester} from './provider-connection.mjs';
 import {referenceDelivery} from './reference-delivery.mjs';
+import {createReferenceDeliveryMedia} from './reference-delivery-media.mjs';
 import {profiles,candidateProfiles,routedModelId,compileVideo,resolveVideoPayloadShape,HAPPYWAN_888API_ID,SEEDANCE_JM_888API_ID} from '../../packages/providers/src/video-routes.mjs';
 import {modelProvider} from './video-control.mjs';
 import {createStudioCapabilities,isLlmModel} from './studio-capabilities.mjs';
@@ -166,8 +167,10 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   return {...base,...allocation,enabled,autoArmed:htPilotEnabled,api888CatalogReady,htCatalogPresent,candidateModels:hubCandidates,availableModels:supportedModels,availableModelsByProvider:{hubmodel:hubModels,'888api':api888Models},configured:true,canEnable:!blockers.length,blockers,receipt:paidPilot.latestReceipt(),walletVerified:false};
  };
 
- const seedance=createSeedanceLocalStore({root:assetRoot||resolve(dirname(vaultFile),'seedance-assets')});
+ const assetFolder=assetRoot||resolve(dirname(vaultFile),'seedance-assets');
+ const seedance=createSeedanceLocalStore({root:assetFolder});
  const delivery=referenceDelivery(deliveryOrigin?.origin??null,vaultKey,seedance);
+ const deliveryMedia=createReferenceDeliveryMedia({cacheDir:join(assetFolder,'delivery-cache'),localPathFor:id=>seedance.localPath(id)});
  const videoAsset=id=>delivery.resolve(seedance.resolveAsset(id));
  const workspace=createWorkspaceStore({file:resolve(dirname(vaultFile),'creative-workspace.json')});
  const teamBudget=createTeamBudgetStore({file:resolve(dirname(vaultFile),'team-budget.json')});
@@ -218,7 +221,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   const secs=Math.max(1,Math.min(maxSec,rawSec));
   const cny=price?Number(price.unitPrice)*(price.basis==='per-submit'?1:secs):(api888Price[j.model]?.cny||0.28)*secs;
   teamBudget.recordUsage({provider:'888api',jobId:j.id,verifiedCostCny:cny.toFixed(2),evidenceRef:j.providerTaskId||('job-'+j.id)});
- },root:resolve(dirname(vaultFile),'video'),managed:managedVideo,catalogFetch:keyTestFetchImpl,channelFetch,channelMediaHosts,keyPool:keyPools,fetchImpl:videoFetchImpl,enabled:videoEnabled,capabilityVerified:videoCapabilityVerified,readOnlyEnabled:readOnlyEnabled,allowedMediaHosts:videoMediaHosts,archiveVideo:async(path,id,projectId,generationDetail)=>seedance.addAsset(await readFile(path),'dramasaku-'+id+'.mp4',{projectId,generatedJobId:id,generationDetail}),resolveAsset:videoAsset,dispatchAsset:deliveryOrigin?id=>delivery.resolve(seedance.resolveAsset(id),true):null});
+ },root:resolve(dirname(vaultFile),'video'),managed:managedVideo,catalogFetch:keyTestFetchImpl,channelFetch,channelMediaHosts,keyPool:keyPools,fetchImpl:videoFetchImpl,enabled:videoEnabled,capabilityVerified:videoCapabilityVerified,readOnlyEnabled:readOnlyEnabled,allowedMediaHosts:videoMediaHosts,archiveVideo:async(path,id,projectId,generationDetail)=>seedance.addAsset(await readFile(path),'dramasaku-'+id+'.mp4',{projectId,generatedJobId:id,generationDetail}),resolveAsset:videoAsset,dispatchAsset:deliveryOrigin?id=>delivery.resolve(seedance.resolveAsset(id),true):null,prepareDeliveryAssets:deliveryOrigin?assets=>deliveryMedia.prepareMany(assets):null});
  // Router A Fase 1: layanan kreatif mengikuti urutan route video yang aktif
  // (Aktif + contractReady + mode auto/manual, urut prioritas). Kalau tidak
  // ada route aktif, dipakai provider manual yang dipilih admin.
@@ -349,6 +352,31 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  const denyKey=(a,b)=>{const h1=createHash('sha256').update(String(a)).digest(),h2=createHash('sha256').update(String(b)).digest();return !timingSafeEqual(h1,h2);};
  function session(req){const cookie=req.headers.cookie||'';const m=/(?:^|;\s*)ds_session=([a-f0-9]{64})(?:;|$)/.exec(cookie);if(!m)return null;const s=sessions.get(m[1]);if(!s)return null;if(s.expires<Date.now()){sessions.delete(m[1]);return null;}return s;}
  const security={ 'cache-control':'no-store, max-age=0','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'no-referrer','permissions-policy':'camera=(), microphone=(), geolocation=()', 'content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; media-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
+ const serveReferenceMedia=async(req,res,asset)=>{
+  const info=await deliveryMedia.resolve(asset);
+  const headers={...security,'cache-control':'private, no-store, max-age=0','x-robots-tag':'noindex, nofollow','accept-ranges':'bytes','content-type':info.mime};
+  if(req.method==='HEAD'){
+   res.writeHead(200,{...headers,'content-length':info.size});
+   res.end();return;
+  }
+  let start=0,end=info.size-1,statusCode=200;
+  if(req.headers.range){
+   const match=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
+   start=match?.[1]?Number(match[1]):Math.max(0,info.size-Number(match?.[2]));
+   end=match?.[1]&&match[2]?Math.min(info.size-1,Number(match[2])):info.size-1;
+   if(!match||(!match[1]&&!match[2])||!Number.isSafeInteger(start)||start>end||start>=info.size){
+    res.writeHead(416,{...headers,'content-range':'bytes */'+info.size});
+    res.end();return;
+   }
+   statusCode=206;
+   headers['content-range']=`bytes ${start}-${end}/${info.size}`;
+  }
+  const stream=createReadStream(info.path,{start,end});
+  res.writeHead(statusCode,{...headers,'content-length':end-start+1});
+  res.once('close',()=>stream.destroy());
+  stream.on('error',()=>res.destroy());
+  stream.pipe(res);
+ };
  const server=http.createServer(async(req,res)=>{
   const send=(status,payload,extra={})=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8',...security,...extra});res.end(JSON.stringify(payload));};
   const fail=(status,code)=>send(status,{error:code});
@@ -362,9 +390,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
     if(p.startsWith('/reference-media/')&&['HEAD','GET'].includes(req.method)){
      const asset=delivery.authorize(p);
      if(!asset)return fail(404,'MEDIA_UNAVAILABLE');
-     const {bytes}=await seedance.readAsset(asset.id);
-     res.writeHead(200,{...security,'cache-control':'private, no-store, max-age=0','x-robots-tag':'noindex, nofollow','content-type':asset.mime,'content-length':bytes.length});
-     res.end(req.method==='HEAD'?undefined:bytes);return;
+     await serveReferenceMedia(req,res,asset);return;
     }
     return fail(404,'MEDIA_UNAVAILABLE');
    }
@@ -377,9 +403,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
    if(publicRequest&&!dedicatedMediaHost&&p.startsWith('/reference-media/')&&['HEAD','GET'].includes(req.method)){
     const asset=delivery.authorize(p);
     if(!asset)return fail(404,'MEDIA_UNAVAILABLE');
-    const {bytes}=await seedance.readAsset(asset.id);
-    res.writeHead(200,{...security,'cache-control':'private, no-store, max-age=0','x-robots-tag':'noindex, nofollow','content-type':asset.mime,'content-length':bytes.length});
-    res.end(req.method==='HEAD'?undefined:bytes);return;
+    await serveReferenceMedia(req,res,asset);return;
    }
    const readBinary=async()=>{
      if(req.headers['content-type']!=='application/octet-stream')throw Object.assign(Error('BAD_CONTENT_TYPE'),{status:415});
@@ -1202,6 +1226,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  async function cleanAssets(){
   if(managedVideo)await imageResults.recoverAll({skipRemote:true});
   await seedance.expireAssets(production.isRenderSource);
+  await deliveryMedia.prune(seedance.listAssets().map(a=>a.id));
   await videoEngine.closeStaleStagingJobs();
   await videoEngine.expireResults();
   await production.expireRenders();

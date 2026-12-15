@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {videoCatalog,validateProviderReference} from '../src/video-plan.mjs';
-import {profiles,compileVideo,channelAdapter,SUBMIT_TIMEOUT_MS,POLL_TIMEOUT_MS} from '../src/video-routes.mjs';
+import {profiles,compileVideo,channelAdapter,SUBMIT_TIMEOUT_MS,JM_SUBMIT_TIMEOUT_MS,POLL_TIMEOUT_MS,resolveSubmitTimeoutMs} from '../src/video-routes.mjs';
 const assets={
  a:{id:'a',kind:'image',sha256:'1'.repeat(64),width:600,height:600,providerReference:'https://cdn.example.com/start.png'},
  b:{id:'b',kind:'image',sha256:'2'.repeat(64),width:600,height:600,providerReference:'https://cdn.example.com/end.png'},
@@ -138,7 +138,7 @@ test('Hubmodel POST tolerates slow ACK longer than poll timeout without aborting
  assert.equal(timeoutPostCalls, 1);
 });
 
-test('JM allows a 120s submit acknowledgement while HappyWan and polling keep their limits', async () => {
+test('JM defaults to 180s submit timeout while HappyWan and polling keep their limits; adaptive env overrides work for all providers', async () => {
  const timeout = AbortSignal.timeout;
  const observed = [];
  const calls = [];
@@ -151,7 +151,7 @@ test('JM allows a 120s submit acknowledgement while HappyWan and polling keep th
    calls.push(opts.method);
    if (opts.method === 'POST') return Response.json({ id: 'task_submit_timeout_jm' });
    return Response.json({ status: 'queued' });
-  });
+  }, { env: {} });
   await adapter.submit({ payload: { model: 'seedance2.5-720p-jm' } });
   await adapter.getStatus('task_submit_timeout_jm');
   await adapter.submit({ payload: { model: 'HappyWan-720p' } });
@@ -159,5 +159,15 @@ test('JM allows a 120s submit acknowledgement while HappyWan and polling keep th
   AbortSignal.timeout = timeout;
  }
  assert.deepEqual(calls, ['POST', 'GET', 'POST']);
- assert.deepEqual(observed, [120_000, 30_000, 90_000]);
+ assert.deepEqual(observed, [JM_SUBMIT_TIMEOUT_MS, POLL_TIMEOUT_MS, SUBMIT_TIMEOUT_MS]);
+ assert.equal(JM_SUBMIT_TIMEOUT_MS, 180_000);
+
+ // Adaptive env resolution: model-specific > provider-specific > global > built-in, clamped [15s..600s]
+ assert.equal(resolveSubmitTimeoutMs({ provider: '888api', model: 'seedance2.5-720p-jm', env: { DRAMASAKU_JM_SUBMIT_TIMEOUT_MS: '240000' } }), 240_000);
+ assert.equal(resolveSubmitTimeoutMs({ provider: '888api', model: 'HappyWan-720p', env: { DRAMASAKU_SUBMIT_TIMEOUT_888API_MS: '150000' } }), 150_000);
+ assert.equal(resolveSubmitTimeoutMs({ provider: 'hubmodel', model: 'seedance2.5-S（全参考）', env: { DRAMASAKU_SUBMIT_TIMEOUT_HUBMODEL_MS: '135000' } }), 135_000);
+ assert.equal(resolveSubmitTimeoutMs({ provider: 'future_provider', model: 'future-v1', env: { DRAMASAKU_SUBMIT_TIMEOUT_FUTURE_PROVIDER_MS: '210000' } }), 210_000);
+ assert.equal(resolveSubmitTimeoutMs({ provider: 'future_provider', model: 'future-v1', env: { DRAMASAKU_VIDEO_SUBMIT_TIMEOUT_MS: '160000' } }), 160_000);
+ assert.equal(resolveSubmitTimeoutMs({ provider: '888api', model: 'seedance2.5-720p-jm', env: { DRAMASAKU_JM_SUBMIT_TIMEOUT_MS: '5000' } }), 15_000);
+ assert.equal(resolveSubmitTimeoutMs({ provider: '888api', model: 'seedance2.5-720p-jm', env: { DRAMASAKU_JM_SUBMIT_TIMEOUT_MS: '9999999' } }), 600_000);
 });

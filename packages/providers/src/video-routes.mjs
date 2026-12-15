@@ -463,9 +463,46 @@ function isDefinitiveHubmodelPromptLimitRejection(provider, status, data, prompt
 }
 
 export const SUBMIT_TIMEOUT_MS = 90_000;
-const JM_SUBMIT_TIMEOUT_MS = 120_000;
+export const JM_SUBMIT_TIMEOUT_MS = 180_000;
+export const MIN_SUBMIT_TIMEOUT_MS = 15_000;
+export const MAX_SUBMIT_TIMEOUT_MS = 600_000;
 export const POLL_TIMEOUT_MS = 30_000;
 export const CONTENT_TIMEOUT_MS = 120_000;
+
+function parseBoundedTimeoutMs(raw) {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.max(MIN_SUBMIT_TIMEOUT_MS, Math.min(MAX_SUBMIT_TIMEOUT_MS, Math.round(n)));
+}
+
+/**
+ * Adaptive submit timeout per model & provider (extensible for future providers).
+ * Priority: explicit override -> model-specific env -> provider-specific env
+ * (`DRAMASAKU_SUBMIT_TIMEOUT_<PROVIDER>_MS`) -> global env (`DRAMASAKU_VIDEO_SUBMIT_TIMEOUT_MS`)
+ * -> built-in default (180s for seedance2.5-720p-jm, 90s for others).
+ */
+export function resolveSubmitTimeoutMs({ provider = "", model = "", env = process.env, overrideMs = null } = {}) {
+  if (Number.isFinite(overrideMs) && overrideMs > 0) return Math.round(overrideMs);
+  const src = env && typeof env === "object" ? env : {};
+  if (model === SEEDANCE_JM_888API_ID) {
+    const jmEnv = parseBoundedTimeoutMs(src.DRAMASAKU_JM_SUBMIT_TIMEOUT_MS);
+    if (jmEnv !== null) return jmEnv;
+  }
+  const modelKey = String(model || "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").toUpperCase();
+  if (modelKey) {
+    const mEnv = parseBoundedTimeoutMs(src[`DRAMASAKU_SUBMIT_TIMEOUT_MODEL_${modelKey}_MS`]);
+    if (mEnv !== null) return mEnv;
+  }
+  const provKey = String(provider || "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").toUpperCase();
+  if (provKey) {
+    const pEnv = parseBoundedTimeoutMs(src[`DRAMASAKU_SUBMIT_TIMEOUT_${provKey}_MS`]);
+    if (pEnv !== null) return pEnv;
+  }
+  const globalEnv = parseBoundedTimeoutMs(src.DRAMASAKU_VIDEO_SUBMIT_TIMEOUT_MS);
+  if (globalEnv !== null) return globalEnv;
+  return provider === "888api" && model === SEEDANCE_JM_888API_ID ? JM_SUBMIT_TIMEOUT_MS : SUBMIT_TIMEOUT_MS;
+}
 
 export function channelAdapter(provider, secret, fetchImpl, options = {}) {
   const origin = origins[provider];
@@ -473,9 +510,13 @@ export function channelAdapter(provider, secret, fetchImpl, options = {}) {
     throw videoError("VIDEO_CONTRACT_PENDING");
   const path = provider === "888api" ? "/v1/videos" : "/v1/video/generations";
   const endpoint = origin + path;
-  const submitTimeoutFor = (plan) => options.submitTimeoutMs ??
-    (provider === "888api" && plan.payload.model === "seedance2.5-720p-jm"
-      ? JM_SUBMIT_TIMEOUT_MS : SUBMIT_TIMEOUT_MS);
+  const submitTimeoutFor = (plan) =>
+    resolveSubmitTimeoutMs({
+      provider,
+      model: plan?.payload?.model ?? "",
+      env: options.env ?? process.env,
+      overrideMs: options.submitTimeoutMs ?? null,
+    });
   const pollTimeoutMs = options.pollTimeoutMs ?? POLL_TIMEOUT_MS;
   const contentTimeoutMs = options.contentTimeoutMs ?? CONTENT_TIMEOUT_MS;
   const headers = {
@@ -496,11 +537,13 @@ export function channelAdapter(provider, secret, fetchImpl, options = {}) {
       signal: opts.signal ?? AbortSignal.timeout(pollTimeoutMs),
     });
   return {
+    submitTimeoutFor,
     async submit(plan) {
+      const timeoutMs = submitTimeoutFor(plan);
       const res = await call(endpoint, {
           method: "POST",
           body: JSON.stringify(plan.payload),
-          signal: AbortSignal.timeout(submitTimeoutFor(plan)),
+          signal: AbortSignal.timeout(timeoutMs),
         }),
         data = await responseJson(res);
       const id = data.task_id || data.id || data.data?.task_id || data.data?.id;
