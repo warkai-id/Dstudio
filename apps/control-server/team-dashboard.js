@@ -345,10 +345,54 @@
    }
   }catch{recovery.hidden=true;recovery.replaceChildren();}
  }
+ const imageRecoveryBox=document.getElementById('team-image-recovery');
+ async function refreshImageRecovery(){
+  if(!imageRecoveryBox)return;
+  try{
+   const {jobs}=await api('/api/admin/image-recovery');
+   imageRecoveryBox.replaceChildren();
+   imageRecoveryBox.hidden=!jobs.length;
+   if(!jobs.length)return;
+   const heading=document.createElement('h3');
+   heading.textContent=t('Pemulihan pengiriman gambar','Image submission recovery');imageRecoveryBox.append(heading);
+   const help=document.createElement('p');
+   help.textContent=t('Konfirmasi pekerjaan gambar yang belum jelas setelah memeriksa log provider. Menutup pekerjaan akan melepas hold saldo.','Confirm unclear image jobs after checking provider logs. Closing a job releases its balance hold.');imageRecoveryBox.append(help);
+   for(const job of jobs){
+    const row=document.createElement('div');row.className='work-row';
+    const diagPart=job.submitDiagnostics?.outcome?` · ${job.submitDiagnostics.outcome}${job.submitDiagnostics.httpStatus?' ('+job.submitDiagnostics.httpStatus+')':''}`:'';
+    const closedPart=job.autoClosedAt?t(' · hold dilepas otomatis',' · hold auto-released'):'';
+    const label=document.createElement('span');
+    label.textContent=(job.model||'Studio Gambar')+' · '+new Date(job.submittedAt).toLocaleString()+' · '+job.id+diagPart+closedPart;
+    row.append(label);
+    const field=document.createElement('input');
+    field.placeholder=t('Referensi konfirmasi log provider','Provider log confirmation reference');
+    field.setAttribute('aria-label',field.placeholder);field.maxLength=80;row.append(field);
+    const message=document.createElement('small');message.setAttribute('role','status');
+    const button=document.createElement('button');button.type='button';
+    button.textContent=t('Konfirmasi tidak dibuat','Confirm not created');
+    button.addEventListener('click',async()=>{
+     const value=field.value.trim();
+     if(!value){message.textContent=t('Isi referensi konfirmasi log provider dulu (min. 5 karakter).','Enter a provider log confirmation reference first (min. 5 chars).');return;}
+     if(!confirm(t('Provider sudah dipastikan tidak membuat gambar ini? Hold saldo akan dilepas.','Confirmed the provider did not create this image? Its balance hold will be released.')))return;
+     button.disabled=true;
+     try{
+      await api('/api/admin/image-recovery',{method:'POST',body:{id:job.id,evidenceRef:value}});
+      await Promise.all([refreshImageRecovery(),refreshAdminBudgets()]);
+     }catch{message.textContent=t('Belum tersimpan. Periksa format referensi (huruf/angka, min. 5 karakter).','Not saved. Check reference format (letters/numbers, min. 5 chars).');}
+     finally{button.disabled=false;}
+    });
+    row.append(button,message);imageRecoveryBox.append(row);
+   }
+  }catch{imageRecoveryBox.hidden=true;imageRecoveryBox.replaceChildren();}
+ }
  window.dramasakuCredits={session:async session=>{
-  if(!session.authenticated||session.role!=='admin'){if(recovery){recovery.hidden=true;recovery.replaceChildren();}if(session.authenticated)await refreshWallet();return;}
-  await Promise.all([refreshWallet(),refreshRecovery()]);
- },refresh:async()=>{await Promise.all([refreshWallet(),refreshRecovery()]);}};
+  if(!session.authenticated||session.role!=='admin'){
+   if(recovery){recovery.hidden=true;recovery.replaceChildren();}
+   if(imageRecoveryBox){imageRecoveryBox.hidden=true;imageRecoveryBox.replaceChildren();}
+   if(session.authenticated)await refreshWallet();return;
+  }
+  await Promise.all([refreshWallet(),refreshRecovery(),refreshImageRecovery()]);
+ },refresh:async()=>{await Promise.all([refreshWallet(),refreshRecovery(),refreshImageRecovery()]);}};
 })();
 
 document.getElementById('private-image-profile-form')?.addEventListener('submit',async e=>{

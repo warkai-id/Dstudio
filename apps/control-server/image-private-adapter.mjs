@@ -1,8 +1,31 @@
 import {compileImageRequest} from '../../packages/providers/src/image-plan.mjs';
 
 const maxResult = 20 * 1024 * 1024;
+export const IMAGE_SUBMIT_TIMEOUT_MS = 120_000;
+const MIN_IMAGE_TIMEOUT_MS = 15_000;
+const MAX_IMAGE_TIMEOUT_MS = 600_000;
 const timeout = (ms) => AbortSignal.timeout(ms);
-const fail = (code,status=409) => Object.assign(new Error(code),{code,status});
+const fail = (code,status=409,meta={}) => Object.assign(new Error(code),{code,status,...meta});
+
+function parseBoundedImageTimeoutMs(raw){
+ if(raw===undefined||raw===null||raw==='')return null;
+ const n=Number(raw);
+ if(!Number.isFinite(n)||n<=0)return null;
+ return Math.max(MIN_IMAGE_TIMEOUT_MS,Math.min(MAX_IMAGE_TIMEOUT_MS,Math.round(n)));
+}
+
+export function resolveImageSubmitTimeoutMs({provider='',env=process.env,overrideMs=null}={}){
+ if(Number.isFinite(overrideMs)&&overrideMs>0)return Math.round(overrideMs);
+ const src=env&&typeof env==='object'?env:{};
+ const provKey=String(provider||'').replace(/[^A-Za-z0-9]+/g,'_').replace(/^_|_$/g,'').toUpperCase();
+ if(provKey){
+  const pEnv=parseBoundedImageTimeoutMs(src[`DRAMASAKU_IMAGE_SUBMIT_TIMEOUT_${provKey}_MS`]);
+  if(pEnv!==null)return pEnv;
+ }
+ const globalEnv=parseBoundedImageTimeoutMs(src.DRAMASAKU_IMAGE_SUBMIT_TIMEOUT_MS);
+ if(globalEnv!==null)return globalEnv;
+ return IMAGE_SUBMIT_TIMEOUT_MS;
+}
 
 export function compileImageProfileRequest(input,resolveAsset,profile){
  const spec=profile.spec(input?.model);
@@ -64,21 +87,26 @@ export function createPrivateImageAdapter({profile,fetchImpl=fetch,mediaHosts=[]
     }
    }else{headers['content-type']='application/json';body=JSON.stringify(fields);}
    let response;
+   const timeoutMs=resolveImageSubmitTimeoutMs({provider:profile.provider});
    try{response=await fetchImpl(origin+'/v1/images/'+(plan.files.length?'edits':'generations'),
-    {method:'POST',headers,body,redirect:'manual',signal:timeout(120000)});}
-   catch{throw fail('IMAGE_SUBMISSION_UNKNOWN',502);}
-   if([400,401,402,403,422].includes(response.status))throw fail('IMAGE_PROVIDER_REJECTED',response.status);
-   if(!response.ok)throw fail('IMAGE_SUBMISSION_UNKNOWN',502);
+    {method:'POST',headers,body,redirect:'manual',signal:timeout(timeoutMs)});}
+   catch(err){
+    const errorName=typeof err?.name==='string'&&err.name?err.name:null;
+    const networkCode=typeof err?.cause?.code==='string'?err.cause.code:(typeof err?.code==='string'?err.code:null);
+    throw fail('IMAGE_SUBMISSION_UNKNOWN',502,{httpStatus:null,errorName,networkCode,timeoutMs});
+   }
+   if([400,401,402,403,422].includes(response.status))throw fail('IMAGE_PROVIDER_REJECTED',response.status,{httpStatus:response.status,timeoutMs});
+   if(!response.ok)throw fail('IMAGE_SUBMISSION_UNKNOWN',502,{httpStatus:response.status,timeoutMs});
    let result;try{result=JSON.parse((await readBounded(response,28*1024*1024,'IMAGE_SUBMISSION_UNKNOWN')).toString('utf8'));}
-   catch{throw fail('IMAGE_SUBMISSION_UNKNOWN',502);}
-   if(!Array.isArray(result?.data)||result.data.length!==1)throw fail('IMAGE_SUBMISSION_UNKNOWN',502);
+   catch(err){throw fail('IMAGE_SUBMISSION_UNKNOWN',502,{httpStatus:response.status,errorName:err?.name||null,timeoutMs});}
+   if(!Array.isArray(result?.data)||result.data.length!==1)throw fail('IMAGE_SUBMISSION_UNKNOWN',502,{httpStatus:response.status,timeoutMs});
    const data=result.data[0];const id=response.headers.get('x-request-id');
    const requestId=typeof id==='string'&&/^[A-Za-z0-9_.:-]{1,128}$/.test(id)?id:null;
    if(typeof data?.url==='string'&&data.url.length<=6000)
-    return {url:data.url,requestId,requestHash:plan.requestHash};
+    return {url:data.url,requestId,requestHash:plan.requestHash,httpStatus:response.status,timeoutMs};
    if(typeof data?.b64_json==='string'&&data.b64_json.length<=Math.ceil(maxResult/3)*4)
-    return {base64:data.b64_json,requestId,requestHash:plan.requestHash};
-   throw fail('IMAGE_SUBMISSION_UNKNOWN',502);
+    return {base64:data.b64_json,requestId,requestHash:plan.requestHash,httpStatus:response.status,timeoutMs};
+   throw fail('IMAGE_SUBMISSION_UNKNOWN',502,{httpStatus:response.status,timeoutMs});
   },
   async recover(receipt,{secret}={}){
    if(typeof receipt?.base64==='string'){

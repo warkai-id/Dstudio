@@ -233,6 +233,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  const imageResults=createImageResults({
   root:join(dirname(vaultFile),'image-results'),saveAsset:(...args)=>seedance.addAsset(...args),
   onRecoveryIssue:detail=>console.warn('IMAGE_RECOVERY_PENDING',JSON.stringify(detail)),
+  onHoldReleased:id=>imageHolds.delete(id),
   loadMedia:async rec=>{
    if(!imageProfile||rec.provider!==imageProfile.provider)throw Error('IMAGE_PROFILE_REQUIRED');
    return profileAdapter(imageProfile).recover(rec.receipt,{secret:await keyPools.getForInternalTask(rec.keyId,'video',rec.provider)});
@@ -456,6 +457,21 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
      if(!req.headers['x-dramasaku-csrf']||denyKey(req.headers['x-dramasaku-csrf'],s.csrf))return fail(403,'CSRF_DENIED');
    }
    const isAdmin=(s.role||'admin')==='admin';
+   if(internalTeam&&p==='/api/admin/image-recovery'){
+    if(!isAdmin)return fail(403,'ADMIN_REQUIRED');
+    if(req.method==='GET')return send(200,{jobs:await imageResults.listUnknown()});
+    if(req.method==='POST'){
+     const body=await readJson(1024);
+     const id=body?.id,evidenceRef=body?.evidenceRef;
+     if(typeof id!=='string'||!/^[a-f0-9]{24}$/.test(id)||typeof evidenceRef!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._-]{4,79}$/.test(evidenceRef))
+      return fail(422,'IMAGE_RECOVERY_INVALID');
+     return await edit(async()=>{
+      const updated=await imageResults.confirmNotCreated(id,{evidenceRef});
+      imageHolds.delete(id);
+      return send(200,updated);
+     });
+    }
+   }
    const imageRecovery=p.match(/^\/api\/admin\/image-recovery\/([a-f0-9]{24})$/);
    if(imageRecovery&&req.method==='POST'){
     if(!isAdmin)return fail(403,'ADMIN_REQUIRED');
@@ -731,19 +747,47 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
       if(profile!==imageProfile)throw Object.assign(Error('IMAGE_PRICE_CONFIRMATION_REQUIRED'),{code:'IMAGE_PRICE_CONFIRMATION_REQUIRED',status:409});
       if(profileAvailable(profile)<quote.micros)throw Object.assign(Error('IMAGE_BUDGET_REQUIRED'),{code:'IMAGE_BUDGET_REQUIRED',status:409});
       const id=randomBytes(12).toString('hex');imageHolds.set(id,{provider:profile.provider,micros:quote.micros});
-      try{await imageResults.begin({id,provider:profile.provider,projectId,keyId:catalog.keyId,charged:quote.idr,costMicros:quote.micros,requestHash:plan.requestHash,generationDetail:makeGenerationDetail(plan.input.prompt,plan.input.references.map(assetId=>({assetId,role:'reference_image'})))});}
+      try{await imageResults.begin({id,provider:profile.provider,model:plan.input.model,projectId,keyId:catalog.keyId,charged:quote.idr,costMicros:quote.micros,requestHash:plan.requestHash,generationDetail:makeGenerationDetail(plan.input.prompt,plan.input.references.map(assetId=>({assetId,role:'reference_image'})))});}
       catch(e){imageHolds.delete(id);throw e;}
       return id;
      });
      void (async()=>{
+      const submitStart=Date.now();
+      const refCount=plan.files.length;
+      const refBytes=plan.files.reduce((sum,f)=>sum+(Number.isSafeInteger(f?.bytes)?f.bytes:0),0);
       let receipt;
       try{receipt=await profileAdapter(profile).submit({input:plan.input,resolveAsset:resolveImage,readAsset:id=>seedance.readAsset(id),secret,consent:body.consent});}
       catch(e){
+       const durationMs=Math.max(0,Date.now()-submitStart);
        const rejected=['IMAGE_PROVIDER_REJECTED','IMAGE_REFERENCE_MISSING','IMAGE_REFERENCE_LIMIT','IMAGE_PRIVATE_REFERENCE_LIMIT'].includes(e.code);
-       await imageResults.failed(job,!rejected).then(()=>{if(rejected)imageHolds.delete(job);}).catch(()=>{});
+       const errorName=typeof e?.errorName==='string'?e.errorName:(typeof e?.name==='string'&&e.name!=='Error'?e.name:null);
+       const networkCode=typeof e?.networkCode==='string'?e.networkCode:null;
+       const httpStatus=Number.isInteger(e?.httpStatus)?e.httpStatus:(rejected&&Number.isInteger(e?.status)?e.status:null);
+       const isTimeout=errorName==='TimeoutError'||errorName==='AbortError'||networkCode==='UND_ERR_HEADERS_TIMEOUT'||networkCode==='UND_ERR_CONNECT_TIMEOUT'||networkCode==='ETIMEDOUT';
+       const diag={
+        durationMs,
+        timeoutMs:Number.isFinite(e?.timeoutMs)?e.timeoutMs:null,
+        errorName,
+        networkCode,
+        httpStatus,
+        referenceCount:refCount,
+        referenceBytes:refBytes,
+        outcome:rejected?'rejected':isTimeout?'timeout':httpStatus?'http_error':networkCode?'network_error':'unknown',
+       };
+       await imageResults.failed(job,!rejected,diag).then(()=>{if(rejected)imageHolds.delete(job);}).catch(()=>{});
        return;
       }
-      try{await imageResults.receive(job,receipt);await imageResults.tryRecover(job);}catch{}
+      const okDiag={
+       durationMs:Math.max(0,Date.now()-submitStart),
+       timeoutMs:Number.isFinite(receipt?.timeoutMs)?receipt.timeoutMs:null,
+       errorName:null,
+       networkCode:null,
+       httpStatus:Number.isInteger(receipt?.httpStatus)?receipt.httpStatus:200,
+       referenceCount:refCount,
+       referenceBytes:refBytes,
+       outcome:'accepted',
+      };
+      try{await imageResults.receive(job,receipt,okDiag);await imageResults.tryRecover(job);}catch{}
      })().catch(()=>{});
      return send(202,{jobId:job,state:'submitting'});
     }

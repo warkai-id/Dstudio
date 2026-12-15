@@ -31,11 +31,11 @@ test('restart keeps missing provider result ambiguous and never invents an asset
   const journal=createImageResults({root,settle:()=>{calls++;},saveAsset:()=>{calls++;}});
   await journal.begin({id:'b'.repeat(24),charged:548,provider:'mock',costMicros:100});
   await journal.recoverAll();assert.equal((await journal.list())[0].state,'submitting');
-  await journal.recoverAll({startup:true});assert.equal((await journal.list())[0].state,'submission_unknown');assert.equal(calls,0);
+  await journal.recoverAll({startup:true});assert.equal((await journal.list())[0].state,'submission_unknown');assert.equal((await journal.teamHolds()).length,1);assert.equal(calls,0);
   await journal.recoverAll({now:Date.now()+6*60*60*1000});
   assert.ok((await journal.list())[0].autoClosedAt);
   assert.equal((await journal.list())[0].state,'submission_unknown');
-  assert.equal((await journal.teamHolds()).length,1);
+  assert.equal((await journal.teamHolds()).length,0);
   assert.equal(calls,0);
  }finally{await rm(root,{recursive:true,force:true});}
 });
