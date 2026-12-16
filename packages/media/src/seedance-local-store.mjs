@@ -49,9 +49,10 @@ export function createSeedanceLocalStore({root,clock=Date.now}={}){
  async init(){await mkdir(folder,{recursive:true,mode:0o700});try{const state=JSON.parse(await readFile(idx,'utf8'));if(state.schema!==1||!Array.isArray(state.assets)||!Array.isArray(state.jobs))throw Error('INVALID_LOCAL_INDEX');assets=state.assets;jobs=state.jobs;pending=state.pending??[];if(!Array.isArray(pending)||pending.some(id=>typeof id!=='string'||!validId.test(id)))throw Error('INVALID_LOCAL_INDEX');}catch(e){if(e.code!=='ENOENT')throw e;await persist();}},
  listAssets(){return structuredClone(assets).reverse().map(({generationDetail,...asset})=>({...asset,...(generationDetail?{hasGenerationDetail:true}:{}),expiresAt:new Date(expiresAt(asset)).toISOString()}));},
  async expireAssets(inUse=()=>false){return serialize(()=>removeFiles(assets.filter(a=>expiresAt(a)<=clock()&&!inUse(a.id)).map(a=>a.id)));},
- async removeAsset(id,projectId){return serialize(async()=>{
+ async removeAsset(id,projectId,{ownerId=null,isAdmin=true}={}){return serialize(async()=>{
   const found=this.resolveAsset(id);
   if(!found||(found.projectId&&found.projectId!==projectId))throw new AssetValidationError('ASSET_NOT_FOUND');
+  if(!isAdmin&&(found.ownerId||'legacy-admin')!==ownerId)throw new AssetValidationError('ASSET_NOT_FOUND');
   await removeFiles([id]);
  });},
  resolveAsset(id){return validId.test(String(id))?assets.find(x=>x.id===id):null;},
@@ -60,7 +61,7 @@ export function createSeedanceLocalStore({root,clock=Date.now}={}){
   const next=assets.map(item=>item.id===id?{...item,retention:'project_master'}:item);
   await persist(next);assets=next;const {generationDetail,...publicAsset}=this.resolveAsset(id);return structuredClone(publicAsset);
  });},
- async addAsset(bytes,name,{projectId=null,generatedJobId=null,fromPackage=false,generationDetail=null,expectedKind=null}={}){return serialize(async()=>{
+ async addAsset(bytes,name,{projectId=null,ownerId=null,generatedJobId=null,fromPackage=false,generationDetail=null,expectedKind=null}={}){return serialize(async()=>{
   if(generatedJobId&&!validId.test(generatedJobId))throw new AssetValidationError('INVALID_JOB_ID');
   const existing=generatedJobId&&assets.find(a=>a.generatedJobId===generatedJobId&&a.projectId===projectId);
   if(existing){const {generationDetail,...asset}=existing;return structuredClone(asset);}
@@ -75,7 +76,7 @@ export function createSeedanceLocalStore({root,clock=Date.now}={}){
   const clean=name.replace(/[\x00-\x1f\x7f]/g,'').split(/[\\/]/).pop().slice(0,120)||'attachment';
   const id=randomBytes(12).toString('hex'),path=join(folder,id+'.bin');
   const f=await open(path,'wx',0o600);try{await f.writeFile(bytes);}finally{await f.close();}
-  const asset={id,name:clean,kind:type.kind,mime:type.mime,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),createdAt:new Date(clock()).toISOString(),projectId,...(generatedJobId?{generatedJobId}:{}),...(detail?{generationDetail:detail}:{})};
+  const asset={id,name:clean,kind:type.kind,mime:type.mime,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),createdAt:new Date(clock()).toISOString(),projectId,...(ownerId?{ownerId}:{}),...(generatedJobId?{generatedJobId}:{}),...(detail?{generationDetail:detail}:{})};
   const next=[...assets,asset];
   try{await persist(next);}catch(e){await rm(path,{force:true});throw e;}
   assets=next;const {generationDetail:_,...publicAsset}=asset;return structuredClone(publicAsset);
@@ -106,9 +107,9 @@ export function createSeedanceLocalStore({root,clock=Date.now}={}){
   const ref=value===''?null:validateProviderReference(value);a.providerReference=ref;await persist();const {generationDetail,...publicAsset}=a;return structuredClone(publicAsset);
  });},
  async readAsset(id){const asset=this.resolveAsset(id);if(!asset)throw new AssetValidationError('ASSET_NOT_FOUND');const path=join(folder,asset.id+'.bin'),s=await lstat(path);if(!s.isFile()||s.isSymbolicLink()||s.size!==asset.bytes)throw new AssetValidationError('ASSET_INTEGRITY_FAILED');const bytes=await readFile(path);if(createHash('sha256').update(bytes).digest('hex')!==asset.sha256)throw new AssetValidationError('ASSET_INTEGRITY_FAILED');return {asset,bytes};},
- listJobs(){return jobs.slice(-100).reverse().map(j=>({id:j.id,provider:j.provider||'hubmodel',projectId:j.projectId||null,model:j.model,mode:j.mode,status:j.status,requestHash:j.requestHash,createdAt:j.createdAt,attachmentCount:j.attachmentCount,paidCalls:j.paidCalls}));},
- async createJob(input,{provider='hubmodel',projectId=null}={}){return serialize(async()=>{
-  const c=compileVideo(input,id=>this.resolveAsset(id));const job={id:randomBytes(12).toString('hex'),provider,projectId,model:c.model,mode:c.mode,status:c.status,requestHash:c.requestHash,createdAt:new Date().toISOString(),attachmentCount:c.attachmentCount,paidCalls:0,request:c.input||{prompt:input.prompt,promptLanguage:input.promptLanguage??'id',model:input.model,mode:input.mode,resolution:input.resolution,ratio:input.ratio,duration:input.duration,generateAudio:input.generateAudio??true,watermark:input.watermark??false,draft:input.draft??false,...(input.seed===undefined?{}:{seed:input.seed}),assets:input.assets??[]},warnings:c.warnings};
+ listJobs(){return jobs.slice(-100).reverse().map(j=>({id:j.id,provider:j.provider||'hubmodel',projectId:j.projectId||null,ownerId:j.ownerId||null,model:j.model,mode:j.mode,status:j.status,requestHash:j.requestHash,createdAt:j.createdAt,attachmentCount:j.attachmentCount,paidCalls:j.paidCalls}));},
+ async createJob(input,{provider='hubmodel',projectId=null,ownerId=null}={}){return serialize(async()=>{
+  const c=compileVideo(input,id=>this.resolveAsset(id));const job={id:randomBytes(12).toString('hex'),provider,projectId,...(ownerId?{ownerId}:{}),model:c.model,mode:c.mode,status:c.status,requestHash:c.requestHash,createdAt:new Date().toISOString(),attachmentCount:c.attachmentCount,paidCalls:0,request:c.input||{prompt:input.prompt,promptLanguage:input.promptLanguage??'id',model:input.model,mode:input.mode,resolution:input.resolution,ratio:input.ratio,duration:input.duration,generateAudio:input.generateAudio??true,watermark:input.watermark??false,draft:input.draft??false,...(input.seed===undefined?{}:{seed:input.seed}),assets:input.assets??[]},warnings:c.warnings};
   if(jobs.length>=1000)throw new AssetValidationError('LOCAL_JOB_LIMIT');jobs.push(job);await persist();return {job,plan:c};
  });},
  async getJob(id){if(!validId.test(String(id)))throw new AssetValidationError('JOB_NOT_FOUND');const j=jobs.find(x=>x.id===id);if(!j)throw new AssetValidationError('JOB_NOT_FOUND');return structuredClone(j);},

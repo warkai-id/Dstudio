@@ -95,6 +95,9 @@ export function parseStagingEnv(env=process.env){
  }
 
  const payloadShape=resolveVideoPayloadShape({payloadShape:env.DRAMASAKU_PAYLOAD_SHAPE});
+ const uiV14Enabled=env.DRAMASAKU_UI_V14==='1';
+ const multiUserEnabled=env.DRAMASAKU_MULTI_USER==='1';
+ const teamGalleryEnabled=env.DRAMASAKU_TEAM_GALLERY==='1';
 
  return {
   host,
@@ -109,6 +112,9 @@ export function parseStagingEnv(env=process.env){
   channelMediaHosts:{hubmodel:hosts,'888api':api888Hosts},
   initialTeamPassword:env.DRAMASAKU_INITIAL_TEAM_PASSWORD??'',
   payloadShape,
+  uiV14Enabled,
+  multiUserEnabled,
+  teamGalleryEnabled,
   staging888Paid,
   stagingImagePaid:env.STUDIO_OFFLINE==='0'&&env.DRAMASAKU_STAGING_IMAGE_PAID==='1'&&
    Boolean(env.DRAMASAKU_STAGING_888API_ORIGIN)&&env.DRAMASAKU_STAGING_888API_ORIGIN===publicOrigin&&
@@ -207,6 +213,9 @@ export async function startStagingConsole({env=process.env,keyTestFetchImpl}={})
    publicOrigin:config.publicOrigin,
    referenceMediaOrigin:config.referenceMediaOrigin,
    channelMediaHosts:config.channelMediaHosts,
+   uiV14Enabled:config.uiV14Enabled,
+   multiUserEnabled:config.multiUserEnabled,
+   teamGalleryEnabled:config.teamGalleryEnabled,
    ...(keyTestFetchImpl?{keyTestFetchImpl}:{}),
   });
   await app.listen();

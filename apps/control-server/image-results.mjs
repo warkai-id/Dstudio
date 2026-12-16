@@ -18,7 +18,7 @@ export function createImageResults({root,saveAsset,settle,loadMedia,onRecoveryIs
   await writeFile(tmp,JSON.stringify(record),{mode:0o600,flag:'wx'});await rename(tmp,path(record.id));
  }
  async function get(id){const record=JSON.parse(await readFile(path(id),'utf8'));if(record.id!==id)throw failure('IMAGE_RESULT_CORRUPT');return record;}
- const publicJob=r=>({id:r.id,projectId:r.projectId,state:r.state,assetId:r.assetId||null,errorCode:r.errorCode||null,updatedAt:r.updatedAt,...(r.model?{model:r.model}:{}),...(r.autoClosedAt?{autoClosedAt:r.autoClosedAt}:{}),...(r.submitDiagnostics?{submitDiagnostics:r.submitDiagnostics}:{})});
+ const publicJob=r=>({id:r.id,projectId:r.projectId,...(r.ownerId?{ownerId:r.ownerId}:{}),state:r.state,assetId:r.assetId||null,errorCode:r.errorCode||null,updatedAt:r.updatedAt,...(r.model?{model:r.model}:{}),...(r.autoClosedAt?{autoClosedAt:r.autoClosedAt}:{}),...(r.submitDiagnostics?{submitDiagnostics:r.submitDiagnostics}:{})});
  async function recover(record){
   if(record.state!=='result_received')return publicJob(record);
   let stage='media';
@@ -34,7 +34,7 @@ export function createImageResults({root,saveAsset,settle,loadMedia,onRecoveryIs
    stage='ledger';
    await settle(record);
    stage='asset';
-   const asset=await saveAsset(bytes,name,{projectId:record.projectId,generatedJobId:record.id,generationDetail:record.generationDetail??null});
+   const asset=await saveAsset(bytes,name,{projectId:record.projectId,ownerId:record.ownerId||null,generatedJobId:record.id,generationDetail:record.generationDetail??null});
    const next={...record,state:'ready',assetId:asset.id,errorCode:null,updatedAt:new Date().toISOString()};delete next.bytes;delete next.receipt;delete next.generationDetail;
    stage='journal';
    delete next.recoveryIssue;
@@ -51,6 +51,7 @@ export function createImageResults({root,saveAsset,settle,loadMedia,onRecoveryIs
   }
  }
  return {
+  getJob:id=>serial(async()=>{try{return publicJob(await get(id));}catch{return null;}}),
   begin:record=>serial(()=>{const at=new Date().toISOString();return put({...record,state:'submitting',submittedAt:at,updatedAt:at});}),
   receive:(id,receipt,submitDiagnostics=null)=>serial(async()=>{
    const record=await get(id);
@@ -124,12 +125,13 @@ export function createImageResults({root,saveAsset,settle,loadMedia,onRecoveryIs
    await mkdir(root,{recursive:true,mode:0o700});const jobs=[];
    for(const name of await readdir(root)){if(!/^[a-f0-9]{24}\.json$/.test(name))continue;jobs.push(publicJob(await get(name.slice(0,24))));}return jobs;
   }),
-  recoverAll:({startup=false,skipRemote=false,projectId,now=Date.now()}={})=>serial(async()=>{
+  recoverAll:({startup=false,skipRemote=false,projectId,ownerId=null,now=Date.now()}={})=>serial(async()=>{
    await mkdir(root,{recursive:true,mode:0o700});const jobs=[];
    for(const name of await readdir(root)){
     if(!/^[a-f0-9]{24}\.json$/.test(name))continue;
     const record=await get(name.slice(0,24));
     if(projectId!==undefined&&record.projectId&&record.projectId!==projectId)continue;
+    if(ownerId!==null&&(record.ownerId||'legacy-admin')!==ownerId)continue;
     if(startup&&record.state==='submitting'){record.state='submission_unknown';record.errorCode='IMAGE_SUBMISSION_UNKNOWN';await put(record);}
     const since=Date.parse(record.submittedAt||record.updatedAt||'');
     if(record.state==='submission_unknown'&&!record.autoClosedAt&&Number.isFinite(since)&&since<=now-STALE_UNCONFIRMED_MS){

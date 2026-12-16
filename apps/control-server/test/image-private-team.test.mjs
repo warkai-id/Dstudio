@@ -77,7 +77,10 @@ test('team image: verified catalog, exact official tariff, consent, reserve, one
  assert.equal(overflow.data.error,'IMAGE_PROMPT_TOO_LONG');
  assert.equal(posts,1);
  const tier=await req('/api/images/quote',longInput);
- assert.deepEqual(tier.data,{cny:'0.031',idr:85,budgetSufficient:true});
+ assert.deepEqual({cny:tier.data.cny,idr:tier.data.idr,budgetSufficient:tier.data.budgetSufficient},{cny:'0.031',idr:85,budgetSufficient:true});
+ assert.match(tier.data.quoteId,/^[a-f0-9]{24}$/);
+ assert.match(tier.data.requestHash,/^[a-f0-9]{64}$/);
+ assert.ok(tier.data.rateVersion&&tier.data.expiresAt);
  const second=await req('/api/images/generate',{...body,expectedPriceCny:tier.data.cny,expectedPriceIdr:tier.data.idr,input:longInput});
  assert.equal(second.code,202,JSON.stringify(second.data));
  for(let i=0;i<25;i++){job=(await req('/api/images/jobs')).data.jobs.find(j=>j.id===second.data.jobId);if(job?.state==='ready')break;await delay(20);}

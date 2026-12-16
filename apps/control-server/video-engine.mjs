@@ -84,7 +84,7 @@ async function channelCatalog(key,fresh=false){
   if(!archiveVideo||j.assetId)return;
   try{
    const path=join(folder,'mp4',j.mediaSha256+'.mp4');
-   const asset=await archiveVideo(path,j.id,j.projectId??null,j.generationDetail??null);
+   const asset=await archiveVideo(path,j.id,j.projectId??null,j.generationDetail??null,j.ownerId??null);
    j.assetId=asset.id;j.assetError=null;delete j.generationDetail;
   }catch(e){j.assetError=e.code==='LOCAL_STORAGE_QUOTA'?e.code:'VIDEO_ASSET_SAVE_FAILED';}
   await save();
