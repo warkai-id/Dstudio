@@ -189,9 +189,16 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
   'seedance-2.5 · 720P · 澜驰B(¥7.5)':{cny:7.5,perSecond:false,note:'Katalog live: flat ¥7,5/request · 30 dtk ¥7,50 ≈ Rp20.565 (di bawah batas Rp50.000/klip; belum terbukti job live)'},
   ...(htPilotEnabled?{[HT_PILOT_MODEL]:{cny:0.30,perSecond:true,note:'HT 2.5 480p pilot terkendali: ¥0,30/dtk · 5 dtk ¥1,50'}}:{}),
  };
+ const boundedInt=(raw,fallback,min,max)=>{const n=Number(raw);return raw!==undefined&&raw!==''&&Number.isInteger(n)?Math.max(min,Math.min(max,n)):fallback;};
+ const maxOpenVideoJobs=boundedInt(process.env.DRAMASAKU_MAX_OPEN_VIDEO_JOBS,internalTeam?8:2,1,50);
+ const maxConcurrentVideoSubmits=boundedInt(process.env.DRAMASAKU_MAX_CONCURRENT_SUBMITS,paid888Configured?3:1,1,10);
+ const maxConcurrentVideoDownloads=boundedInt(process.env.DRAMASAKU_MAX_CONCURRENT_DOWNLOADS,internalTeam?3:1,1,10);
  const videoEngine=createVideoEngine({
   staging888Models:paid888Configured?staging888Models:null,
   staging888Budget:paid888Configured?()=>Math.max(0,Math.floor((teamBudget.providerSnapshot('888api').remainingMicros-imageHeld('888api'))/10000)):null,
+  maxOpenJobs:maxOpenVideoJobs,
+  maxConcurrentSubmits:maxConcurrentVideoSubmits,
+  maxConcurrentDownloads:maxConcurrentVideoDownloads,
   creditLedger:pilotConfigured?null:billing,teamPilot:pilotConfigured?pilotApi:null,allowHtPilot:htPilotEnabled&&pilotConfigured,priceVideo:({provider,model})=>{
   // Tarif per provider (Hubmodel vs 888API — terpisah penuh, tanpa fallback silang).
   if(provider==='hubmodel'){
@@ -1308,7 +1315,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
    pump:()=>managedVideo?videoEngine.pump():undefined,
    pendingIds:()=>videoEngine.pendingIds(),
    check:id=>videoEngine.check(id),
-  },{maxChecks:managedVideo?4:1});
+  },{maxChecks:managedVideo?Math.max(4,Math.min(12,maxOpenVideoJobs)):1});
   if(videoEnabled||readOnlyEnabled)resultPoll.start();
   server.once('close',()=>{
    clearTimeout(timer);resultPoll.stop();

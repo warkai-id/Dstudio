@@ -64,6 +64,7 @@
   const stagingOff=Boolean(status?.stagingPaidOff||providerBlock==='STAGING_PAID_DISABLED'||(!providerReasons&&is888&&providerBlock==='HUBMODEL_WALLET_UNVERIFIED'));
   const route=routes.find(r=>r.id===targetProvider)||null;
   const openCount=typeof status?.occupied==='number'?status.occupied:(status?.jobs||[]).filter(j=>OPEN.has(j.status)).length;
+  const maxOpen=Number.isInteger(status?.maxOpenJobs)&&status.maxOpenJobs>0?status.maxOpenJobs:2;
   const checks=[];
   const push=(id,state,reason,fix)=>checks.push({id,state,reason:reason||'',fix:fix||null});
   const fixView=(view)=>({view,label:txt('Perbaiki','Fix')});
@@ -101,14 +102,14 @@
   if(is888&&stagingOff)push('route','pending',txt('888API belum dapat menerima permintaan video.','888API can’t accept video requests yet.'),fixView('team-dashboard'));
   else if(!is888&&providerBlock==='HUBMODEL_WALLET_UNVERIFIED')push('route','pending',txt('Hubmodel · menunggu kontrak resmi.','Hubmodel · awaiting verified contract.'),fixView('team-dashboard'));
   else if(status?.teamPaidPilot){
-   if(openCount>=2&&!(is888&&status.serialVideoSubmit))push('route','fail',msg('VIDEO_ACCOUNT_FULL'),fixView('history'));
+   if(openCount>=maxOpen&&!(is888&&status.serialVideoSubmit))push('route','fail',msg('VIDEO_ACCOUNT_FULL'),fixView('history'));
    else if(!status.enabled&&!status.autoArmed)push('route','pending',is888?txt('888API · menunggu aktivasi pengiriman berbayar di server.','888API · waiting for paid dispatch activation on server.'):txt('Menunggu sakelar tes di Dashboard Admin.','Waiting for test switch in Dashboard Admin.'),fixView('team-dashboard'));
    else push('route','pass','');
   }
   else if(!control||!status)push('route','pending',txt('Memuat route…','Loading route…'));
   else if(!route||!route.enabled)push('route','fail',msg('VIDEO_ROUTE_DISABLED'),fixView('provider-credit'));
   else if(control.mode==='manual'&&control.manual&&control.manual!==targetProvider)push('route','fail',msg('VIDEO_ROUTE_DISABLED'),fixView('provider-credit'));
-  else if(openCount>=2)push('route','fail',msg('VIDEO_ACCOUNT_FULL'),fixView('history'));
+  else if(openCount>=maxOpen)push('route','fail',msg('VIDEO_ACCOUNT_FULL'),fixView('history'));
   else push('route','pass','');
   // 4. Input valid — prompt sesuai batas model, mode/lampiran cocok.
   //    previewError di sini adalah kode prepare() (cek 4/5 tabel server).

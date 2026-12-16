@@ -30,7 +30,10 @@ export function approvedVideoResultUrl(value,hosts=[]){
  if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||isIP(u.hostname)||u.hostname==='localhost'||u.hostname.endsWith('.local')||u.hostname.endsWith('.internal')||!known.includes(u.hostname.toLowerCase())||!/^\/[\w%/.,~+@!$&'()*;=:-]+$/i.test(u.pathname))throw bad('VIDEO_RESULT_HOST_NOT_APPROVED',409);
  return u;
 }
-export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,prepareDeliveryAssets=null,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl,priceVideo=null,downloadIdleTimeoutMs=30000,downloadTotalTimeoutMs=900000,teamPilot=null,allowHtPilot=false,staging888Models=null,staging888Budget=null,onJobReady=null}={}){
+export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,prepareDeliveryAssets=null,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl,priceVideo=null,downloadIdleTimeoutMs=30000,downloadTotalTimeoutMs=900000,teamPilot=null,allowHtPilot=false,staging888Models=null,staging888Budget=null,maxOpenJobs=2,maxConcurrentSubmits=1,maxConcurrentDownloads=1,onJobReady=null}={}){
+ const openJobLimit=Number.isInteger(maxOpenJobs)&&maxOpenJobs>=1?Math.min(50,maxOpenJobs):2;
+ const submitLimit=Number.isInteger(maxConcurrentSubmits)&&maxConcurrentSubmits>=1?Math.min(10,maxConcurrentSubmits):1;
+ const downloadLimit=Number.isInteger(maxConcurrentDownloads)&&maxConcurrentDownloads>=1?Math.min(10,maxConcurrentDownloads):1;
  if(typeof root!=='string'||!root||!keyPool||typeof fetchImpl!=='function')throw bad('VIDEO_ENGINE_CONFIG_INVALID');
  if(priceVideo!==null&&typeof priceVideo!=='function')throw bad('VIDEO_ENGINE_CONFIG_INVALID');
  const folder=resolve(root),index=join(folder,'video-jobs.json');let jobs=[],initialized=false,chain=Promise.resolve();
@@ -177,7 +180,7 @@ async function channelCatalog(key,fresh=false){
  }
  async function download(j,url){
   if(j.status==='ready')return pub(j);
-  if(closing||transfers.size)return pub(j);
+  if(closing||transfers.size>=downloadLimit)return pub(j);
   const transfer=new AbortController();transfers.set(j.id,transfer);
   try{
    const provider=providerOf(j);
@@ -540,21 +543,21 @@ async function channelCatalog(key,fresh=false){
      const stagingDispatchOnly=Boolean(staging888Models&&provider==='888api'&&j.teamBudgetMode);
      if(stagingDispatchOnly){
       const teamJobs=stagingJobs();
-      // Serialize POSTs, not renders. A timed-out POST remains reserved but is never sent again.
-      if(teamJobs.find(x=>x.status==='waiting')?.id!==id||teamJobs.some(x=>sending.has(x.id))||stagingDispatchBlock(j,teamJobs))return;
+      const activeSending=teamJobs.filter(x=>sending.has(x.id)).length;
+      if(teamJobs.find(x=>x.status==='waiting')?.id!==id||activeSending>=submitLimit||stagingDispatchBlock(j,teamJobs))return;
      }else if(jobs.filter(x=>providerOf(x)===provider&&usesSlot(x)).length>=route.limit)return;
      const send=await claim(j);if(!send)return;
      const work=send().finally(()=>outbound.delete(work));outbound.add(work);
-     if(stagingDispatchOnly)stagingDispatch=work;else active.push(work);
+     if(stagingDispatchOnly&&submitLimit===1)stagingDispatch=work;else active.push(work);
     });
     if(stagingDispatch)await stagingDispatch;
    }
    await Promise.all(active);
   },
   creditJob(id){const job=jobs.find(j=>j.id===id);return job?{id:job.id,released:job.released===true,state:sending.has(id)?'sending':job.status,taskId:job.providerTaskId}:null;},
-  pendingIds(){return jobs.filter(j=>!(transfers.size&&j.status==='download_pending')&&j.providerTaskId&&['submitted','queued','running','download_pending'].includes(j.status)&&Date.now()>=(j.retryAt??0)).map(j=>j.id);},
+  pendingIds(){return jobs.filter(j=>!(transfers.size>=downloadLimit&&j.status==='download_pending')&&j.providerTaskId&&['submitted','queued','running','download_pending'].includes(j.status)&&Date.now()>=(j.retryAt??0)).map(j=>j.id);},
   motionJobs(projectId){ready();return jobs.filter(j=>j.projectId===projectId&&['motion_camera','motion_reference'].includes(j.source)).slice(-30).reverse().map(pub);},
-  async list(owner=null){ready();const keys=await accounts();const [hubModels,api888Models]=await Promise.all([this.channelModelIds('hubmodel'),this.channelModelIds('888api')]);return {provider:'hubmodel',enabled,readOnlyEnabled,capabilityVerified,credentialVerified:keys.length>0,activationState:'manual',availableModels:[...new Set([...hubModels,...api888Models])],availableModelsByProvider:{hubmodel:hubModels,'888api':api888Models},candidateModels:await this.channelCandidateModels('hubmodel'),autoActivation:false,configured:keys.length>0,autoRetry:false,costEstimate:'provider_quote_required',modelCompatibility:'Hubmodel Seedance 2.5 & 888API (HappyWan-720p & Seedance 720p JM) · katalog live per provider, tanpa fallback silang',availableAccounts:keys.map(k=>({id:k.id,label:k.label,provider:k.provider})),managed,occupied:jobs.filter(j=>ownerOf(j)===(owner??'local-admin')&&openJob(j)&&!j.autoClosedAt).length,jobs:[...new Set([...jobs.filter(j=>(!owner||ownerOf(j)===owner)&&openJob(j)),...jobs.filter(j=>!owner||ownerOf(j)===owner).slice(-30)])].filter(j=>j.status!=='expired').sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(pub)};},
+  async list(owner=null){ready();const keys=await accounts();const [hubModels,api888Models]=await Promise.all([this.channelModelIds('hubmodel'),this.channelModelIds('888api')]);return {provider:'hubmodel',enabled,readOnlyEnabled,capabilityVerified,credentialVerified:keys.length>0,activationState:'manual',availableModels:[...new Set([...hubModels,...api888Models])],availableModelsByProvider:{hubmodel:hubModels,'888api':api888Models},candidateModels:await this.channelCandidateModels('hubmodel'),autoActivation:false,configured:keys.length>0,autoRetry:false,costEstimate:'provider_quote_required',modelCompatibility:'Hubmodel Seedance 2.5 & 888API (HappyWan-720p & Seedance 720p JM) · katalog live per provider, tanpa fallback silang',availableAccounts:keys.map(k=>({id:k.id,label:k.label,provider:k.provider})),managed,occupied:jobs.filter(j=>ownerOf(j)===(owner??'local-admin')&&openJob(j)&&!j.autoClosedAt).length,maxOpenJobs:openJobLimit,maxConcurrentSubmits:submitLimit,maxConcurrentDownloads:downloadLimit,jobs:[...new Set([...jobs.filter(j=>(!owner||ownerOf(j)===owner)&&openJob(j)),...jobs.filter(j=>!owner||ownerOf(j)===owner).slice(-30)])].filter(j=>j.status!=='expired').sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(pub)};},
   // Import a task already created on Hubmodel or 888API. Only GET status and GET media/content; no billable POST.
   async importTask({providerTaskId,keyId}={},projectId=null){ready();if(!readOnlyEnabled)throw bad('VIDEO_READ_ONLY_IMPORT_DISABLED',403);
    if(typeof providerTaskId!=='string'||!importedTaskId.test(providerTaskId))throw bad('VIDEO_TASK_ID_INVALID',422);
@@ -674,7 +677,7 @@ async function channelCatalog(key,fresh=false){
  const videoGate=createVideoGate({
   prepare:(input,opts)=>engine.prepare(input,resolveAsset,opts),
   keyPool,creditLedger,estimateFor,checkDispatch,
-  enabled,capabilityVerified,managed,teamPilot:!!teamPilot,
+  enabled,capabilityVerified,managed,teamPilot:!!teamPilot,maxOpenJobs:openJobLimit,
   control:()=>control,jobs:()=>jobs,
  });
  return engine;

@@ -47,7 +47,7 @@ const clipKeyFor=(ownerId,projectId,plan)=>createHash('sha256').update(JSON.stri
 //   control() — objek control live; jobs() — array job live.
 export function createVideoGate({
   prepare,keyPool,creditLedger=null,estimateFor,checkDispatch,
-  enabled,capabilityVerified,managed,control,jobs,teamPilot=false,
+  enabled,capabilityVerified,managed,control,jobs,teamPilot=false,maxOpenJobs=2,
 }={}){
   if(typeof prepare!=='function'||!keyPool||typeof estimateFor!=='function'
     ||typeof checkDispatch!=='function'||typeof control!=='function'
@@ -126,8 +126,8 @@ export function createVideoGate({
       const dup=live.find(j=>ownerOf(j)===ownerId&&j.projectId===projectId
         &&j.requestHash===plan.requestHash&&openJob(j));
       if(dup)return {ok:true,duplicate:dup};
-      // 18b. Slot akun (< 2 job terbuka).
-      if(live.filter(j=>ownerOf(j)===ownerId&&openJob(j)).length>=2)
+      // 18b. Slot akun (< maxOpenJobs job terbuka; default 2, staging tim 8).
+      if(live.filter(j=>ownerOf(j)===ownerId&&openJob(j)).length>=maxOpenJobs)
         throw bad('VIDEO_ACCOUNT_FULL',429);
       // 18c. Kredit route ≥ estimasi.
       if(!quote||route.credit<quote)throw bad('VIDEO_BUDGET_REQUIRED',409);
