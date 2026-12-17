@@ -247,6 +247,61 @@
   })[st] || st || '—';
  }
 
+ function friendlyError(code, fallback = '') {
+  const map = {
+   VIDEO_ACCOUNT_FULL: 'Slot antrean penuh. Tunggu tugas berjalan selesai.',
+   VIDEO_CLIP_BUDGET: 'Total komitmen biaya klip melebihi batas.',
+   VIDEO_POLL_UNAVAILABLE: 'Status sementara belum terbaca. Server akan mengecek ulang.',
+   VIDEO_BALANCE: 'Saldo layanan tidak mencukupi.',
+   VIDEO_REFERENCE_DURATION: 'Periksa durasi video atau audio referensi.',
+   VIDEO_CONTENT_POLICY: 'Konten belum dapat diproses. Tinjau prompt dan referensi.',
+   VIDEO_REFERENCE_UNAVAILABLE: 'Referensi belum dapat dibaca. Periksa lampiran.',
+   VIDEO_RESULT_HOST_NOT_APPROVED: 'Hasil tersedia; menunggu verifikasi host unduhan Admin.',
+   VIDEO_VIDEO_FETCH_FAILED: 'Pengunduhan MP4 tertunda; server mengambil ulang tugas yang sama.',
+   VIDEO_SUBMISSION_UNKNOWN: 'Status kirim belum pasti. Jangan kirim ulang.',
+   VIDEO_INVALID_PARAMETER: 'Parameter ditolak. Periksa pengaturan dan referensi.',
+   VIDEO_BUDGET_REQUIRED: 'Anggaran tersedia belum mencukupi.',
+   VIDEO_MODEL_NOT_AVAILABLE: 'Model belum aktif pada kunci saat ini.',
+   VIDEO_NO_ACTIVE_KEY: 'Kunci API aktif untuk model ini belum tersedia.',
+   VIDEO_TAG_UNBOUND: 'Ada tag referensi di prompt yang belum punya lampiran.',
+   VIDEO_QUOTE_CHANGED: 'Estimasi biaya berubah. Periksa ulang sebelum mengirim.',
+   PILOT_BUDGET_REQUIRED: 'Saldo alokasi tidak mencukupi. Tambahkan anggaran di Dashboard Admin.',
+   PILOT_PREVIOUS_RECEIPT_PENDING: 'Ada tugas sebelumnya yang menunggu pencocokan. Jangan kirim ulang.',
+   IMAGE_BUDGET_REQUIRED: 'Anggaran tidak mencukupi untuk gambar ini.',
+   IMAGE_CHECK_PREVIOUS_JOB: 'Ada tugas gambar serupa yang masih diproses atau perlu diperiksa.',
+   IMAGE_MODEL_NOT_AVAILABLE: 'Model gambar tidak tersedia saat ini.',
+   IMAGE_PROVIDER_REJECTED: 'Permintaan gambar ditolak. Tinjau prompt atau referensi.',
+   IMAGE_SUBMISSION_UNKNOWN: 'Status kirim gambar belum pasti. Jangan kirim ulang.',
+   QUOTE_EXPIRED: 'Konfirmasi harga sudah kedaluwarsa. Klik ulang untuk hitung harga baru.',
+   QUOTE_MISMATCH: 'Parameter berubah sejak cek harga. Tinjau ulang sebelum mengirim.',
+   RATE_CHANGED: 'Tarif berubah. Tinjau ulang harga terbaru.',
+   DUPLICATE_IDEMPOTENCY_CONFLICT: 'Permintaan duplikat terdeteksi. Gunakan sesi baru bila ingin kirim ulang.',
+  };
+  return (code && map[code]) || fallback || code || 'Permintaan tidak dapat diproses.';
+ }
+
+ function progressTextFor(item) {
+  const st = item?.status;
+  if (st === 'waiting') return item.position ? 'Antrean #' + item.position : 'Dalam antrean…';
+  if (st === 'sending' || st === 'submitting') return 'Mengirim ke server…';
+  if (st === 'submitted' || st === 'queued') return 'Diterima · menunggu proses…';
+  if (st === 'running') {
+   return Number.isFinite(item.progress) && item.progress > 0
+    ? 'Memproses ' + Math.round(item.progress) + '%'
+    : 'Memproses…';
+  }
+  if (st === 'download_pending') {
+   if (item.downloadBytes > 0 && item.downloadTotalBytes > 0) {
+    const pct = Math.min(99, Math.round((item.downloadBytes / item.downloadTotalBytes) * 100));
+    return 'Mengunduh MP4 ' + pct + '%';
+   }
+   if (item.downloadBytes > 0) return 'Mengunduh MP4 · ' + (item.downloadBytes / A.MiB).toFixed(1) + ' MB';
+   return 'Render selesai · mengunduh MP4…';
+  }
+  if (st === 'result_received') return 'Menyimpan hasil…';
+  return statusLabel(st);
+ }
+
  function isJobPending(st) {
   return ['waiting', 'sending', 'submitted', 'queued', 'running', 'download_pending', 'submitting', 'result_received'].includes(st);
  }
@@ -327,6 +382,21 @@
   schedulePolling();
  }
 
+ function syncLiveIndicators() {
+  const authed = Boolean(state.session?.authenticated);
+  if (!authed) return;
+  const spec = currentSpec();
+  const availIdr = availableBudgetIdrFor(spec, isV());
+  const walletBtn = $('#top .wallet');
+  if (walletBtn && availIdr !== null) {
+   walletBtn.innerHTML = `${ico('wallet')}${esc(rp(availIdr))}`;
+  }
+  const slotEl = $('#slotCounter');
+  if (slotEl && state.videoStatus.maxOpenJobs) {
+   slotEl.textContent = `Slot aktif: ${state.videoStatus.occupied ?? 0}/${state.videoStatus.maxOpenJobs}`;
+  }
+ }
+
  function schedulePolling() {
   clearTimeout(pollTimer);
   if (!state.session?.authenticated) return;
@@ -336,6 +406,7 @@
   pollTimer = setTimeout(async () => {
    try {
     await refreshCoreData({ includeAdmin: state.page === 'admin' });
+    syncLiveIndicators();
     if (['studio', 'history', 'assets', 'admin'].includes(state.page) && !dlg.open) {
      if (state.page === 'studio') renderLibrary();
      else paint();
@@ -449,7 +520,7 @@
   const estIdr = localEstimateIdr(d, v);
   const formatText = v ? ((spec?.resolutions || ['720p'])[0] || '720p') : (A.defaultSizeForImage(spec, d.ratio, d.size) || '—').replace('x', '×');
   const concBadge = v && state.videoStatus.maxOpenJobs
-   ? `<small>Slot aktif: ${state.videoStatus.occupied ?? 0}/${state.videoStatus.maxOpenJobs}</small>`
+   ? `<small id="slotCounter">Slot aktif: ${state.videoStatus.occupied ?? 0}/${state.videoStatus.maxOpenJobs}</small>`
    : '';
 
   main.innerHTML = `<div class="workspace"><section class="hero"><h1>${esc(tr('heroA'))} <em>${esc(tr('heroB'))}</em></h1>
@@ -501,6 +572,12 @@
    model: j.model,
    status: j.status,
    stageLabel: j.stageLabel,
+   progress: j.progress ?? null,
+   position: j.position ?? null,
+   downloadActive: Boolean(j.downloadActive),
+   downloadBytes: j.downloadBytes ?? 0,
+   downloadTotalBytes: j.downloadTotalBytes ?? null,
+   assetError: j.assetError || null,
    assetId: j.assetId,
    mediaUrl: j.status === 'ready' ? A.videoJobMediaUrl(j.id) : null,
    downloadUrl: j.status === 'ready' ? A.videoJobMediaUrl(j.id, true) : null,
@@ -509,6 +586,7 @@
    createdAt: j.createdAt,
    updatedAt: j.updatedAt,
    expiresAt: j.expiresAt,
+   raw: j,
   }));
   const activeAssets = new Set((state.assets || []).map((a) => a.id));
   const iJobs = (state.imageJobs || []).map((j) => ({
@@ -523,6 +601,7 @@
    errorCode: j.errorCode,
    createdAt: j.updatedAt,
    updatedAt: j.updatedAt,
+   raw: j,
   }));
   return [...vJobs, ...iJobs].sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
  }
@@ -579,12 +658,12 @@
    <button data-act="${esc(actKey)}" class="poster" aria-label="Buka ${esc(a.name)}">
     ${pictureFor(a)}
     <span class="mediaBadge">${ico(kIcon(a.kind), 14)}${esc(names[a.kind] || a.kind)}</span>
-    ${pending ? `<div class="loading">${esc(statusLabel(a.status))}…</div>` : a.kind === 'video' && a.mediaUrl ? `<i class="play">${ico('play', 20)}</i>${a.durationSeconds ? `<time>${Math.round(a.durationSeconds)} dtk</time>` : ''}` : ''}
+    ${pending ? `<div class="loading"><div class="loadingBox"><i class="spinner" aria-hidden="true"></i><span>${esc(progressTextFor(a))}</span></div></div>` : a.kind === 'video' && a.mediaUrl ? `<i class="play">${ico('play', 20)}</i>${a.durationSeconds ? `<time>${Math.round(a.durationSeconds)} dtk</time>` : ''}` : ''}
    </button>
    <div class="caption">
     <button class="cardLabel" data-act="${esc(actKey)}">
      <strong>${esc(a.name)}</strong>
-     <small>${esc(statusLabel(a.status))}${exp && state.page === 'assets' ? ' · Berakhir ' + esc(exp) : ''}</small>
+     <small>${esc(pending ? progressTextFor(a) : statusLabel(a.status))}${exp && state.page === 'assets' ? ' · Berakhir ' + esc(exp) : ''}</small>
     </button>
     ${btn(actKey, 'ellipsis', '', 'mini', 'Detail ' + a.name)}
    </div>
@@ -774,9 +853,10 @@
      ${row('Biaya server', rp(amountIdr))}
      ${row('Berlaku hingga', expiresText)}
      <pre>${esc(input.prompt)}</pre>
+     <p class="submitHint" id="submitHint" hidden>Sedang mengirim ke server, mohon tunggu dan jangan tutup halaman…</p>
      ${foot('confirmSubmit', 'Konfirmasi & Generate')}`);
   } catch (e) {
-   toast('Gagal cek harga: ' + (e.code || e.message));
+   toast('Gagal cek harga: ' + friendlyError(e.code, e.message));
   } finally {
    state.busy = false;
    updateForm();
@@ -787,7 +867,14 @@
   if (!state.activeQuote || state.busy) return;
   const q = state.activeQuote;
   const submitBtn = $('[data-act="confirmSubmit"]');
-  if (submitBtn) submitBtn.disabled = true;
+  const closeBtns = [...dlg.querySelectorAll('[data-act="close"]')];
+  const hintEl = $('#submitHint');
+  if (submitBtn) {
+   submitBtn.disabled = true;
+   submitBtn.innerHTML = '<i class="spinner" aria-hidden="true"></i> Mengirim ke server…';
+  }
+  closeBtns.forEach((b) => { b.disabled = true; });
+  if (hintEl) hintEl.hidden = false;
   state.busy = true;
   try {
    if (q.isVideo) {
@@ -807,15 +894,20 @@
     });
    }
    state.activeQuote = null;
+   state.busy = false;
    close();
    await refreshCoreData({ includeAdmin: false });
    paint();
-   toast(q.isVideo ? 'Tugas video masuk antrean server.' : 'Tugas gambar dikirim ke server.');
+   toast(q.isVideo ? 'Tugas video masuk antrean server.' : 'Tugas gambar masuk proses server.');
   } catch (e) {
-   toast('Pengiriman ditolak: ' + (e.code || e.message));
-   if (submitBtn) submitBtn.disabled = false;
-  } finally {
    state.busy = false;
+   toast('Pengiriman ditolak: ' + friendlyError(e.code, e.message));
+   if (submitBtn) {
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Konfirmasi & Generate';
+   }
+   closeBtns.forEach((b) => { b.disabled = false; });
+   if (hintEl) hintEl.hidden = true;
   }
  }
 
@@ -842,17 +934,29 @@
  function showJobDetail(kindArg, id) {
   const job = buildCombinedJobs().find((j) => j.kind === kindArg && j.id === id);
   if (!job) return;
+  const pending = isJobPending(job.status);
+  const canCheckVideo = job.kind === 'video' && ['submitted', 'queued', 'running', 'download_pending'].includes(job.status);
+  const canAttachVideo = job.kind === 'video' && job.status === 'ready' && !job.assetId;
+  const adminExtra = isAdmin() && adminModule?.renderJobAdminRows ? adminModule.renderJobAdminRows(job.raw) : '';
   const media = job.mediaUrl
    ? (job.kind === 'video' ? `<video controls preload="metadata" src="${esc(job.mediaUrl)}"></video>` : `<img src="${esc(job.mediaUrl)}" alt="${esc(job.name)}">`)
-   : `<div class="posterFallback">${esc(statusLabel(job.status))}</div>`;
+   : pending
+    ? `<div class="posterFallback"><div class="loadingBox"><i class="spinner" aria-hidden="true"></i><span>${esc(progressTextFor(job))}</span></div></div>`
+    : `<div class="posterFallback">${esc(statusLabel(job.status))}</div>`;
   modal('Detail Tugas', `<div class="detail">
    <div><div class="stage">${media}</div>${job.downloadUrl ? `<a class="secondary" href="${esc(job.downloadUrl)}" download>${ico('download')} Unduh hasil</a>` : ''}</div>
-   <div><h3>${esc(job.name)}</h3>${pill(statusLabel(job.status), job.status === 'ready' ? 'green' : ['submission_unknown', 'failed'].includes(job.status) ? 'amber' : '')}
+   <div><h3>${esc(job.name)}</h3>${pill(pending ? progressTextFor(job) : statusLabel(job.status), job.status === 'ready' ? 'green' : ['submission_unknown', 'failed'].includes(job.status) ? 'amber' : '')}
     ${row('ID Tugas', job.id)}
     ${row('Model', job.model || '—')}
-    ${job.errorCode ? row('Kode', job.errorCode) : ''}
+    ${pending ? row('Progres', progressTextFor(job)) : ''}
+    ${job.errorCode ? row('Keterangan', friendlyError(job.errorCode)) : ''}
+    ${adminExtra}
     ${job.status === 'submission_unknown' ? '<p class="warn">Status kirim belum pasti. Jangan kirim ulang.</p>' : ''}
-    ${job.assetId ? `<div class="wrap">${btn('useAsset:' + job.assetId, 'plus', 'Jadikan referensi', 'primary')}</div>` : ''}
+    <div class="wrap">
+     ${canCheckVideo ? btn('checkJob:' + job.id, 'history', 'Cek status sekarang', 'secondary') : ''}
+     ${canAttachVideo ? btn('attachJob:' + job.id, 'folder-open', 'Simpan ke Aset', 'secondary') : ''}
+     ${job.assetId ? btn('useAsset:' + job.assetId, 'plus', 'Jadikan referensi', 'primary') : ''}
+    </div>
    </div></div>`, true);
  }
 
@@ -905,7 +1009,30 @@
   if (isAdmin() && adminModule && await adminModule.handleAdminAction(action, arg, main)) return;
 
   switch (action) {
-   case 'close': close(); return;
+   case 'close': if (!state.busy) close(); return;
+   case 'checkJob': {
+    try {
+     await A.checkVideoJob(arg);
+     await refreshCoreData({ includeAdmin: isAdmin() });
+     syncLiveIndicators();
+     showJobDetail('video', arg);
+     toast('Status tugas diperbarui.');
+    } catch (e) {
+     toast('Gagal cek status: ' + friendlyError(e.code, e.message));
+    }
+    return;
+   }
+   case 'attachJob': {
+    try {
+     await A.attachVideoJob(arg);
+     await refreshCoreData({ includeAdmin: isAdmin() });
+     showJobDetail('video', arg);
+     toast('Hasil disimpan ke Aset.');
+    } catch (e) {
+     toast('Gagal simpan ke Aset: ' + friendlyError(e.code, e.message));
+    }
+    return;
+   }
    case 'copyPrompt': await copyStructuredPrompt(); return;
    case 'loginTab': state.loginTab = arg; renderLoginScreen(); return;
    case 'eye': {

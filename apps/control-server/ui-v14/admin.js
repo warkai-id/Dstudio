@@ -412,6 +412,17 @@
    return false;
   }
 
-  return { loadAdminData, renderDashboard, handleAdminAction, handleAdminSubmit };
+  function renderJobAdminRows(rawJob) {
+   if (!rawJob) return '';
+   const d = rawJob.submitDiagnostics;
+   const diag = d
+    ? [d.outcome, d.durationMs ? d.durationMs + ' ms' : '', d.httpStatus ? 'HTTP ' + d.httpStatus : ''].filter(Boolean).join(' · ')
+    : '';
+   return (rawJob.providerTaskId ? row('ID Task Provider', rawJob.providerTaskId) : '')
+    + (rawJob.feedback ? row('Catatan', rawJob.feedback) : '')
+    + (diag ? row('Diagnostik Kirim', diag) : '');
+  }
+
+  return { loadAdminData, renderDashboard, handleAdminAction, handleAdminSubmit, renderJobAdminRows };
  };
 })();

@@ -289,6 +289,7 @@
    },
   }),
   checkVideoJob: (id) => request('/api/video/jobs/' + id + '/check', { method: 'POST', json: {} }),
+  attachVideoJob: (id) => request('/api/video/jobs/' + id + '/attach', { method: 'POST', json: {} }),
   videoJobMediaUrl: (id, download = false) => '/api/video/jobs/' + id + '/media' + (download ? '?download=1' : ''),
 
   getImageStatus: () => request('/api/image/status'),
