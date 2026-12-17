@@ -263,8 +263,14 @@ test('Stage-1 4 Pillars E2E (Multi-User RBAC, Provider Privacy, Dynamic Pricing/
  let base = `http://127.0.0.1:${port1}`;
 
  try {
-  // Verify DRAMASAKU_UI_V14=1 mounts UI V1.4 on / and legacy UI on /legacy
+  // Verify DRAMASAKU_UI_V14=1 mounts UI V1.4 on /, redirects /v14 -> / (single canonical URL), and keeps /legacy
   assert.match(await (await fetch(base + '/')).text(), /\/v14\/app\.js/);
+  const v14Redir = await fetch(base + '/v14', { redirect: 'manual' });
+  assert.equal(v14Redir.status, 302);
+  assert.equal(v14Redir.headers.get('location'), '/');
+  const v14SlashRedir = await fetch(base + '/v14/', { redirect: 'manual' });
+  assert.equal(v14SlashRedir.status, 302);
+  assert.equal(v14SlashRedir.headers.get('location'), '/');
   assert.match(await (await fetch(base + '/legacy')).text(), /Unified Production Workspace/);
 
   // Admin setup: add 888API key, allocate budget, upload private image profile (with seedream-5.5-pixel dynamic tariff), create User A & User B

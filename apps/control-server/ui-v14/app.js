@@ -951,7 +951,6 @@
     modal('Akun Aktif',
      row('Peran', isAdmin() ? 'Admin Tim' : 'User')
      + row('Identitas', state.session?.displayName || state.session?.username || 'Admin')
-     + (isAdmin() ? '<div class="wrap"><a class="secondary" href="/legacy">Buka UI Lama (/legacy)</a></div>' : '')
      + `<div class="foot">${btn('close', '', 'Tutup', 'secondary')}${btn('logout', '', tr('logout'), 'primary')}</div>`);
     return;
    case 'logout':
