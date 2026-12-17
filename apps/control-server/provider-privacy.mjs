@@ -55,10 +55,14 @@ export function sanitizeVideoCatalogForUser(catalog, core) {
    maxReferenceClipSeconds: m.maxReferenceClipSeconds ?? null,
    maxReferenceVideoTotalSeconds: m.maxReferenceVideoTotalSeconds ?? null,
    maxReferenceAudioTotalSeconds: m.maxReferenceAudioTotalSeconds ?? null,
+   maxReferenceMediaCombinedSeconds: m.maxReferenceMediaCombinedSeconds ?? null,
+   audioRequiresImage: Boolean(m.audioRequiresImage),
+   minDurationWithMediaOrManyImages: m.minDurationWithMediaOrManyImages ?? null,
    referenceAudioFormats: m.referenceAudioFormats ?? ['audio/mpeg'],
    promptMaxChars: m.promptMaxChars ?? 15000,
    ...(m.estimatePerSecondIdr != null ? { estimatePerSecondIdr: m.estimatePerSecondIdr } : {}),
    ...(m.estimatePerSecondIdrExact != null ? { estimatePerSecondIdrExact: m.estimatePerSecondIdrExact } : {}),
+   ...(m.estimateFlatIdr != null ? { estimateFlatIdr: m.estimateFlatIdr } : {}),
    includesReferenceVideoDurationInCost: m.id === 'HappyWan-720p',
   };
  });

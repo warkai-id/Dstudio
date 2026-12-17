@@ -26,6 +26,8 @@ export const STUDIO_VIDEO_MAX_BYTES=10000000;
 export const STUDIO_AUDIO_MAX_SECONDS=30;
 export const HAPPYWAN_888API_MODEL='HappyWan-720p';
 export const SEEDANCE_JM_888API_MODEL='seedance2.5-720p-jm';
+export const C3_SEEDANCE_FULL_888API_MODEL='C3-seedance25-720-full';
+export const SEEDANCE_MAX_888API_MODEL='seedance2.5-720-max';
 export const HAPPYWAN_888API_MIN_CLIP_SECONDS=2;
 export const HAPPYWAN_888API_MAX_CLIP_SECONDS=45;
 export const HAPPYWAN_888API_MAX_VIDEO_TOTAL_SECONDS=45;
@@ -42,6 +44,14 @@ const API888_REF_RULES=Object.freeze({
  [SEEDANCE_JM_888API_MODEL]:Object.freeze({
   minClip:2,maxClip:30,maxVideoTotal:30,maxAudioTotal:30,maxTotalItems:30,
   maxImageBytes:29_999_999,maxVideoBytes:200_000_000,maxAudioBytes:15_000_000,
+ }),
+ [C3_SEEDANCE_FULL_888API_MODEL]:Object.freeze({
+  minClip:2,maxClip:30,maxVideoTotal:30,maxAudioTotal:30,maxCombinedMediaTotal:30,maxTotalItems:50,
+  maxImageBytes:30*1024*1024,maxVideoBytes:200*1024*1024,maxAudioBytes:15*1024*1024,
+ }),
+ [SEEDANCE_MAX_888API_MODEL]:Object.freeze({
+  minClip:2,maxClip:15,maxAudioClip:30,maxVideoTotal:15,maxAudioTotal:30,maxCombinedMediaTotal:30,maxTotalItems:30,
+  maxImageBytes:30*1024*1024,maxVideoBytes:200*1024*1024,maxAudioBytes:15*1024*1024,
  }),
 });
 
@@ -87,12 +97,13 @@ export function validateStudioVideoReferences(input,resolveAsset){
    }else if(asset.kind==='audio'){
     if(!Number.isFinite(asset.durationSeconds)||asset.durationSeconds<=0)fail('STUDIO_AUDIO_METADATA_REQUIRED');
     if(Number.isSafeInteger(asset.bytes)&&asset.bytes>rule888.maxAudioBytes)fail('STUDIO_AUDIO_TOO_LARGE');
-    if(asset.durationSeconds<rule888.minClip||asset.durationSeconds>rule888.maxClip)fail('AUDIO_REF_CLIP_DURATION_OUT_OF_RANGE');
+    if(asset.durationSeconds<rule888.minClip||asset.durationSeconds>(rule888.maxAudioClip??rule888.maxClip))fail('AUDIO_REF_CLIP_DURATION_OUT_OF_RANGE');
     audioSeconds+=asset.durationSeconds;
    }
   }
   if(videoSeconds>rule888.maxVideoTotal)fail('STUDIO_VIDEO_TOTAL_DURATION');
   if(audioSeconds>rule888.maxAudioTotal)fail('STUDIO_AUDIO_TOTAL_DURATION');
+  if(rule888.maxCombinedMediaTotal&&(videoSeconds+audioSeconds)>rule888.maxCombinedMediaTotal)fail('STUDIO_VIDEO_TOTAL_DURATION');
   return {seconds:videoSeconds,maxSeconds:rule888.maxVideoTotal,audioSeconds,maxAudioSeconds:rule888.maxAudioTotal};
  }
  if(input?.model!=='dramasaku-seedance-2.5'&&!studioVideoModels.includes(input?.model))return null;

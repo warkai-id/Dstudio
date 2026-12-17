@@ -171,6 +171,12 @@
   if (isVideo && (count.videoSec > maxVidTotal || count.audioSec > maxAudTotal)) {
    return 'Total durasi ' + (count.videoSec > maxVidTotal ? 'video' : 'audio') + ' melebihi ' + (count.videoSec > maxVidTotal ? maxVidTotal : maxAudTotal) + ' detik.';
   }
+  if (isVideo && spec.maxReferenceMediaCombinedSeconds && (count.videoSec + count.audioSec) > spec.maxReferenceMediaCombinedSeconds) {
+   return 'Gabungan durasi video + audio referensi melebihi ' + spec.maxReferenceMediaCombinedSeconds + ' detik untuk model ini.';
+  }
+  if (isVideo && spec.audioRequiresImage && count.audio > 0 && count.image < 1) {
+   return 'Model ini mewajibkan minimal 1 gambar referensi bila memakai audio referensi.';
+  }
   return '';
  }
 

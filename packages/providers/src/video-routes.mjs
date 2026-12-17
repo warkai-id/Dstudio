@@ -30,6 +30,8 @@ export const HT25_OFFICIAL_CHAIN_ID = "HT-2.5（满血·官链）";
 export const HT25_OFFICIAL_CHAIN_LIVE_ID = "seedance-2.5-HT（满血·官链）";
 export const HAPPYWAN_888API_ID = "HappyWan-720p";
 export const SEEDANCE_JM_888API_ID = "seedance2.5-720p-jm";
+export const C3_SEEDANCE_FULL_888API_ID = "C3-seedance25-720-full";
+export const SEEDANCE_MAX_888API_ID = "seedance2.5-720-max";
 export const profiles = [
   // Batas prompt per exact model:
   // - seedance2.5-S（全参考）: TERVERIFIKASI 8.000 karakter (bukti tes Aragi:
@@ -137,6 +139,71 @@ export const profiles = [
     ratioOptions: ["16:9", "9:16", "1:1", "21:9", "4:3", "3:4"],
     referenceAudioFormats: ["audio/mpeg", "audio/wav", "audio/mp4", "audio/x-m4a"],
     note: "Dokumentasi resmi: ¥0,33/dtk · 720p · 4–30 detik · rasio 16:9/9:16/1:1/21:9/4:3/3:4 · maks 30 gambar/10 video/10 audio (maks 30 total item, klip video & audio min 2 dtk, total masing-masing maks 30 dtk). Batas prompt aplikasi 15.000 karakter (target lokal; belum limit resmi provider).",
+  },
+  // Model ketiga 888API: C3 Seedance 2.5 720p Full (ID persis C3-seedance25-720-full), tarif flat per request.
+  // Sumber: dokumentasi resmi https://888api.xin/docs#C3-seedance25-720-full & /pricing (¥5,30/request flat,
+  // 720p, 5–30 dtk, 7 rasio termasuk adaptive, maks 30 gambar / 10 video / 10 audio, maks 50 total item,
+  // gabungan durasi video+audio maks 30 dtk, prompt maks 45.000 karakter).
+  {
+    ...base,
+    id: C3_SEEDANCE_FULL_888API_ID,
+    label: "C3 Seedance 2.5 720p Full",
+    provider: "888api",
+    promptMaxChars: 45000,
+    promptLimitVerified: true,
+    promptLimitSource: "provider",
+    maxImages: 30,
+    maxVideos: 10,
+    maxAudios: 10,
+    maxTotalReferences: 50,
+    minDuration: 5,
+    maxDuration: 30,
+    minReferenceClipSeconds: 2,
+    maxReferenceClipSeconds: 30,
+    maxReferenceVideoTotalSeconds: 30,
+    maxReferenceAudioTotalSeconds: 30,
+    maxReferenceMediaCombinedSeconds: 30,
+    maxReferenceImageBytes: 30 * 1024 * 1024,
+    maxReferenceVideoBytes: 200 * 1024 * 1024,
+    maxReferenceAudioBytes: 15 * 1024 * 1024,
+    resolutions: ["720p"],
+    ratioOptions: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "adaptive"],
+    referenceAudioFormats: ["audio/mpeg", "audio/wav", "audio/mp4", "audio/x-m4a"],
+    note: "Dokumentasi resmi: flat ¥5,30/klip (≈ Rp14.533) · 720p · 5–30 detik · rasio 16:9/9:16/1:1/4:3/3:4/21:9/adaptive · maks 30 gambar/10 video/10 audio (maks 50 total item, gabungan video+audio maks 30 dtk) · prompt maks 45.000 karakter.",
+  },
+  // Model keempat 888API: Seedance 2.5 720p Max (ID persis seedance2.5-720-max), tarif flat per request.
+  // Sumber: dokumentasi resmi https://888api.xin/docs#seedance2.5-720-max & /pricing (¥4,60/klip flat,
+  // 720p, 4–30 dtk [min 5 dtk jika pakai video/audio/>9 gambar], 6 rasio, maks 30 gambar / 10 video / 10 audio,
+  // maks 30 total item, video ref maks total 15 dtk, audio ref maks total 30 dtk & wajib + gambar,
+  // gabungan video+audio maks 30 dtk, prompt maks 20.000 karakter).
+  {
+    ...base,
+    id: SEEDANCE_MAX_888API_ID,
+    label: "Seedance 2.5 720p Max",
+    provider: "888api",
+    promptMaxChars: 20000,
+    promptLimitVerified: true,
+    promptLimitSource: "provider",
+    maxImages: 30,
+    maxVideos: 10,
+    maxAudios: 10,
+    maxTotalReferences: 30,
+    minDuration: 4,
+    maxDuration: 30,
+    minReferenceClipSeconds: 2,
+    maxReferenceClipSeconds: 15,
+    maxReferenceVideoTotalSeconds: 15,
+    maxReferenceAudioTotalSeconds: 30,
+    maxReferenceMediaCombinedSeconds: 30,
+    audioRequiresImage: true,
+    minDurationWithMediaOrManyImages: 5,
+    maxReferenceImageBytes: 30 * 1024 * 1024,
+    maxReferenceVideoBytes: 200 * 1024 * 1024,
+    maxReferenceAudioBytes: 15 * 1024 * 1024,
+    resolutions: ["720p"],
+    ratioOptions: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
+    referenceAudioFormats: ["audio/mpeg", "audio/wav", "audio/mp4", "audio/x-m4a"],
+    note: "Dokumentasi resmi: flat ¥4,60/klip (≈ Rp12.613) · 720p · 4–30 detik (min 5 dtk jika pakai video/audio/>9 gambar) · rasio 16:9/9:16/1:1/4:3/3:4/21:9 · maks 30 gambar/10 video/10 audio (maks 30 total item, video ref maks 15 dtk, audio ref maks 30 dtk & wajib + gambar, gabungan maks 30 dtk) · prompt maks 20.000 karakter.",
   },
 ];
 
@@ -273,6 +340,14 @@ export function compileVideo(input, resolveAsset, options = {}) {
   )
     throw videoError("VIDEO_SETTINGS_UNSUPPORTED");
   if (
+    model.id === SEEDANCE_MAX_888API_ID &&
+    (counts.video > 0 || counts.audio > 0 || counts.image > 9) &&
+    input.duration < 5
+  )
+    throw videoError("VIDEO_SETTINGS_UNSUPPORTED");
+  if (model.audioRequiresImage && counts.audio > 0 && counts.image < 1)
+    throw videoError("VIDEO_AUDIO_REQUIRES_IMAGE");
+  if (
     counts.image > model.maxImages ||
     counts.video > model.maxVideos ||
     counts.audio > model.maxAudios ||
@@ -318,7 +393,7 @@ export function compileVideo(input, resolveAsset, options = {}) {
       ? {
           model: model.id,
           prompt,
-          seconds: input.duration,
+          ...(model.id === SEEDANCE_MAX_888API_ID ? { duration: input.duration } : { seconds: input.duration }),
           resolution: input.resolution,
           ratio: input.ratio,
         }
@@ -501,7 +576,7 @@ export function resolveSubmitTimeoutMs({ provider = "", model = "", env = proces
   }
   const globalEnv = parseBoundedTimeoutMs(src.DRAMASAKU_VIDEO_SUBMIT_TIMEOUT_MS);
   if (globalEnv !== null) return globalEnv;
-  return provider === "888api" && model === SEEDANCE_JM_888API_ID ? JM_SUBMIT_TIMEOUT_MS : SUBMIT_TIMEOUT_MS;
+  return provider === "888api" && (model === SEEDANCE_JM_888API_ID || model === C3_SEEDANCE_FULL_888API_ID || model === SEEDANCE_MAX_888API_ID) ? JM_SUBMIT_TIMEOUT_MS : SUBMIT_TIMEOUT_MS;
 }
 
 export function channelAdapter(provider, secret, fetchImpl, options = {}) {

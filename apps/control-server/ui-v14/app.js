@@ -141,6 +141,9 @@
    const sz = A.defaultSizeForImage(spec, d.ratio, d.size);
    return A.imagePriceIdrFor(spec, sz, (d.refs || []).length);
   }
+  if (Number.isFinite(spec.estimateFlatIdr)) {
+   return Math.round(spec.estimateFlatIdr);
+  }
   const perSec = Number.isFinite(spec.estimatePerSecondIdrExact) ? spec.estimatePerSecondIdrExact : spec.estimatePerSecondIdr;
   if (Number.isFinite(perSec)) {
    const extraRefSec = spec.includesReferenceVideoDurationInCost || /video referensi ikut dihitung/i.test(String(spec.shortInfo || ''))
@@ -178,10 +181,13 @@
   if (!isModelReady(spec, isVideo)) return 'Model belum aktif atau saldo tidak mencukupi. Pilih model lain. Draf tetap aman di editor.';
   if (!isVideo && !A.defaultSizeForImage(spec, d.ratio, d.size)) return 'Pilih ukuran yang tersedia untuk rasio ini.';
   if (isVideo && (d.duration < spec.minDuration || d.duration > spec.maxDuration)) return 'Durasi harus antara ' + spec.minDuration + '–' + spec.maxDuration + ' detik.';
+  const count = A.totals(d.refs);
+  if (isVideo && spec.minDurationWithMediaOrManyImages && (count.video > 0 || count.audio > 0 || count.image > 9) && d.duration < spec.minDurationWithMediaOrManyImages) {
+   return 'Durasi minimal ' + spec.minDurationWithMediaOrManyImages + ' detik saat memakai video/audio referensi atau lebih dari 9 gambar.';
+  }
   const maxChars = spec.promptMaxChars || (isVideo ? 15000 : 20000);
   if ([...txt].length > maxChars) return 'Prompt melebihi batas ' + maxChars.toLocaleString('id-ID') + ' karakter untuk model ini.';
   if (String(d.prompt || '').includes('[referensi terlepas]')) return 'Ganti penanda [referensi terlepas] sebelum melanjutkan.';
-  const count = A.totals(d.refs);
   if (txt.includes('@')) {
    const pattern = /@(image|audio|video)(\d+)\b/g;
    let tag;
@@ -280,6 +286,7 @@
    ASSET_TOO_LARGE: 'Ukuran file melebihi batas upload untuk model yang dipilih.',
    VIDEO_UPLOAD_DURATION_OUT_OF_RANGE: 'Durasi video melebihi atau kurang dari batas model yang dipilih.',
    VIDEO_REFERENCE_NOT_SUPPORTED_BY_MODEL: 'Model yang dipilih tidak mendukung lampiran video.',
+   VIDEO_AUDIO_REQUIRES_IMAGE: 'Model ini mewajibkan minimal 1 gambar referensi bila memakai audio referensi.',
   };
   return (code && map[code]) || fallback || code || 'Permintaan tidak dapat diproses.';
  }
@@ -713,7 +720,7 @@
     <div id="choices">${rows.map((m) => {
      const rdy = isModelReady(m, isV());
      const desc = isV()
-      ? `${(m.resolutions || ['720p']).join('/')} · ${m.minDuration}–${m.maxDuration} dtk · ${m.maxImages} gambar`
+      ? `${(m.resolutions || ['720p']).join('/')} · ${m.minDuration}–${m.maxDuration} dtk · ${m.maxImages} gambar${Number.isFinite(m.estimateFlatIdr) ? ' · flat ' + rp(m.estimateFlatIdr) + '/klip' : ''}`
       : `${m.maxReferences} ref · ${Object.keys(A.activeRatiosForImage(m)).length} rasio · mulai ${rp(A.imageMinPriceIdr(m))}`;
      return option('pickModel:' + m.id, modelDisplayName(m), (rdy ? '' : 'Belum aktif · ') + desc, m.id === doc().model, !rdy, 'aperture');
     }).join('')}</div><p id="noChoice" hidden>Model tidak ditemukan.</p>`);
