@@ -479,6 +479,9 @@
   if (item.kind === 'image' && item.mediaUrl) {
    return `<img loading="lazy" src="${esc(item.mediaUrl)}" alt="${esc(item.name || '')}">`;
   }
+  if (item.kind === 'video' && item.posterUrl) {
+   return `<img loading="lazy" data-poster-fallback="video" src="${esc(item.posterUrl)}" alt="${esc(item.name || '')}">`;
+  }
   return `<div class="posterFallback">${ico(kIcon(item.kind), 32)}</div>`;
  }
 
@@ -583,6 +586,7 @@
    assetError: j.assetError || null,
    assetId: j.assetId,
    mediaUrl: j.status === 'ready' ? A.videoJobMediaUrl(j.id) : null,
+   posterUrl: j.status === 'ready' ? A.videoJobPosterUrl(j.id) : null,
    downloadUrl: j.status === 'ready' ? A.videoJobMediaUrl(j.id, true) : null,
    durationSeconds: j.mediaDuration || null,
    errorCode: j.errorCode,
@@ -617,7 +621,7 @@
   }
   if (state.page === 'assets') {
    return (state.assets || [])
-    .map((a) => ({ id: a.id, kind: a.kind, name: a.name, status: 'ready', mediaUrl: A.assetMediaUrl(a.id), downloadUrl: A.assetMediaUrl(a.id, true), expiresAt: a.expiresAt, durationSeconds: a.durationSeconds }))
+    .map((a) => ({ id: a.id, kind: a.kind, name: a.name, status: 'ready', mediaUrl: A.assetMediaUrl(a.id), posterUrl: a.kind === 'video' ? A.assetPosterUrl(a.id) : null, downloadUrl: A.assetMediaUrl(a.id, true), expiresAt: a.expiresAt, durationSeconds: a.durationSeconds }))
     .filter((a) => (state.filter === 'all' || a.kind === state.filter) && (!state.q || a.name.toLowerCase().includes(state.q.toLowerCase())));
   }
   let list = buildCombinedJobs();
@@ -923,7 +927,9 @@
   const dl = A.assetMediaUrl(id, true);
   const media = asset.kind === 'image'
    ? `<img src="${esc(url)}" alt="${esc(asset.name)}">`
-   : `<${asset.kind} controls preload="metadata" src="${esc(url)}"></${asset.kind}>`;
+   : asset.kind === 'video'
+    ? `<video controls preload="metadata" poster="${esc(A.assetPosterUrl(id))}" src="${esc(url)}"></video>`
+    : `<${asset.kind} controls preload="metadata" src="${esc(url)}"></${asset.kind}>`;
   modal('Detail Aset', `<div class="detail">
    <div><div class="stage">${media}</div><a class="secondary" href="${esc(dl)}" download="${esc(asset.name)}">${ico('download')} Unduh berkas</a></div>
    <div><h3>${esc(asset.name)}</h3>${row('Jenis', asset.mime)}${row('Ukuran', (asset.bytes / A.MiB).toFixed(2) + ' MiB')}
@@ -942,7 +948,7 @@
   const canAttachVideo = job.kind === 'video' && job.status === 'ready' && !job.assetId;
   const adminExtra = isAdmin() && adminModule?.renderJobAdminRows ? adminModule.renderJobAdminRows(job.raw) : '';
   const media = job.mediaUrl
-   ? (job.kind === 'video' ? `<video controls preload="metadata" src="${esc(job.mediaUrl)}"></video>` : `<img src="${esc(job.mediaUrl)}" alt="${esc(job.name)}">`)
+   ? (job.kind === 'video' ? `<video controls preload="metadata" poster="${esc(job.posterUrl || '')}" src="${esc(job.mediaUrl)}"></video>` : `<img src="${esc(job.mediaUrl)}" alt="${esc(job.name)}">`)
    : pending
     ? `<div class="posterFallback"><div class="loadingBox"><i class="spinner" aria-hidden="true"></i><span>${esc(progressTextFor(job))}</span></div></div>`
     : `<div class="posterFallback">${esc(statusLabel(job.status))}</div>`;
@@ -1433,6 +1439,15 @@
  }
  window.addEventListener('pointerup', finishTileDrag);
  window.addEventListener('pointercancel', finishTileDrag);
+ document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement) || !img.dataset.posterFallback) return;
+  const kind = img.dataset.posterFallback;
+  const box = document.createElement('div');
+  box.className = 'posterFallback';
+  box.innerHTML = ico(kIcon(kind), 32);
+  img.replaceWith(box);
+ }, true);
 
  async function boot() {
   try {

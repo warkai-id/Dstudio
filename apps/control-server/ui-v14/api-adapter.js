@@ -291,6 +291,7 @@
   checkVideoJob: (id) => request('/api/video/jobs/' + id + '/check', { method: 'POST', json: {} }),
   attachVideoJob: (id) => request('/api/video/jobs/' + id + '/attach', { method: 'POST', json: {} }),
   videoJobMediaUrl: (id, download = false) => '/api/video/jobs/' + id + '/media' + (download ? '?download=1' : ''),
+  videoJobPosterUrl: (id) => '/api/video/jobs/' + id + '/media?poster=1',
 
   getImageStatus: () => request('/api/image/status'),
   quoteImage: (input) => request('/api/images/quote', { method: 'POST', json: input }),
@@ -308,6 +309,7 @@
 
   listAssets: () => request('/api/assets'),
   assetMediaUrl: (id, download = false) => '/api/assets/' + id + '/media' + (download ? '?download=1' : ''),
+  assetPosterUrl: (id) => '/api/assets/' + id + '/media?poster=1',
   deleteAsset: (id) => request('/api/assets/' + id, { method: 'DELETE' }),
   getAssetDetail: (id) => request('/api/assets/' + id + '/generation-detail'),
   uploadVideoAsset: async (blob, name, kind) => {

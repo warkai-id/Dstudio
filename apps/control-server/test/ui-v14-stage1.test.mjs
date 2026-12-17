@@ -8,6 +8,11 @@ import { randomBytes } from 'node:crypto';
 import { createLocalConsole } from '../server.mjs';
 import { openStudioCore } from '../studio-core.mjs';
 import { createSeedanceLocalStore } from '../../../packages/media/src/seedance-local-store.mjs';
+import { createVideoPosterCache } from '../video-poster.mjs';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 
 const VALID_PNG = Buffer.from(
  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -555,6 +560,67 @@ test('Public model registry aliases remain stable regardless of catalog order', 
   assert.equal(a2.publicId, b1.publicId);
  } finally {
   core.close();
+  await rm(dir, { recursive: true, force: true });
+ }
+});
+
+test('Video poster cache extracts valid JPEG thumbnail via ffmpeg and serves cached ?poster=1 over HTTP', async () => {
+ const dir = await mkdtemp(join(tmpdir(), 'ds-v14-poster-'));
+ const sampleMp4 = join(dir, 'sample.mp4');
+ try {
+  await execFileAsync('ffmpeg', [
+   '-v', 'error', '-nostdin', '-y',
+   '-f', 'lavfi', '-i', 'color=c=crimson:s=320x180:d=0.3',
+   '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', sampleMp4,
+  ]);
+  const cache = createVideoPosterCache({ cacheDir: join(dir, 'poster-cache') });
+  const first = await cache.getPoster(sampleMp4, 'asset-sample-001');
+  assert.ok(first && first.size > 200);
+  assert.equal(first.cached, false);
+  const jpgBytes = await readFile(first.path);
+  assert.equal(jpgBytes[0], 0xff);
+  assert.equal(jpgBytes[1], 0xd8);
+  assert.equal(jpgBytes[2], 0xff);
+  const second = await cache.getPoster(sampleMp4, 'asset-sample-001');
+  assert.equal(second.cached, true);
+  assert.equal(second.size, first.size);
+
+  // End-to-end HTTP check on /api/assets/:id/media?poster=1
+  const port = 43900 + Math.floor(Math.random() * 4000);
+  const adminToken = 'admin-secret-token-for-poster-http-test-01';
+  const app = createLocalConsole({
+   port,
+   internalTeam: true,
+   managedVideo: true,
+   uiV14Enabled: true,
+   adminToken,
+   vaultKey: randomBytes(32).toString('base64'),
+   vaultFile: join(dir, 'credentials.enc.json'),
+  });
+  await app.listen();
+  const base = `http://127.0.0.1:${port}`;
+  try {
+   const admin = makeClient(base, { ip: '10.2.0.1' });
+   assert.equal((await admin.loginAdmin(adminToken)).status, 200);
+   const mp4Buf = await readFile(sampleMp4);
+   const up = await admin.raw('/api/assets', {
+    method: 'POST',
+    binary: mp4Buf,
+    headers: { 'x-asset-name': 'clip.mp4', 'x-attachment-kind': 'video' },
+   });
+   assert.equal(up.status, 201);
+   const posterRes = await fetch(base + `/api/assets/${up.data.asset.id}/media?poster=1`, {
+    headers: { cookie: admin.cookie },
+   });
+   assert.equal(posterRes.status, 200);
+   assert.equal(posterRes.headers.get('content-type'), 'image/jpeg');
+   const body = Buffer.from(await posterRes.arrayBuffer());
+   assert.equal(body[0], 0xff);
+   assert.equal(body[1], 0xd8);
+  } finally {
+   await new Promise((r) => app.server.close(r));
+  }
+ } finally {
   await rm(dir, { recursive: true, force: true });
  }
 });

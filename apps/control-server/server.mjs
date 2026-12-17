@@ -30,6 +30,7 @@ import {keyOnboardingInput} from './key-onboarding.mjs';
 import {createProviderConnectionTester} from './provider-connection.mjs';
 import {referenceDelivery} from './reference-delivery.mjs';
 import {createReferenceDeliveryMedia} from './reference-delivery-media.mjs';
+import {createVideoPosterCache} from './video-poster.mjs';
 import {profiles,candidateProfiles,routedModelId,compileVideo,resolveVideoPayloadShape,HAPPYWAN_888API_ID,SEEDANCE_JM_888API_ID} from '../../packages/providers/src/video-routes.mjs';
 import {modelProvider} from './video-control.mjs';
 import {createStudioCapabilities,isLlmModel} from './studio-capabilities.mjs';
@@ -173,6 +174,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  const seedance=createSeedanceLocalStore({root:assetFolder});
  const delivery=referenceDelivery(deliveryOrigin?.origin??null,vaultKey,seedance);
  const deliveryMedia=createReferenceDeliveryMedia({cacheDir:join(assetFolder,'delivery-cache'),localPathFor:id=>seedance.localPath(id)});
+ const videoPosters=createVideoPosterCache({cacheDir:join(assetFolder,'poster-cache')});
  const videoAsset=id=>delivery.resolve(seedance.resolveAsset(id));
  const studioCore=openStudioCore({file:resolve(dirname(vaultFile),'studio-core.sqlite')});
  const workspace=createWorkspaceStore({file:resolve(dirname(vaultFile),'creative-workspace.json')});
@@ -383,6 +385,13 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  const securityV14={...security,'content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; media-src 'self' blob:; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
  const serveLegacyIndex=async(res)=>{res.writeHead(200,{'content-type':'text/html; charset=utf-8',...security});const html=await readFile(join(dir,'ui.html'),'utf8');res.end(internalTeam?html.replace('<body','<body data-team-dashboard="true"'):html);};
  const serveV14Index=async(res)=>{res.writeHead(200,{'content-type':'text/html; charset=utf-8',...securityV14});res.end(await readFile(join(dir,'ui-v14','index.html'),'utf8'));};
+ const serveVideoPoster=async(res,srcPath,cacheKey)=>{
+  const poster=await videoPosters.getPoster(srcPath,cacheKey);
+  if(!poster){res.writeHead(404,{'content-type':'application/json; charset=utf-8',...security});res.end(JSON.stringify({error:'POSTER_UNAVAILABLE'}));return;}
+  const stream=createReadStream(poster.path);
+  res.writeHead(200,{...security,'cache-control':'private, max-age=3600','content-type':'image/jpeg','content-length':poster.size});
+  res.once('close',()=>stream.destroy());stream.on('error',()=>res.destroy());stream.pipe(res);
+ };
  const serveReferenceMedia=async(req,res,asset)=>{
   const info=await deliveryMedia.resolve(asset);
   const headers={...security,'cache-control':'private, no-store, max-age=0','x-robots-tag':'noindex, nofollow','accept-ranges':'bytes','content-type':info.mime};
@@ -1344,6 +1353,10 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
    }
    if(req.method==='GET'&&/^\/api\/video\/jobs\/[a-f0-9]{24}\/media$/.test(p)){
      const info=await videoEngine.mediaPath(p.split('/')[4]);
+     if(u.searchParams.get('poster')==='1'){
+      info.stream.destroy();
+      await serveVideoPoster(res,info.path,'job-'+p.split('/')[4]);return;
+     }
      const disposition=u.searchParams.get('download')==='1'?'attachment':'inline';
      const headers={...security,'accept-ranges':'bytes','content-type':'video/mp4','content-disposition':disposition+'; filename="dramasaku-'+p.split('/')[4]+'.mp4"'};
      let stream=info.stream;
@@ -1409,6 +1422,9 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
       if(asset.kind==='video'){
        const path=seedance.localPath(id),st=await lstat(path);
        if(!st.isFile()||st.size!==asset.bytes)return fail(409,'ASSET_INTEGRITY_FAILED');
+       if(u.searchParams.get('poster')==='1'){
+        await serveVideoPoster(res,path,'asset-'+id+'-'+String(asset.sha256||'').slice(0,12));return;
+       }
        let begin=0,end=st.size-1;
        if(req.headers.range){
         const m=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
