@@ -564,13 +564,19 @@ test('Public model registry aliases remain stable regardless of catalog order', 
  }
 });
 
-test('Video poster cache extracts valid JPEG thumbnail via ffmpeg and serves cached ?poster=1 over HTTP', async () => {
+test('Video poster cache extracts valid JPEG thumbnail via ffmpeg and serves cached ?poster=1 over HTTP, while strict video upload rejects <2s and >15 MiB', async () => {
  const dir = await mkdtemp(join(tmpdir(), 'ds-v14-poster-'));
+ const shortMp4 = join(dir, 'short.mp4');
  const sampleMp4 = join(dir, 'sample.mp4');
  try {
   await execFileAsync('ffmpeg', [
    '-v', 'error', '-nostdin', '-y',
-   '-f', 'lavfi', '-i', 'color=c=crimson:s=320x180:d=0.3',
+   '-f', 'lavfi', '-i', 'color=c=crimson:s=320x180:d=0.4',
+   '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', shortMp4,
+  ]);
+  await execFileAsync('ffmpeg', [
+   '-v', 'error', '-nostdin', '-y',
+   '-f', 'lavfi', '-i', 'color=c=crimson:s=320x180:d=2.2',
    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', sampleMp4,
   ]);
   const cache = createVideoPosterCache({ cacheDir: join(dir, 'poster-cache') });
@@ -585,7 +591,7 @@ test('Video poster cache extracts valid JPEG thumbnail via ffmpeg and serves cac
   assert.equal(second.cached, true);
   assert.equal(second.size, first.size);
 
-  // End-to-end HTTP check on /api/assets/:id/media?poster=1
+  // End-to-end HTTP check: strict video upload (<2s rejected 422, >15MiB rejected 413, 2.2s accepted 201 + ?poster=1 200 JPEG)
   const port = 43900 + Math.floor(Math.random() * 4000);
   const adminToken = 'admin-secret-token-for-poster-http-test-01';
   const app = createLocalConsole({
@@ -602,6 +608,29 @@ test('Video poster cache extracts valid JPEG thumbnail via ffmpeg and serves cac
   try {
    const admin = makeClient(base, { ip: '10.2.0.1' });
    assert.equal((await admin.loginAdmin(adminToken)).status, 200);
+
+   // 1. Short 0.4s video rejected (422 VIDEO_UPLOAD_DURATION_OUT_OF_RANGE) and NOT stored in assets
+   const shortUp = await admin.raw('/api/assets', {
+    method: 'POST',
+    binary: await readFile(shortMp4),
+    headers: { 'x-asset-name': 'too-short.mp4', 'x-attachment-kind': 'video' },
+   });
+   assert.equal(shortUp.status, 422);
+   assert.equal(shortUp.data?.error, 'VIDEO_UPLOAD_DURATION_OUT_OF_RANGE');
+   assert.equal((await admin.raw('/api/assets')).data.assets.length, 0);
+
+   // 2. Oversized >15 MiB video rejected immediately (413 ASSET_TOO_LARGE)
+   const bigBuf = Buffer.alloc(15 * 1024 * 1024 + 64);
+   bigBuf.write('ftypisom', 4, 'ascii');
+   const bigUp = await admin.raw('/api/assets', {
+    method: 'POST',
+    binary: bigBuf,
+    headers: { 'x-asset-name': 'too-big.mp4', 'x-attachment-kind': 'video' },
+   });
+   assert.equal(bigUp.status, 413);
+   assert.equal(bigUp.data?.error, 'ASSET_TOO_LARGE');
+
+   // 3. Valid 2.2s video accepted (201) + ?poster=1 serves cached JPEG
    const mp4Buf = await readFile(sampleMp4);
    const up = await admin.raw('/api/assets', {
     method: 'POST',

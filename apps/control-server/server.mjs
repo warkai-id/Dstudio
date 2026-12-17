@@ -1,6 +1,6 @@
 import {openStudioCore,IDEMPOTENCY_KEY_RE,QUOTE_ID_RE} from './studio-core.mjs';
 import {sanitizeErrorCodeForUser,sanitizeVideoCatalogForUser,sanitizeVideoJobForUser,sanitizeVideoStatusForUser,sanitizeImageStatusForUser,sanitizeImageJobForUser,sanitizeVideoPreviewForUser,sanitizeImageQuoteForUser} from './provider-privacy.mjs';
-import {validateVideoAttachments} from './video-attachment-policy.mjs';
+import {validateVideoAttachments,STRICT_VIDEO_UPLOAD_BYTES,STRICT_VIDEO_MIN_SECONDS,STRICT_VIDEO_MAX_SECONDS} from './video-attachment-policy.mjs';
 import {makeGenerationDetail,generationReferenceKind} from '../../packages/media/src/generation-detail.mjs';
 import {createVideoPollScheduler} from './video-poll-scheduler.mjs';
 import {openTeamPaidPilot,PILOT_MODEL,PILOT_CENTS,HT_PILOT_MODEL,HT_PILOT_CENTS} from './team-paid-pilot.mjs';
@@ -446,9 +446,9 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
     await serveReferenceMedia(req,res,asset);return;
    }
    const readBinary=async(maxBytes=20*1024*1024)=>{
-     if(req.headers['content-type']!=='application/octet-stream')throw Object.assign(Error('BAD_CONTENT_TYPE'),{status:415});
-     const contentLength=Number(req.headers['content-length']||0);if(contentLength>maxBytes)throw Object.assign(Error('ASSET_TOO_LARGE'),{status:413});
-     const chunks=[];let bytes=0;for await(const chunk of req){bytes+=chunk.byteLength;if(bytes>maxBytes)throw Object.assign(Error('ASSET_TOO_LARGE'),{status:413});chunks.push(chunk);}
+     if(req.headers['content-type']!=='application/octet-stream')throw Object.assign(Error('BAD_CONTENT_TYPE'),{code:'BAD_CONTENT_TYPE',status:415});
+     const contentLength=Number(req.headers['content-length']||0);if(contentLength>maxBytes)throw Object.assign(Error('ASSET_TOO_LARGE'),{code:'ASSET_TOO_LARGE',status:413});
+     const chunks=[];let bytes=0;for await(const chunk of req){bytes+=chunk.byteLength;if(bytes>maxBytes)throw Object.assign(Error('ASSET_TOO_LARGE'),{code:'ASSET_TOO_LARGE',status:413});chunks.push(chunk);}
      return Buffer.concat(chunks);
    };
    const readJson=async(maxBytes=12_000)=>{
@@ -1404,8 +1404,22 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
       const expectedKind=req.headers['x-attachment-kind']??null;
       if(expectedKind&&!['image','video','audio'].includes(expectedKind))return fail(422,'ATTACHMENT_KIND_MISMATCH');
       const projectId=await currentProject();
-      let asset=await seedance.addAsset(await readBinary(),name,{projectId,ownerId:actorOwnerId,expectedKind});
-      if(expectedKind)try{asset=await seedance.inspectAsset(asset.id);}catch(e){await seedance.removeAsset(asset.id,projectId,{ownerId:actorOwnerId,isAdmin:true});throw e;}
+      const maxUploadBytes=expectedKind==='video'?STRICT_VIDEO_UPLOAD_BYTES:20*1024*1024;
+      let asset=await seedance.addAsset(await readBinary(maxUploadBytes),name,{projectId,ownerId:actorOwnerId,expectedKind});
+      if(expectedKind){
+       try{
+        asset=await seedance.inspectAsset(asset.id);
+        if(asset.kind==='video'){
+         const dur=Number(asset.durationSeconds);
+         if(!Number.isFinite(dur)||dur<STRICT_VIDEO_MIN_SECONDS||dur>STRICT_VIDEO_MAX_SECONDS){
+          throw Object.assign(Error('VIDEO_UPLOAD_DURATION_OUT_OF_RANGE'),{code:'VIDEO_UPLOAD_DURATION_OUT_OF_RANGE',status:422});
+         }
+        }
+       }catch(e){
+        await seedance.removeAsset(asset.id,projectId,{ownerId:actorOwnerId,isAdmin:true});
+        throw e;
+       }
+      }
       return send(201,{asset});
    }
    if(req.method==='POST'&&p==='/api/image-studio/import'){

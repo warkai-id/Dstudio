@@ -9,8 +9,8 @@ test('Studio Video effective local limits and layouts preserve supported formats
   assert.doesNotThrow(()=>check(model,'image','image/png',10*MiB));
   assert.doesNotThrow(()=>check(model,'image','image/jpeg',10*MiB));
   assert.throws(()=>check(model,'image','image/webp',240),{code:'VIDEO_REFERENCE_IMAGE_FORMAT'});
-  assert.doesNotThrow(()=>check(model,'video','video/quicktime',20*MiB));
-  assert.throws(()=>check(model,'video','video/mp4',20*MiB+1),{code:'VIDEO_REFERENCE_FILE_TOO_LARGE'});
+  assert.doesNotThrow(()=>check(model,'video','video/quicktime',15*MiB));
+  assert.throws(()=>check(model,'video','video/mp4',15*MiB+1),{code:'VIDEO_REFERENCE_FILE_TOO_LARGE'});
   assert.doesNotThrow(()=>check(model,'audio','audio/mp4',15_000_000));
   assert.throws(()=>check(model,'audio','audio/wav',15_000_001),{code:'VIDEO_REFERENCE_FILE_TOO_LARGE'});
   assert.throws(()=>check(model,'audio','audio/mpeg',10*MiB+1),{code:'VIDEO_REFERENCE_FILE_TOO_LARGE'});

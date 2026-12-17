@@ -8,6 +8,7 @@
  */
 (function () {
  const MiB = 1048576;
+ const STRICT_VIDEO_UPLOAD_BYTES = 15 * MiB;
  let csrfToken = null;
  const apiTrace = [];
 
@@ -123,8 +124,9 @@
   } else if (!isVideo) {
    return 'Studio Gambar hanya menerima gambar.';
   } else if (asset.kind === 'video') {
-   if (!['video/mp4', 'video/quicktime'].includes(asset.mime) || Number(asset.bytes || 0) > 20 * MiB) {
-    return 'Pilih MP4 atau MOV hingga 20 MiB.';
+   const maxVideo = Math.min(STRICT_VIDEO_UPLOAD_BYTES, spec?.maxReferenceVideoBytes || STRICT_VIDEO_UPLOAD_BYTES);
+   if (!['video/mp4', 'video/quicktime'].includes(asset.mime) || Number(asset.bytes || 0) > maxVideo) {
+    return 'Pilih MP4 atau MOV hingga ' + Math.round(maxVideo / MiB) + ' MiB.';
    }
   } else if (asset.kind === 'audio') {
    const allowedAudio = spec?.referenceAudioFormats || ['audio/mpeg', 'audio/mp4', 'audio/wav'];
@@ -197,7 +199,30 @@
   };
  }
 
- async function prepareLocalFileForUpload(file, isVideo, spec) {
+ function probeLocalMediaDuration(file, kind) {
+  if (!['video', 'audio'].includes(kind)) return Promise.resolve(null);
+  return new Promise((resolve) => {
+   const url = URL.createObjectURL(file);
+   const el = document.createElement(kind === 'video' ? 'video' : 'audio');
+   let settled = false;
+   const done = (val) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    el.removeAttribute('src');
+    el.load?.();
+    URL.revokeObjectURL(url);
+    resolve(val);
+   };
+   const timer = setTimeout(() => done(null), 5000);
+   el.preload = 'metadata';
+   el.onloadedmetadata = () => done(Number.isFinite(el.duration) ? el.duration : null);
+   el.onerror = () => done(null);
+   el.src = url;
+  });
+ }
+
+ async function prepareLocalFileForUpload(file, isVideo, spec, existingRefs = []) {
   const ext = (file.name.split('.').pop() || '').toLowerCase();
   const mime = ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', mp4: 'video/mp4', mov: 'video/quicktime', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav' })[ext];
   if (!mime) throw new Error('Format file tidak didukung.');
@@ -234,7 +259,24 @@
   }
   const checkErr = fileProblem({ kind, mime: finalMime, bytes: uploadBlob.size }, isVideo, spec);
   if (checkErr) throw new Error(checkErr);
-  return { blob: uploadBlob, name: uploadName, kind, mime: finalMime };
+  let durationSeconds = null;
+  if (isVideo && (kind === 'video' || kind === 'audio')) {
+   const maxSlots = kind === 'video' ? (spec?.maxVideos ?? 10) : (spec?.maxAudios ?? 10);
+   if (maxSlots <= 0) throw new Error('Model aktif tidak menerima lampiran ' + kind + '.');
+   durationSeconds = await probeLocalMediaDuration(uploadBlob, kind);
+   if (kind === 'video' && durationSeconds === null) {
+    throw new Error('Metadata durasi video tidak terbaca. Gunakan MP4/MOV standar (2–45 detik).');
+   }
+   if (durationSeconds !== null) {
+    const candidate = { kind, mime: finalMime, bytes: uploadBlob.size, durationSeconds };
+    const preErr = checkRefs(spec, true, (existingRefs || []).concat(candidate));
+    if (preErr) throw new Error(preErr);
+   }
+  } else if (spec) {
+   const preErr = checkRefs(spec, isVideo, (existingRefs || []).concat({ kind, mime: finalMime, bytes: uploadBlob.size }));
+   if (preErr) throw new Error(preErr);
+  }
+  return { blob: uploadBlob, name: uploadName, kind, mime: finalMime, durationSeconds };
  }
 
  window.DSApi = Object.freeze({

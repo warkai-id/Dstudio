@@ -277,6 +277,8 @@
    QUOTE_MISMATCH: 'Parameter berubah sejak cek harga. Tinjau ulang sebelum mengirim.',
    RATE_CHANGED: 'Tarif berubah. Tinjau ulang harga terbaru.',
    DUPLICATE_IDEMPOTENCY_CONFLICT: 'Permintaan duplikat terdeteksi. Gunakan sesi baru bila ingin kirim ulang.',
+   ASSET_TOO_LARGE: 'Ukuran file melebihi batas upload (video maks 15 MiB).',
+   VIDEO_UPLOAD_DURATION_OUT_OF_RANGE: 'Durasi video harus 2–45 detik (dan sesuai batas model aktif).',
   };
   return (code && map[code]) || fallback || code || 'Permintaan tidak dapat diproses.';
  }
@@ -808,7 +810,7 @@
   const errs = [];
   for (const file of fileList) {
    try {
-    const prep = await A.prepareLocalFileForUpload(file, isV(), spec);
+    const prep = await A.prepareLocalFileForUpload(file, isV(), spec, doc().refs);
     const res = isV()
      ? await A.uploadVideoAsset(prep.blob, prep.name, prep.kind)
      : await A.importImageAsset(prep.blob, prep.name);
@@ -1214,6 +1216,7 @@
      + row('Batas prompt', (spec.promptMaxChars || 15000).toLocaleString('id-ID') + ' karakter')
      + row('Gambar', (isV() ? 'JPG, PNG · maks 10 MiB' : 'JPG, PNG, WebP · maks ' + Math.round((spec.maxSingleReferenceBytes || 10485760) / A.MiB) + ' MiB'))
      + row('Maks. gambar', String(spec.maxImages ?? spec.maxReferences ?? 10))
+     + (isV() ? row('Video', `MP4, MOV · maks 15 MiB · ${spec.minReferenceClipSeconds ?? 2}–${spec.maxReferenceClipSeconds ?? spec.maxDuration ?? 30} dtk`) : '')
      + (isV() ? row('Maks. video / audio', `${spec.maxVideos ?? 10} video · ${spec.maxAudios ?? 10} audio`) : '')
      + (spec.maxTotalReferences ? row('Maks. total item', String(spec.maxTotalReferences)) : ''));
     return;
