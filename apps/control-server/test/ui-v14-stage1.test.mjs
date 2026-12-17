@@ -131,7 +131,7 @@ function makeMockFetch(counters, { failImageTimeout = false } = {}) {
 
 test('UI V1.4 static user bundle has zero provider/technical/CNY leaks, strict CSP, drag-and-drop, and copyPrompt', async () => {
  const uiDir = fileURLToPath(new URL('../ui-v14', import.meta.url));
- for (const f of ['index.html', 'style.css', 'api-adapter.js', 'app.js']) {
+ for (const f of ['index.html', 'style.css', 'motion.js', 'api-adapter.js', 'app.js']) {
   const content = await readFile(join(uiDir, f), 'utf8');
   assert.equal(LEAK_PATTERN.test(content), false, `User bundle file ${f} must not leak provider/model/CNY tokens`);
   assert.equal(/\bstyle\s*=/.test(content), false, `File ${f} must not contain inline style= attributes`);
@@ -195,6 +195,9 @@ test('Feature flag coexistence (/ vs /v14 vs /legacy), 5 simultaneous Admin sess
   assert.match(csp, /img-src 'self' blob:/);
   assert.doesNotMatch(csp, /unsafe-inline/);
   assert.match(await v14Res.text(), /\/v14\/api-adapter\.js/);
+  const motionRes = await fetch(base + '/v14/motion.js');
+  assert.equal(motionRes.status, 200);
+  assert.match(await motionRes.text(), /DSMotion/);
 
   // 2. Dormant multi-user rejects user login cleanly
   const dormantUser = makeClient(base, { ip: '10.0.0.99' });

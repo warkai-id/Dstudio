@@ -279,4 +279,12 @@ button[role=switch]:after{content:'';position:absolute;inset:-8px -4px}
 .loadingBox .spinner{width:22px;height:22px;border-width:2.5px}
 .submitHint{font-size:12px;color:#ffcc94;margin-top:10px}
 @keyframes dsSpin{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){.spinner{animation:none}}
+.bgFx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:0}
+#top,#rail,main{z-index:1}
+#rail{z-index:9}
+#top{z-index:10}
+.navItem,.switch button,.filters button,.opsNav button,.chip,.primary,.secondary{transition:background .18s,color .18s,border-color .18s,transform .22s cubic-bezier(.22,1,.36,1)}
+.navItem svg,.switch button svg,.opsNav button svg,.chip svg{transition:transform .24s cubic-bezier(.22,1,.36,1)}
+.navItem:hover svg,.switch button:hover svg,.opsNav button:hover svg{transform:translateY(-1.5px) scale(1.06)}
+.navItem:active,.switch button:active,.filters button:active,.chip:active,.primary:active:not(:disabled){transform:scale(.97)}
+@media(prefers-reduced-motion:reduce){.spinner{animation:none}.bgFx{display:none}}

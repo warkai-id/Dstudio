@@ -451,6 +451,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
    if(req.method==='GET'&&p==='/legacy'){await serveLegacyIndex(res);return;}
    if(req.method==='GET'&&(p==='/v14'||p==='/v14/')){if(uiV14Enabled){res.writeHead(302,{location:'/',...securityV14});res.end();return;}await serveV14Index(res);return;}
    if(req.method==='GET'&&p==='/v14/style.css'){res.writeHead(200,{'content-type':'text/css; charset=utf-8',...securityV14});res.end(await readFile(join(dir,'ui-v14','style.css')));return;}
+   if(req.method==='GET'&&p==='/v14/motion.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...securityV14});res.end(await readFile(join(dir,'ui-v14','motion.js')));return;}
    if(req.method==='GET'&&p==='/v14/api-adapter.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...securityV14});res.end(await readFile(join(dir,'ui-v14','api-adapter.js')));return;}
    if(req.method==='GET'&&p==='/v14/app.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...securityV14});res.end(await readFile(join(dir,'ui-v14','app.js')));return;}
    if(req.method==='GET'&&p==='/v14/jakarta.woff2'){res.writeHead(200,{'content-type':'font/woff2',...securityV14});res.end(await readFile(join(dir,'ui-v14','jakarta.woff2')));return;}

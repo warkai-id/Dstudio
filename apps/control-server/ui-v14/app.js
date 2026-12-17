@@ -1,6 +1,7 @@
 'use strict';
 (function () {
  const A = window.DSApi;
+ const M = window.DSMotion || null;
  const $ = (s) => document.querySelector(s);
  const main = $('#main');
  const dlg = $('#dlg');
@@ -446,8 +447,10 @@
    ['drafts', 'bookmark', tr('drafts')],
   ];
   if (isAdmin()) items.push(['admin', 'sliders-horizontal', tr('admin')]);
+  M?.capture('rail', '#rail .navItem.current');
   $('#rail').innerHTML = items.map(([id, ic, l]) => btn('go:' + id, ic, l, 'navItem ' + (state.page === id ? 'current' : ''))).join('')
    + '<div class="grow"></div>' + btn('help', 'circle-help', tr('guide'), 'navItem help');
+  M?.playFlip('rail', '#rail .navItem.current');
  }
 
  function renderLoginScreen() {
@@ -998,6 +1001,8 @@
   const d = doc();
   if (!A.moveReference(d, from, to)) return;
   paint();
+  const moved = document.querySelectorAll('.refTile')[to];
+  if (moved) M?.animateSpring(moved, { x: (from - to) * 28, scale: 0.94 }, { x: 0, scale: 1 }, { duration: 280 });
   if (adjusting) { toggleAdjustRefs(); showReferenceAdjust(to); }
  }
 
@@ -1046,6 +1051,7 @@
    }
    case 'go':
     if (arg === 'admin' && !isAdmin()) return;
+    M?.capture('rail', '#rail .navItem.current');
     state.page = arg;
     state.filter = 'all';
     state.historyStatus = 'all';
@@ -1054,19 +1060,29 @@
     close();
     if (arg === 'admin') await refreshCoreData({ includeAdmin: true });
     paint();
+    M?.slideEnter(main.firstElementChild, { y: 12, duration: 280 });
+    M?.stagger('#cards article', main);
     window.scrollTo(0, 0);
     return;
-   case 'kind':
+   case 'kind': {
+    const dir = arg === 'image' ? 14 : -14;
+    M?.capture('switch', '.switch button.active', main);
     state.kind = arg;
     state.notice = '';
     ensureValidDefaults();
     paint();
+    M?.playFlip('switch', '.switch button.active', main);
+    M?.slideEnter($('#box'), { x: dir, y: 0, duration: 260 });
     return;
+   }
    case 'section':
     if (!isAdmin()) return;
+    M?.capture('opsNav', '.opsNav .selected', main);
     state.adminTab = arg;
     await refreshCoreData({ includeAdmin: true });
     if (adminModule) adminModule.renderDashboard(main);
+    M?.playFlip('opsNav', '.opsNav .selected', main);
+    M?.slideEnter($('.opsBody'), { y: 8, duration: 250 });
     window.scrollTo(0, 0);
     return;
    case 'refreshAll':
@@ -1217,8 +1233,22 @@
     toast('Draf tersimpan di server.');
     return;
    }
-   case 'filter': state.filter = arg; state.viewLimit = 12; renderLibrary(); return;
-   case 'status': state.historyStatus = arg; state.viewLimit = 12; renderLibrary(); return;
+   case 'filter':
+    M?.capture('filter', '.filters:not(.stateFilters) .chosen', main);
+    state.filter = arg;
+    state.viewLimit = 12;
+    renderLibrary();
+    M?.playFlip('filter', '.filters:not(.stateFilters) .chosen', main, { iconBounce: false });
+    M?.stagger('#cards article', main, { y: 8 });
+    return;
+   case 'status':
+    M?.capture('status', '.stateFilters .chosen', main);
+    state.historyStatus = arg;
+    state.viewLimit = 12;
+    renderLibrary();
+    M?.playFlip('status', '.stateFilters .chosen', main, { iconBounce: false });
+    M?.stagger('#cards article', main, { y: 8 });
+    return;
    case 'more': state.viewLimit += 12; renderCards(); return;
    case 'assetDetail': await showAssetDetail(arg); return;
    case 'jobDetail': { const [k, id] = arg.split(':'); showJobDetail(k, id); return; }
