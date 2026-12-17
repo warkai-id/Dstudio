@@ -277,8 +277,9 @@
    QUOTE_MISMATCH: 'Parameter berubah sejak cek harga. Tinjau ulang sebelum mengirim.',
    RATE_CHANGED: 'Tarif berubah. Tinjau ulang harga terbaru.',
    DUPLICATE_IDEMPOTENCY_CONFLICT: 'Permintaan duplikat terdeteksi. Gunakan sesi baru bila ingin kirim ulang.',
-   ASSET_TOO_LARGE: 'Ukuran file melebihi batas upload (video maks 15 MiB).',
-   VIDEO_UPLOAD_DURATION_OUT_OF_RANGE: 'Durasi video harus 2–45 detik (dan sesuai batas model aktif).',
+   ASSET_TOO_LARGE: 'Ukuran file melebihi batas upload untuk model yang dipilih.',
+   VIDEO_UPLOAD_DURATION_OUT_OF_RANGE: 'Durasi video melebihi atau kurang dari batas model yang dipilih.',
+   VIDEO_REFERENCE_NOT_SUPPORTED_BY_MODEL: 'Model yang dipilih tidak mendukung lampiran video.',
   };
   return (code && map[code]) || fallback || code || 'Permintaan tidak dapat diproses.';
  }
@@ -796,7 +797,7 @@
    `<button data-act="upload" class="drop">${ico('cloud-upload', 30)}<strong>Pilih file dari perangkat</strong><small>${isV() ? 'JPG, PNG · MP4, MOV · MP3, WAV, M4A (WebP ditolak)' : 'JPG, PNG atau WebP (dikonversi PNG)'}</small></button>
     ${btn('limits', 'info', 'Info Lampiran', 'muted')}<h3>Dari Aset Server</h3>
     <label class="search">${ico('search')}<input id="assetQ" placeholder="Cari nama media"></label>
-    <div id="choices" class="picker">${candidates.map((a) => btn('addAsset:' + a.id, '', `<div>${pictureFor({ kind: a.kind, mediaUrl: a.kind === 'image' ? A.assetMediaUrl(a.id) : null, name: a.name })}${ico(kIcon(a.kind), 14)}</div><small>${esc(a.name)}</small>`)).join('')}</div>
+    <div id="choices" class="picker">${candidates.map((a) => btn('addAsset:' + a.id, '', `<div>${pictureFor({ kind: a.kind, mediaUrl: a.kind === 'image' ? A.assetMediaUrl(a.id) : null, posterUrl: a.kind === 'video' ? A.assetPosterUrl(a.id) : null, name: a.name })}${ico(kIcon(a.kind), 14)}</div><small>${esc(a.name)}</small>`)).join('')}</div>
     <p id="noChoice" ${candidates.length ? 'hidden' : ''}>Tidak ada aset yang cocok.</p>`, true);
  }
 
@@ -812,7 +813,7 @@
    try {
     const prep = await A.prepareLocalFileForUpload(file, isV(), spec, doc().refs);
     const res = isV()
-     ? await A.uploadVideoAsset(prep.blob, prep.name, prep.kind)
+     ? await A.uploadVideoAsset(prep.blob, prep.name, prep.kind, doc().model)
      : await A.importImageAsset(prep.blob, prep.name);
     const asset = res.asset;
     if (asset) {

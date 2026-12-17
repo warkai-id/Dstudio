@@ -354,12 +354,16 @@
   assetPosterUrl: (id) => '/api/assets/' + id + '/media?poster=1',
   deleteAsset: (id) => request('/api/assets/' + id, { method: 'DELETE' }),
   getAssetDetail: (id) => request('/api/assets/' + id + '/generation-detail'),
-  uploadVideoAsset: async (blob, name, kind) => {
+  uploadVideoAsset: async (blob, name, kind, modelId = '') => {
    const buf = await blob.arrayBuffer();
    return request('/api/assets', {
     method: 'POST',
     binary: buf,
-    headers: { 'x-asset-name': encodeURIComponent(name), 'x-attachment-kind': kind },
+    headers: {
+     'x-asset-name': encodeURIComponent(name),
+     'x-attachment-kind': kind,
+     ...(modelId ? { 'x-video-model': encodeURIComponent(modelId) } : {}),
+    },
    });
   },
   importImageAsset: async (blob, name) => {

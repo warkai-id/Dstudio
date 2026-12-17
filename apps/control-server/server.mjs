@@ -1,6 +1,7 @@
 import {openStudioCore,IDEMPOTENCY_KEY_RE,QUOTE_ID_RE} from './studio-core.mjs';
 import {sanitizeErrorCodeForUser,sanitizeVideoCatalogForUser,sanitizeVideoJobForUser,sanitizeVideoStatusForUser,sanitizeImageStatusForUser,sanitizeImageJobForUser,sanitizeVideoPreviewForUser,sanitizeImageQuoteForUser} from './provider-privacy.mjs';
 import {validateVideoAttachments,STRICT_VIDEO_UPLOAD_BYTES,STRICT_VIDEO_MIN_SECONDS,STRICT_VIDEO_MAX_SECONDS} from './video-attachment-policy.mjs';
+import {studioVideoModels} from '../../packages/providers/src/studio-video-limits.mjs';
 import {makeGenerationDetail,generationReferenceKind} from '../../packages/media/src/generation-detail.mjs';
 import {createVideoPollScheduler} from './video-poll-scheduler.mjs';
 import {openTeamPaidPilot,PILOT_MODEL,PILOT_CENTS,HT_PILOT_MODEL,HT_PILOT_CENTS} from './team-paid-pilot.mjs';
@@ -1403,15 +1404,31 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
       const encoded=req.headers['x-asset-name']||'attachment';let name;try{name=decodeURIComponent(encoded);}catch{ return fail(422,'INVALID_ASSET_NAME');}
       const expectedKind=req.headers['x-attachment-kind']??null;
       if(expectedKind&&!['image','video','audio'].includes(expectedKind))return fail(422,'ATTACHMENT_KIND_MISMATCH');
+      let selectedModel=null;
+      const rawModelHeader=req.headers['x-video-model'];
+      if(typeof rawModelHeader==='string'&&rawModelHeader.trim()){
+       let decodedModel;try{decodedModel=decodeURIComponent(rawModelHeader.trim());}catch{return fail(422,'INVALID_MODEL_HEADER');}
+       const resolved=studioCore.resolveModelInput('video',decodedModel);
+       const techId=resolved?.technicalModelId||decodedModel;
+       selectedModel=[...profiles,...candidateProfiles].find(m=>m.id===techId)||null;
+      }
+      if(expectedKind==='video'&&selectedModel&&(selectedModel.maxVideos??10)<=0){
+       return fail(422,'VIDEO_REFERENCE_NOT_SUPPORTED_BY_MODEL');
+      }
       const projectId=await currentProject();
-      const maxUploadBytes=expectedKind==='video'?STRICT_VIDEO_UPLOAD_BYTES:20*1024*1024;
+      const isDirectHub=selectedModel&&(studioVideoModels.includes(selectedModel.id)||selectedModel.id==='dramasaku-seedance-2.5');
+      const maxUploadBytes=expectedKind==='video'
+       ?(isDirectHub?10_000_000:Math.min(STRICT_VIDEO_UPLOAD_BYTES,selectedModel?.maxReferenceVideoBytes??STRICT_VIDEO_UPLOAD_BYTES))
+       :20*1024*1024;
       let asset=await seedance.addAsset(await readBinary(maxUploadBytes),name,{projectId,ownerId:actorOwnerId,expectedKind});
       if(expectedKind){
        try{
         asset=await seedance.inspectAsset(asset.id);
         if(asset.kind==='video'){
+         const minDur=selectedModel?.minReferenceClipSeconds??STRICT_VIDEO_MIN_SECONDS;
+         const maxDur=selectedModel?.maxReferenceClipSeconds??selectedModel?.maxDuration??STRICT_VIDEO_MAX_SECONDS;
          const dur=Number(asset.durationSeconds);
-         if(!Number.isFinite(dur)||dur<STRICT_VIDEO_MIN_SECONDS||dur>STRICT_VIDEO_MAX_SECONDS){
+         if(!Number.isFinite(dur)||dur<minDur||dur>maxDur){
           throw Object.assign(Error('VIDEO_UPLOAD_DURATION_OUT_OF_RANGE'),{code:'VIDEO_UPLOAD_DURATION_OUT_OF_RANGE',status:422});
          }
         }

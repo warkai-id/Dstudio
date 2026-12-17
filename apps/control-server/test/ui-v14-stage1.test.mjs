@@ -567,12 +567,18 @@ test('Public model registry aliases remain stable regardless of catalog order', 
 test('Video poster cache extracts valid JPEG thumbnail via ffmpeg and serves cached ?poster=1 over HTTP, while strict video upload rejects <2s and >15 MiB', async () => {
  const dir = await mkdtemp(join(tmpdir(), 'ds-v14-poster-'));
  const shortMp4 = join(dir, 'short.mp4');
+ const long32Mp4 = join(dir, 'long32.mp4');
  const sampleMp4 = join(dir, 'sample.mp4');
  try {
   await execFileAsync('ffmpeg', [
    '-v', 'error', '-nostdin', '-y',
    '-f', 'lavfi', '-i', 'color=c=crimson:s=320x180:d=0.4',
    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', shortMp4,
+  ]);
+  await execFileAsync('ffmpeg', [
+   '-v', 'error', '-nostdin', '-y',
+   '-f', 'lavfi', '-i', 'color=c=black:s=64x64:r=2:d=32',
+   '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', long32Mp4,
   ]);
   await execFileAsync('ffmpeg', [
    '-v', 'error', '-nostdin', '-y',
@@ -619,7 +625,23 @@ test('Video poster cache extracts valid JPEG thumbnail via ffmpeg and serves cac
    assert.equal(shortUp.data?.error, 'VIDEO_UPLOAD_DURATION_OUT_OF_RANGE');
    assert.equal((await admin.raw('/api/assets')).data.assets.length, 0);
 
-   // 2. Oversized >15 MiB video rejected immediately (413 ASSET_TOO_LARGE)
+   // 2. Per-model dynamic duration enforcement: 32s video rejected for seedance2.5-720p-jm (max 30s), accepted for HappyWan-720p (max 45s)
+   const long32Buf = await readFile(long32Mp4);
+   const jmOver = await admin.raw('/api/assets', {
+    method: 'POST',
+    binary: long32Buf,
+    headers: { 'x-asset-name': 'clip-32s.mp4', 'x-attachment-kind': 'video', 'x-video-model': 'seedance2.5-720p-jm' },
+   });
+   assert.equal(jmOver.status, 422);
+   assert.equal(jmOver.data?.error, 'VIDEO_UPLOAD_DURATION_OUT_OF_RANGE');
+   const hwOk = await admin.raw('/api/assets', {
+    method: 'POST',
+    binary: long32Buf,
+    headers: { 'x-asset-name': 'clip-32s.mp4', 'x-attachment-kind': 'video', 'x-video-model': 'HappyWan-720p' },
+   });
+   assert.equal(hwOk.status, 201);
+
+   // 3. Oversized >15 MiB video rejected immediately (413 ASSET_TOO_LARGE)
    const bigBuf = Buffer.alloc(15 * 1024 * 1024 + 64);
    bigBuf.write('ftypisom', 4, 'ascii');
    const bigUp = await admin.raw('/api/assets', {
