@@ -35,12 +35,14 @@
    },
    getStudioStatus: () => A.request('/api/studio/status'),
    getHubmodelReadiness: () => A.request('/api/hubmodel/readiness'),
+   getHubmodelWallet: () => A.request('/api/hubmodel/wallet'),
+   getHubmodelPaidControl: () => A.request('/api/hubmodel/paid-control'),
    listUsers: () => A.request('/api/admin/users'),
    createUser: (payload) => A.request('/api/admin/users', { method: 'POST', json: payload }),
   };
 
   async function loadAdminData() {
-   const [tb, aModels, pubModels, keyPools, iProf, vRec, iRec, sStat, hReady, usersRes] = await Promise.all([
+   const [tb, aModels, pubModels, keyPools, iProf, vRec, iRec, sStat, hReady, hWallet, hPaid, usersRes] = await Promise.all([
     adminApi.getTeamBudget().catch(() => null),
     adminApi.getAdminModels().catch(() => null),
     adminApi.getAdminPublicModels().catch(() => ({ models: [] })),
@@ -50,6 +52,8 @@
     adminApi.getImageRecovery().catch(() => ({ jobs: [] })),
     adminApi.getStudioStatus().catch(() => null),
     adminApi.getHubmodelReadiness().catch(() => null),
+    adminApi.getHubmodelWallet().catch(() => null),
+    adminApi.getHubmodelPaidControl().catch(() => null),
     adminApi.listUsers().catch(() => ({ users: [] })),
    ]);
    state.teamBudget = tb;
@@ -61,6 +65,8 @@
    state.imageRecovery = iRec?.jobs || [];
    state.studioStatus = sStat;
    state.hubReadiness = hReady;
+   state.hubWallet = hWallet;
+   state.hubPaidControl = hPaid;
    state.users = usersRes?.users || [];
   }
 
@@ -147,11 +153,19 @@
     `${h.deltaIdr >= 0 ? '+' : ''}${rp(h.deltaIdr)} · ${new Date(h.at).toLocaleString('id-ID')}`
    )).join('') || '<p class="sub">Belum ada histori penyesuaian saldo.</p>';
    const hubReady = state.hubReadiness;
+   const hw = state.hubWallet;
+   const hp = state.hubPaidControl;
+   const hubWalletPanel = adminPanel('Status Dompet Hubmodel & Paid Control',
+    row('Status dompet', hw?.state || 'unverified')
+    + row('Keterangan', hw?.message || 'Saldo dompet Hubmodel belum terverifikasi.')
+    + row('Paid control Hubmodel', hp?.enabled ? 'AKTIF' : 'TERKUNCI')
+    + (hp?.blockers?.length ? row('Blocker', hp.blockers.join(', ')) : ''));
    return adminPanel('Status Generate & Kesiapan',
     row('Paid Calls Enabled', state.health?.paidCallsEnabled ? 'AKTIF' : 'MATI')
     + row('Signed Media Origin', hubReady?.signedMedia?.mode || '—')
     + row('Slot Video Konkuren', `${state.videoStatus.occupied ?? 0} / ${state.videoStatus.maxOpenJobs ?? 8} open · ${state.videoStatus.maxConcurrentSubmits ?? 1} POST · ${state.videoStatus.maxConcurrentDownloads ?? 1} DL`))
     + cards
+    + hubWalletPanel
     + adminPanel('Histori Alokasi & Penggunaan', hist);
   }
 

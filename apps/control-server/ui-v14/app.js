@@ -140,11 +140,12 @@
    const sz = A.defaultSizeForImage(spec, d.ratio, d.size);
    return A.imagePriceIdrFor(spec, sz, (d.refs || []).length);
   }
-  if (Number.isFinite(spec.estimatePerSecondIdr)) {
+  const perSec = Number.isFinite(spec.estimatePerSecondIdrExact) ? spec.estimatePerSecondIdrExact : spec.estimatePerSecondIdr;
+  if (Number.isFinite(perSec)) {
    const extraRefSec = spec.includesReferenceVideoDurationInCost || /video referensi ikut dihitung/i.test(String(spec.shortInfo || ''))
     ? A.totals(d.refs).videoSec
     : 0;
-   return Math.round(spec.estimatePerSecondIdr * (Number(d.duration || 5) + extraRefSec));
+   return Math.round(perSec * (Number(d.duration || 5) + extraRefSec));
   }
   return null;
  }
@@ -674,7 +675,27 @@
     ${isV() ? `<label>Bahasa prompt<select id="language"><option value="id">Indonesia</option><option value="en" ${doc().lang === 'en' ? 'selected' : ''}>Inggris</option></select></label>` : ''}</div>
     <h3>Pratinjau prompt</h3><p class="warn" id="hints">${esc(directionHints({ ...doc(), dir: state.draftDir }))}</p>
     <pre id="compiled">${esc(compiled({ ...doc(), dir: state.draftDir }) || 'Tambahkan arahan untuk melihat pratinjau.')}</pre>
+    ${btn('copyPrompt', 'text', 'Salin prompt terstruktur', 'secondary')}
     ${foot('dirOK', 'Terapkan arahan')}`, true);
+ }
+
+ async function copyStructuredPrompt() {
+  const value = compiled({ ...doc(), dir: state.draftDir });
+  if (!value) return toast('Tulis prompt terlebih dahulu.');
+  const button = $('[data-act="copyPrompt"]');
+  try {
+   await navigator.clipboard.writeText(value);
+   if (button) button.textContent = 'Tersalin';
+  } catch {
+   const el = $('#compiled');
+   if (el) {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(range);
+   }
+   if (button) button.textContent = 'Tekan Ctrl+C untuk menyalin';
+  }
  }
 
  function showAttach() {
@@ -882,6 +903,7 @@
 
   switch (action) {
    case 'close': close(); return;
+   case 'copyPrompt': await copyStructuredPrompt(); return;
    case 'loginTab': state.loginTab = arg; renderLoginScreen(); return;
    case 'eye': {
     const pass = $('#loginPass');
@@ -1201,6 +1223,57 @@
    else toast(err.code || err.message || 'Operasi gagal.');
   }
  });
+
+ // Direct pointer drag-and-drop reordering on reference tiles (tap still inserts tag)
+ main.addEventListener('pointerdown', (e) => {
+  const tile = e.target.closest('.refTile');
+  if (!tile || e.target.closest('.remove') || !e.isPrimary || e.button !== 0 || doc().refs.length < 2 || state.busy) return;
+  const strip = tile.parentElement;
+  const tiles = [...strip.querySelectorAll('.refTile')];
+  const index = tiles.indexOf(tile);
+  if (index < 0) return;
+  const rect = tile.getBoundingClientRect();
+  const gap = parseFloat(getComputedStyle(strip).columnGap || getComputedStyle(strip).gap || '10') || 10;
+  drag = { strip, tile, id: e.pointerId, start: e.clientX, x: e.clientX, started: false, index, step: rect.width + gap };
+ });
+
+ window.addEventListener('pointermove', (e) => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.start;
+  if (!drag.started && Math.abs(dx) < 8) return;
+  if (!drag.started) {
+   drag.started = true;
+   drag.tile.setPointerCapture?.(drag.id);
+   drag.tile.classList.add('dragging');
+  }
+  e.preventDefault();
+  drag.x = e.clientX;
+  const shift = Math.round((e.clientX - drag.start) / Math.max(24, drag.step));
+  const nextIndex = Math.max(0, Math.min(doc().refs.length - 1, drag.index + shift));
+  drag.tile.style.transform = `translateX(${e.clientX - drag.start}px)`;
+  if (nextIndex !== drag.index) {
+   if (A.moveReference(doc(), drag.index, nextIndex)) {
+    drag.index = nextIndex;
+    drag.start = e.clientX;
+    drag.tile.style.transform = '';
+    const field = $('#prompt');
+    if (field && field.value !== doc().prompt) field.value = doc().prompt;
+   }
+  }
+ });
+
+ function finishTileDrag(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const wasStarted = drag.started;
+  drag.tile.classList.remove('dragging');
+  drag.tile.style.transform = '';
+  drag = null;
+  if (wasStarted) {
+   paint();
+  }
+ }
+ window.addEventListener('pointerup', finishTileDrag);
+ window.addEventListener('pointercancel', finishTileDrag);
 
  async function boot() {
   try {

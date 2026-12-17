@@ -299,7 +299,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
  // untuk dropdown Buat Video. shortInfo dihitung server dari profil +
  // tabel harga terverifikasi; model tanpa tarif terverifikasi tidak
  // mendapat shortInfo (UI menyembunyikan baris info bila <2 model aktif).
- const catalogWithShortInfo=()=>{const c=videoCatalog();return {...c,models:c.models.filter(m=>!internalTeam||!retiredVideoModels.has(m.id)).map(m=>{const contract=hubmodelPricingContract(m);const pEntry=priceEntryFor(m.id);const estimatePerSecondIdr=pEntry?.perSecond?Math.round(pEntry.cny*IDR_PER_CNY):null;const s=(internalTeam&&!htPilotEnabled)?(m.id===HAPPYWAN_888API_ID?`${m.label||m.name||m.id} — 720p · ${m.minDuration??2}–${m.maxDuration??45} detik · rasio ${(m.ratioOptions||[]).join('/')} · ref ${m.maxImages??50} gambar/${m.maxVideos??10} video/${m.maxAudios??10} audio (klip 2–45 dtk, total maks 45 dtk/kategori) · video referensi ikut dihitung dalam biaya · batas aplikasi ${(m.promptMaxChars??15000).toLocaleString('id-ID')} karakter (target lokal, belum limit resmi provider) · Harga belum terverifikasi.`:m.id===SEEDANCE_JM_888API_ID?`${m.label||m.name||m.id} — 720p · ${m.minDuration??4}–${m.maxDuration??30} detik · rasio ${(m.ratioOptions||[]).join('/')} · ref ${m.maxImages??30} gambar/${m.maxVideos??10} video/${m.maxAudios??10} audio (maks 30 total item, klip min 2 dtk, total maks 30 dtk/kategori) · batas aplikasi ${(m.promptMaxChars??15000).toLocaleString('id-ID')} karakter (target lokal, belum limit resmi provider) · Harga belum terverifikasi.`:`${m.label||m.name||m.id} — ${(m.resolutions||['720p']).join('/')} · ${m.minDuration??4}–${m.maxDuration??30} detik · rasio ${(m.ratioOptions||[]).join('/')} · maks. ${(m.promptMaxChars??20000).toLocaleString('id-ID')} karakter · maks. ${m.maxImages??0} gambar, ${m.maxVideos??0} video, ${m.maxAudios??0} audio (MP3) · Harga belum terverifikasi.`):modelShortInfo(m);return {...m,pricingContract:contract,...(estimatePerSecondIdr!==null?{estimatePerSecondIdr}:{}),...(s?{shortInfo:s}:{})};})};};
+ const catalogWithShortInfo=()=>{const c=videoCatalog();return {...c,models:c.models.filter(m=>!internalTeam||!retiredVideoModels.has(m.id)).map(m=>{const contract=hubmodelPricingContract(m);const pEntry=priceEntryFor(m.id);const estimatePerSecondIdr=pEntry?.perSecond?Math.round(pEntry.cny*IDR_PER_CNY):null;const estimatePerSecondIdrExact=pEntry?.perSecond?Number((pEntry.cny*IDR_PER_CNY).toFixed(4)):null;const s=(internalTeam&&!htPilotEnabled)?(m.id===HAPPYWAN_888API_ID?`${m.label||m.name||m.id} — 720p · ${m.minDuration??2}–${m.maxDuration??45} detik · rasio ${(m.ratioOptions||[]).join('/')} · ref ${m.maxImages??50} gambar/${m.maxVideos??10} video/${m.maxAudios??10} audio (klip 2–45 dtk, total maks 45 dtk/kategori) · video referensi ikut dihitung dalam biaya · batas aplikasi ${(m.promptMaxChars??15000).toLocaleString('id-ID')} karakter (target lokal, belum limit resmi provider) · Harga belum terverifikasi.`:m.id===SEEDANCE_JM_888API_ID?`${m.label||m.name||m.id} — 720p · ${m.minDuration??4}–${m.maxDuration??30} detik · rasio ${(m.ratioOptions||[]).join('/')} · ref ${m.maxImages??30} gambar/${m.maxVideos??10} video/${m.maxAudios??10} audio (maks 30 total item, klip min 2 dtk, total maks 30 dtk/kategori) · batas aplikasi ${(m.promptMaxChars??15000).toLocaleString('id-ID')} karakter (target lokal, belum limit resmi provider) · Harga belum terverifikasi.`:`${m.label||m.name||m.id} — ${(m.resolutions||['720p']).join('/')} · ${m.minDuration??4}–${m.maxDuration??30} detik · rasio ${(m.ratioOptions||[]).join('/')} · maks. ${(m.promptMaxChars??20000).toLocaleString('id-ID')} karakter · maks. ${m.maxImages??0} gambar, ${m.maxVideos??0} video, ${m.maxAudios??0} audio (MP3) · Harga belum terverifikasi.`):modelShortInfo(m);return {...m,pricingContract:contract,...(estimatePerSecondIdr!==null?{estimatePerSecondIdr,estimatePerSecondIdrExact}:{}),...(s?{shortInfo:s}:{})};})};};
  const motion=createMotionService({videoEngine,seedance,currentProject,catalog:catalogWithShortInfo});
  async function videoStatus(owner,member=false){
     const data=await videoEngine.list(owner),policy=videoEngine.control(),projectId=await currentProject();
@@ -436,10 +436,10 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
     if(!asset)return fail(404,'MEDIA_UNAVAILABLE');
     await serveReferenceMedia(req,res,asset);return;
    }
-   const readBinary=async()=>{
+   const readBinary=async(maxBytes=20*1024*1024)=>{
      if(req.headers['content-type']!=='application/octet-stream')throw Object.assign(Error('BAD_CONTENT_TYPE'),{status:415});
-     const contentLength=Number(req.headers['content-length']||0);if(contentLength>20*1024*1024)throw Object.assign(Error('ASSET_TOO_LARGE'),{status:413});
-     const chunks=[];let bytes=0;for await(const chunk of req){bytes+=chunk.byteLength;if(bytes>20*1024*1024)throw Object.assign(Error('ASSET_TOO_LARGE'),{status:413});chunks.push(chunk);}
+     const contentLength=Number(req.headers['content-length']||0);if(contentLength>maxBytes)throw Object.assign(Error('ASSET_TOO_LARGE'),{status:413});
+     const chunks=[];let bytes=0;for await(const chunk of req){bytes+=chunk.byteLength;if(bytes>maxBytes)throw Object.assign(Error('ASSET_TOO_LARGE'),{status:413});chunks.push(chunk);}
      return Buffer.concat(chunks);
    };
    const readJson=async(maxBytes=12_000)=>{
@@ -573,16 +573,23 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
     const snap=teamBudget.snapshot({canEdit:false});
     const models={};
     for(const m of catalogWithShortInfo().models){
-     const pub=studioCore.ensurePublicModel({studio:'video',provider:m.provider||'hubmodel',technicalModelId:m.id});
-     const b=snap.providers?.[m.provider||'hubmodel'];
-     models[pub.publicId]={configured:Boolean(b?.configured),availableIdr:b?.remainingIdr??0};
+     const prov=m.provider||'hubmodel';
+     const pub=studioCore.ensurePublicModel({studio:'video',provider:prov,technicalModelId:m.id});
+     const b=snap.providers?.[prov];
+     const entry={configured:Boolean(b?.configured),availableIdr:b?.remainingIdr??0};
+     models[pub.publicId]=entry;
+     if(isAdmin)models[m.id]=entry;
     }
     if(imageProfile){
-     const imgAvailIdr=Math.round((profileAvailable(imageProfile)*IDR_PER_CNY)/1e6);
-     const imgConf=Boolean(snap.providers?.[imageProfile.provider]?.configured);
+     const provSnap=snap.providers?.[imageProfile.provider];
+     const heldMicros=imageHeld(imageProfile.provider)+(paid888Configured&&imageProfile.provider===modelProvider(staging888Models[0])?videoEngine.staging888ReservedCents()*10000:0);
+     const imgAvailIdr=heldMicros===0?(provSnap?.remainingIdr??0):Math.round((profileAvailable(imageProfile)*IDR_PER_CNY)/1e6);
+     const imgConf=Boolean(provSnap?.configured);
+     const imgEntry={configured:imgConf,availableIdr:imgAvailIdr};
      for(const techId of imageProfile.models.keys()){
       const pub=studioCore.ensurePublicModel({studio:'image',provider:'image_private',technicalModelId:techId});
-      models[pub.publicId]={configured:imgConf,availableIdr:imgAvailIdr};
+      models[pub.publicId]=imgEntry;
+      if(isAdmin)models[techId]=imgEntry;
      }
     }
     return send(200,{currency:'IDR',models});
@@ -1389,8 +1396,9 @@ export function createLocalConsole({host='127.0.0.1',port=4184,allowContainerBin
    }
    if(req.method==='POST'&&p==='/api/image-studio/import'){
      const encoded=req.headers['x-asset-name']||'reference';let name;try{name=decodeURIComponent(encoded);}catch{return fail(422,'INVALID_ASSET_NAME');}
-     const result=await importImage(await readBinary(),name,{normalizeWebp:Boolean(imageProfile)});
-     const asset=await seedance.addAsset(result.bytes,result.name,{projectId:await currentProject(),ownerId:actorOwnerId});
+     const maxImgBytes=imageProfile?32*1024*1024:20*1024*1024;
+     const result=await importImage(await readBinary(maxImgBytes),name,{normalizeWebp:Boolean(imageProfile)});
+     const asset=await seedance.addAsset(result.bytes,result.name,{projectId:await currentProject(),ownerId:actorOwnerId,maxImageBytes:maxImgBytes});
      return send(201,{asset:await seedance.inspectAsset(asset.id),converted:result.converted});
    }
    if(req.method==='GET'&&/^\/api\/seedance\/assets\/[a-f0-9]{24}\/media$/.test(ap)){

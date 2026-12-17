@@ -58,6 +58,7 @@ export function sanitizeVideoCatalogForUser(catalog, core) {
    referenceAudioFormats: m.referenceAudioFormats ?? ['audio/mpeg'],
    promptMaxChars: m.promptMaxChars ?? 15000,
    ...(m.estimatePerSecondIdr != null ? { estimatePerSecondIdr: m.estimatePerSecondIdr } : {}),
+   ...(m.estimatePerSecondIdrExact != null ? { estimatePerSecondIdrExact: m.estimatePerSecondIdrExact } : {}),
    includesReferenceVideoDurationInCost: m.id === 'HappyWan-720p',
   };
  });

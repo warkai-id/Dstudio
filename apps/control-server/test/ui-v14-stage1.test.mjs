@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { createLocalConsole } from '../server.mjs';
 import { openStudioCore } from '../studio-core.mjs';
+import { createSeedanceLocalStore } from '../../../packages/media/src/seedance-local-store.mjs';
 
 const VALID_PNG = Buffer.from(
  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -128,12 +129,38 @@ function makeMockFetch(counters, { failImageTimeout = false } = {}) {
  };
 }
 
-test('UI V1.4 static user bundle has zero provider/technical/CNY leaks and strict CSP', async () => {
+test('UI V1.4 static user bundle has zero provider/technical/CNY leaks, strict CSP, drag-and-drop, and copyPrompt', async () => {
  const uiDir = fileURLToPath(new URL('../ui-v14', import.meta.url));
  for (const f of ['index.html', 'style.css', 'api-adapter.js', 'app.js']) {
   const content = await readFile(join(uiDir, f), 'utf8');
   assert.equal(LEAK_PATTERN.test(content), false, `User bundle file ${f} must not leak provider/model/CNY tokens`);
   assert.equal(/\bstyle\s*=/.test(content), false, `File ${f} must not contain inline style= attributes`);
+ }
+ const appSrc = await readFile(join(uiDir, 'app.js'), 'utf8');
+ assert.match(appSrc, /pointerdown/);
+ assert.match(appSrc, /copyPrompt/);
+});
+
+test('Upload limits parity: WAV up to 15 MiB allowed, Image Studio allows >10 MiB with maxImageBytes, Video Studio stays <=10 MiB', async () => {
+ const dir = await mkdtemp(join(tmpdir(), 'ds-v14-limits-'));
+ const store = createSeedanceLocalStore({ root: dir });
+ await store.init();
+ try {
+  // 12 MiB WAV header (RIFF....WAVE) passes (limit 15 MiB)
+  const wav12 = Buffer.alloc(12 * 1024 * 1024);
+  wav12.write('RIFF', 0, 'ascii');
+  wav12.write('WAVE', 8, 'ascii');
+  const savedWav = await store.addAsset(wav12, 'voice.wav');
+  assert.equal(savedWav.mime, 'audio/wav');
+
+  // 12 MiB PNG rejected on default Video Studio path (10 MiB max), accepted with Image Studio maxImageBytes=32 MiB
+  const png12 = Buffer.alloc(12 * 1024 * 1024);
+  VALID_PNG.copy(png12, 0);
+  await assert.rejects(() => store.addAsset(png12, 'video-ref.png', { expectedKind: 'image' }), { code: 'ASSET_TOO_LARGE' });
+  const savedImg = await store.addAsset(png12, 'image-ref.png', { maxImageBytes: 32 * 1024 * 1024 });
+  assert.equal(savedImg.mime, 'image/png');
+ } finally {
+  await rm(dir, { recursive: true, force: true });
  }
 });
 
@@ -246,8 +273,16 @@ test('Stage-1 4 Pillars E2E (Multi-User RBAC, Provider Privacy, Dynamic Pricing/
   const addKey = await admin.raw('/api/key-pools', { method: 'POST', body: { group: 'video', provider: '888api', label: 'Mock 888', secret: 'mock-888-secret-key-99999' } });
   assert.equal(addKey.status, 201);
   assert.equal((await admin.raw('/api/key-pools/test', { method: 'POST', body: { keyId: addKey.data.key.id } })).status, 200);
+  assert.equal((await admin.raw('/api/team-budget/allocate', { method: 'POST', body: { provider: 'hubmodel', amountIdr: 412, reason: 'Live parity Hubmodel low balance' } })).status, 200);
   assert.equal((await admin.raw('/api/team-budget/allocate', { method: 'POST', body: { provider: '888api', amountIdr: 500000, reason: 'Synthetic test allocation' } })).status, 200);
   assert.equal((await admin.raw('/api/admin/image-profile', { method: 'POST', body: makeSampleImageProfile() })).status, 200);
+
+  // Verify Fix #1: Admin /api/budget/summary maps seedream-5.5-pixel to 888api (Rp500.000), NOT hubmodel (Rp412)
+  const adminBud = await admin.raw('/api/budget/summary');
+  assert.equal(adminBud.status, 200);
+  assert.equal(adminBud.data.models['seedream-5.5-pixel'].availableIdr, 500000);
+  assert.equal(adminBud.data.models['HappyWan-720p'].availableIdr, 500000);
+  assert.equal(adminBud.data.models['Seedance2.5 · 720P（全参考）'].availableIdr, 412);
 
   const uA = await admin.raw('/api/admin/users', { method: 'POST', body: { username: 'usera', email: 'usera@example.test', displayName: 'User A', password: 'Password123' } });
   assert.equal(uA.status, 201);
@@ -402,6 +437,9 @@ test('Stage-1 4 Pillars E2E (Multi-User RBAC, Provider Privacy, Dynamic Pricing/
   assert.equal(vPrev.status, 200);
   assert.equal(LEAK_PATTERN.test(vPrev.text), false);
   assert.ok(vPrev.data.quoteId);
+  // Verify Fix #4: estimatePerSecondIdrExact matches server /api/video/preview to the exact Rupiah (0 Rp drift)
+  const hwCat = vCatA.data.models.find((m) => m.id === 'saku-motion');
+  assert.equal(Math.round(hwCat.estimatePerSecondIdrExact * 5), vPrev.data.estimate);
 
   const vidKey = 'vid_idem_key_00000001';
   const vidBody = {

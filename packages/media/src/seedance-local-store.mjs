@@ -17,7 +17,7 @@ function sniff(bytes){
  if(bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP')return {kind:'image',mime:'image/webp',ext:'webp',max:10*1024*1024};
  if(bytes.toString('ascii',4,8)==='ftyp'){const major=bytes.toString('ascii',8,12);if(major==='M4A ')return {kind:'audio',mime:'audio/mp4',ext:'m4a',max:15*1024*1024};if(['isom','iso2','mp41','mp42','avc1','M4V ','qt  '].includes(major))return {kind:'video',mime:'video/mp4',ext:'mp4',max:20*1024*1024};}
  if(bytes.toString('ascii',0,3)==='ID3'||(bytes[0]===0xff&&(bytes[1]&0xe0)===0xe0))return {kind:'audio',mime:'audio/mpeg',ext:'mp3',max:10*1024*1024};
- if(bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WAVE')return {kind:'audio',mime:'audio/wav',ext:'wav',max:10*1024*1024};
+ if(bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WAVE')return {kind:'audio',mime:'audio/wav',ext:'wav',max:15*1024*1024};
  throw new AssetValidationError('UNSUPPORTED_MEDIA_SIGNATURE');
 }
 export function createSeedanceLocalStore({root,clock=Date.now}={}){
@@ -61,16 +61,17 @@ export function createSeedanceLocalStore({root,clock=Date.now}={}){
   const next=assets.map(item=>item.id===id?{...item,retention:'project_master'}:item);
   await persist(next);assets=next;const {generationDetail,...publicAsset}=this.resolveAsset(id);return structuredClone(publicAsset);
  });},
- async addAsset(bytes,name,{projectId=null,ownerId=null,generatedJobId=null,fromPackage=false,generationDetail=null,expectedKind=null}={}){return serialize(async()=>{
+ async addAsset(bytes,name,{projectId=null,ownerId=null,generatedJobId=null,fromPackage=false,generationDetail=null,expectedKind=null,maxImageBytes=null}={}){return serialize(async()=>{
   if(generatedJobId&&!validId.test(generatedJobId))throw new AssetValidationError('INVALID_JOB_ID');
   const existing=generatedJobId&&assets.find(a=>a.generatedJobId===generatedJobId&&a.projectId===projectId);
   if(existing){const {generationDetail,...asset}=existing;return structuredClone(asset);}
   const detail=generationDetail?normalizeGenerationDetail(generationDetail):null;
-  const maxBytes=(generatedJobId?120:fromPackage?64:20)*1024*1024;
+  const maxBytes=Math.max((generatedJobId?120:fromPackage?64:20)*1024*1024,Number.isSafeInteger(maxImageBytes)?maxImageBytes:0);
   if(!Buffer.isBuffer(bytes)||bytes.length>maxBytes||bytes.length<12)throw new AssetValidationError('ASSET_SIZE_INVALID');
   const type=sniff(bytes);if(expectedKind&&type.kind!==expectedKind)throw new AssetValidationError('ATTACHMENT_KIND_MISMATCH');
   if(expectedKind==='image'&&!['image/png','image/jpeg'].includes(type.mime))throw new AssetValidationError('VIDEO_REFERENCE_IMAGE_FORMAT');
-  if(bytes.length>(type.kind==='video'?maxBytes:type.max))throw new AssetValidationError('ASSET_TOO_LARGE');
+  const effectiveMax=type.kind==='video'?maxBytes:(type.kind==='image'&&Number.isSafeInteger(maxImageBytes)?maxImageBytes:type.max);
+  if(bytes.length>effectiveMax)throw new AssetValidationError('ASSET_TOO_LARGE');
   if(assets.length>=250||assets.reduce((total,a)=>total+a.bytes,0)+bytes.length>500*1024*1024)throw new AssetValidationError('LOCAL_STORAGE_QUOTA');
   if(typeof name!=='string'||!name.trim()||name.length>180)throw new AssetValidationError('INVALID_ASSET_NAME');
   const clean=name.replace(/[\x00-\x1f\x7f]/g,'').split(/[\\/]/).pop().slice(0,120)||'attachment';
