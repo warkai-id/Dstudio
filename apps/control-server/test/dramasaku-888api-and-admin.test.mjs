@@ -14,6 +14,7 @@ import { openCredits } from '../credit-ledger.mjs';
 import {
   HAPPYWAN_888API_ID,
   SEEDANCE_JM_888API_ID,
+  C3_SEEDANCE_FULL_888API_ID,
   compileVideo,
   channelAdapter,
   SUBMIT_TIMEOUT_MS,
@@ -1301,4 +1302,145 @@ test('888API staging serializes create ACKs, not renders; reserves timeout, resp
  assert.equal(e.job(a.id).status,'failed');
  assert.equal(e.staging888ReservedCents(),330);
  assert.deepEqual(seen,['shot-A','shot-B','shot-C']);
+});
+
+test('888API C3-seedance25-720-full entitlement & flat-rate E2E: key catalog match, Rp14.533/¥5.30 flat for 5s & 30s, single debit ¥5.30, Admin toggle, and fail-closed when key lacks entitlement', async (t) => {
+ const root = await mkdtemp(join(tmpdir(), 'ds-888-c3-e2e-'));
+ const mp4_5s = await tinyMp4(root, 5);
+ const SECRET_888 = 'mock-888-c3-secret-001';
+ let keyHasC3 = true;
+ let postCalls = 0;
+ let capturedPayload = null;
+
+ const mockFetch = async (url, opts = {}) => {
+  const u = new URL(url);
+  if (u.origin === 'https://888api.xin' && u.pathname === '/v1/models') {
+   return Response.json({
+    data: keyHasC3
+     ? [{ id: HAPPYWAN_888API_ID }, { id: SEEDANCE_JM_888API_ID }, { id: C3_SEEDANCE_FULL_888API_ID }]
+     : [{ id: HAPPYWAN_888API_ID }, { id: SEEDANCE_JM_888API_ID }],
+   });
+  }
+  if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos' && opts.method === 'POST') {
+   postCalls++;
+   capturedPayload = JSON.parse(opts.body);
+   return Response.json({ id: 'task_c3_e2e_001', object: 'video', status: 'queued' });
+  }
+  if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos/task_c3_e2e_001' && opts.method === 'GET') {
+   return Response.json({ id: 'task_c3_e2e_001', status: 'completed', progress: 100 });
+  }
+  if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos/task_c3_e2e_001/content' && opts.method === 'GET') {
+   assert.equal(opts.headers?.authorization, 'Bearer ' + SECRET_888);
+   return new Response(mp4_5s, { status: 200, headers: { 'content-type': 'video/mp4', 'content-length': String(mp4_5s.length) } });
+  }
+  throw new Error('UNEXPECTED_C3_REQUEST ' + opts.method + ' ' + url);
+ };
+
+ const port = 52100 + Math.floor(Math.random() * 400);
+ const app = createLocalConsole({
+  port,
+  internalTeam: true,
+  managedVideo: true,
+  videoEnabled: true,
+  videoCapabilityVerified: true,
+  readOnlyEnabled: true,
+  staging888Paid: true,
+  publicOrigin: 'https://studio-mock.example.com',
+  referenceMediaOrigin: 'https://media-mock.example.com',
+  adminToken: 'admin-c3-e2e-token-12345678',
+  vaultKey: randomBytes(32).toString('base64'),
+  vaultFile: join(root, 'vault.enc'),
+  channelMediaHosts: { '888api': ['888api.xin'] },
+  keyTestFetchImpl: mockFetch,
+  channelFetch: mockFetch,
+  videoFetchImpl: mockFetch,
+ });
+ await app.listen();
+ t.after(async () => {
+  await new Promise((r) => app.server.close(r));
+  await app.videoEngine.close();
+  await rm(root, { recursive: true, force: true });
+ });
+
+ const base = `http://127.0.0.1:${port}`;
+ const admin = makeClient(base);
+ assert.equal((await admin.login('admin-c3-e2e-token-12345678')).status, 200);
+
+ // 1. Add 888API key & verify catalog entitlement matches exact 3 models
+ const k888 = await admin.call('/api/key-pools', 'POST', { group: 'video', provider: '888api', label: '888 C3', secret: SECRET_888 });
+ assert.equal(k888.status, 201);
+ const tested = await admin.call('/api/key-pools/test', 'POST', { keyId: k888.data.key.id });
+ assert.equal(tested.status, 200);
+ assert.deepEqual(tested.data.matchingVideoModels.sort(), [C3_SEEDANCE_FULL_888API_ID, HAPPYWAN_888API_ID, SEEDANCE_JM_888API_ID].sort());
+
+ // 2. Budget entitlement gate: Rp 10.000 (< ¥5.30 = Rp14.533) keeps C3 waiting; Rp 30.000 makes C3 ready
+ assert.equal((await admin.call('/api/team-budget/allocate', 'POST', { provider: '888api', amountIdr: 10000, reason: 'Below C3 flat rate' })).status, 200);
+ const lowStatus = (await admin.call('/api/video/status')).data;
+ assert.equal(lowStatus.pricingStatusByModel[C3_SEEDANCE_FULL_888API_ID], 'waiting');
+ assert.ok(!lowStatus.availableModels.includes(C3_SEEDANCE_FULL_888API_ID));
+
+ assert.equal((await admin.call('/api/team-budget/allocate', 'POST', { provider: '888api', amountIdr: 20000, reason: 'Topup for C3 flat rate' })).status, 200);
+ const readyStatus = (await admin.call('/api/video/status')).data;
+ assert.equal(readyStatus.pricingStatusByModel[C3_SEEDANCE_FULL_888API_ID], 'ready');
+ assert.ok(readyStatus.availableModels.includes(C3_SEEDANCE_FULL_888API_ID));
+
+ // 3. Preview flat rate: both 5s and 30s return exact flat Rp14.533 (¥5.30)
+ const prev5 = await admin.call('/api/video/preview', 'POST', {
+  model: C3_SEEDANCE_FULL_888API_ID, mode: 'text_to_video', prompt: 'Uji C3 5 detik', duration: 5, ratio: 'adaptive', resolution: '720p', assets: [],
+ });
+ assert.equal(prev5.status, 200);
+ assert.equal(prev5.data.estimate, 14533);
+ assert.equal(prev5.data.estimateCny, '5.30');
+
+ const prev30 = await admin.call('/api/video/preview', 'POST', {
+  model: C3_SEEDANCE_FULL_888API_ID, mode: 'text_to_video', prompt: 'Uji C3 30 detik flat', duration: 30, ratio: 'adaptive', resolution: '720p', assets: [],
+ });
+ assert.equal(prev30.status, 200);
+ assert.equal(prev30.data.estimate, 14533);
+ assert.equal(prev30.data.estimateCny, '5.30');
+
+ // 4. Submit 30s clip -> poll -> download -> 1 Asset & exact single flat debit ¥5.30
+ const sub = await admin.call('/api/video/submit', 'POST', {
+  input: prev30.data.input,
+  consent: 'I_ACCEPT_PROVIDER_CHARGES',
+  quoteId: prev30.data.quoteId,
+  idempotencyKey: 'c3-flat-e2e-idem-0001',
+  actionId: 'c3-flat-e2e-idem-0001',
+  expectedQuote: prev30.data.estimate,
+  expectedRequestHash: prev30.data.requestHash,
+ });
+ assert.equal(sub.status, 201);
+ for (let i = 0; i < 60; i++) {
+  await app.videoEngine.pump();
+  const st = (await admin.call('/api/video/status')).data.jobs.find((j) => j.id === sub.data.job.id);
+  if (st?.status === 'ready') break;
+  if (st?.providerTaskId) await app.videoEngine.check(st.id).catch(() => {});
+  await new Promise((r) => setTimeout(r, 20));
+ }
+ const finalJob = (await admin.call('/api/video/status')).data.jobs.find((j) => j.id === sub.data.job.id);
+ assert.equal(finalJob.status, 'ready');
+ assert.ok(finalJob.assetId);
+ assert.equal(postCalls, 1);
+ assert.equal(capturedPayload.model, C3_SEEDANCE_FULL_888API_ID);
+ assert.equal(capturedPayload.seconds, 30);
+ assert.equal(capturedPayload.ratio, 'adaptive');
+ const budgetAfter = (await admin.call('/api/team-budget')).data;
+ assert.equal(budgetAfter.providers['888api'].spentCny, '5.30');
+ assert.equal(budgetAfter.providers['888api'].remainingIdr, 30000 - 14533);
+ assert.equal(budgetAfter.providers.hubmodel.spentCny, '0.00');
+
+ // 5. Fail-closed entitlement when active key does NOT list C3-seedance25-720-full
+ keyHasC3 = false;
+ assert.equal((await admin.call('/api/key-pools/update', 'POST', { id: k888.data.key.id, enabled: false })).status, 200);
+ const k888NoC3 = await admin.call('/api/key-pools', 'POST', { group: 'video', provider: '888api', label: '888 Tanpa C3', secret: 'mock-888-no-c3-secret-002' });
+ assert.equal(k888NoC3.status, 201);
+ const retest = await admin.call('/api/key-pools/test', 'POST', { keyId: k888NoC3.data.key.id });
+ assert.equal(retest.status, 200);
+ assert.ok(!retest.data.matchingVideoModels.includes(C3_SEEDANCE_FULL_888API_ID));
+ const deniedPrev = await admin.call('/api/video/preview', 'POST', {
+  model: C3_SEEDANCE_FULL_888API_ID, mode: 'text_to_video', prompt: 'Harus ditolak tanpa entitlement', duration: 5, ratio: '16:9', resolution: '720p', assets: [],
+ });
+ assert.equal(deniedPrev.status, 409);
+ assert.equal(deniedPrev.data.error, 'VIDEO_MODEL_NOT_AVAILABLE');
+ assert.equal(postCalls, 1);
 });

@@ -647,13 +647,6 @@ test('Video poster cache extracts valid JPEG thumbnail via ffmpeg and serves cac
    });
    assert.equal(c3Over.status, 422);
    assert.equal(c3Over.data?.error, 'VIDEO_UPLOAD_DURATION_OUT_OF_RANGE');
-   const maxOver = await admin.raw('/api/assets', {
-    method: 'POST',
-    binary: long32Buf,
-    headers: { 'x-asset-name': 'clip-32s.mp4', 'x-attachment-kind': 'video', 'x-video-model': 'seedance2.5-720-max' },
-   });
-   assert.equal(maxOver.status, 422);
-   assert.equal(maxOver.data?.error, 'VIDEO_UPLOAD_DURATION_OUT_OF_RANGE');
 
    // 3. Oversized >15 MiB video rejected immediately (413 ASSET_TOO_LARGE)
    const bigBuf = Buffer.alloc(15 * 1024 * 1024 + 64);

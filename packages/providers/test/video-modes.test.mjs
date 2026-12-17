@@ -22,18 +22,16 @@ for(const model of profiles.filter(m=>m.provider==='hubmodel'))for(const mode of
 for(const model of profiles.filter(m=>m.provider==='888api'))for(const mode of model.modes)test(`888API contract: ${model.id} / ${mode}`,async()=>{
  const isJm=model.id==='seedance2.5-720p-jm';
  const isC3=model.id==='C3-seedance25-720-full';
- const isMax=model.id==='seedance2.5-720-max';
- assert.ok(['HappyWan-720p','seedance2.5-720p-jm','C3-seedance25-720-full','seedance2.5-720-max'].includes(model.id));
- assert.deepEqual(model.ratioOptions,isC3?['16:9','9:16','1:1','4:3','3:4','21:9','adaptive']:isMax?['16:9','9:16','1:1','4:3','3:4','21:9']:isJm?['16:9','9:16','1:1','21:9','4:3','3:4']:['16:9','9:16','1:1','4:3','3:4']);
- assert.equal(model.minDuration,isC3?5:(isJm||isMax)?4:2);
- assert.equal(model.maxDuration,(isJm||isC3||isMax)?30:45);
+ assert.ok(['HappyWan-720p','seedance2.5-720p-jm','C3-seedance25-720-full'].includes(model.id));
+ assert.deepEqual(model.ratioOptions,isC3?['16:9','9:16','1:1','4:3','3:4','21:9','adaptive']:isJm?['16:9','9:16','1:1','21:9','4:3','3:4']:['16:9','9:16','1:1','4:3','3:4']);
+ assert.equal(model.minDuration,isC3?5:isJm?4:2);
+ assert.equal(model.maxDuration,(isJm||isC3)?30:45);
  const input=request(model,mode),plan=compileVideo(input,id=>assets[id],{forDispatch:true}),sent=[];
  const a=channelAdapter('888api','dummy-888api-key-123',async(url,opts)=>{sent.push({url,...opts});return Response.json({id:'api888-task-00001'});});
  await a.submit(plan);assert.equal(sent.length,1);assert.equal(sent[0].url,'https://888api.xin/v1/videos');assert.equal(sent[0].redirect,'manual');
  assert.equal(sent[0].headers.authorization,'Bearer dummy-888api-key-123');
  const body=JSON.parse(sent[0].body);assert.equal(body.model,model.id);assert.equal(body.prompt,input.prompt);
- if(isMax){assert.equal(body.duration,input.duration);assert.equal(body.seconds,undefined);}
- else{assert.equal(body.seconds,input.duration);assert.equal(body.duration,undefined);}
+ assert.equal(body.seconds,input.duration);assert.equal(body.duration,undefined);
  assert.equal(body.ratio,input.ratio);assert.equal(body.resolution,'720p');
  assert.equal(body.aspect_ratio,undefined);assert.equal(body.size,undefined);
  if(mode==='reference')assert.deepEqual(body.images,[assets.a.providerReference]);
@@ -41,9 +39,8 @@ for(const model of profiles.filter(m=>m.provider==='888api'))for(const mode of m
  assert.throws(()=>compileVideo({...input,model:'HappyWan-720p-XD'},id=>assets[id]),{code:'VIDEO_MODEL_NOT_DOCUMENTED'});
  assert.throws(()=>compileVideo({...input,duration:model.minDuration-1},id=>assets[id]),{code:'VIDEO_SETTINGS_UNSUPPORTED'});
  assert.throws(()=>compileVideo({...input,duration:model.maxDuration+1},id=>assets[id]),{code:'VIDEO_SETTINGS_UNSUPPORTED'});
- const refAssets=isMax?[{assetId:'a',role:'reference_image'},{assetId:'v',role:'reference_video'},{assetId:'a1',role:'reference_audio'}]:[{assetId:'v',role:'reference_video'},{assetId:'a1',role:'reference_audio'}];
- const maxClip=compileVideo({...input,mode:'reference',duration:model.maxDuration,assets:refAssets},id=>assets[id],{forDispatch:true});
- assert.equal(isMax?maxClip.payload.duration:maxClip.payload.seconds,model.maxDuration);
+ const maxClip=compileVideo({...input,mode:'reference',duration:model.maxDuration,assets:[{assetId:'v',role:'reference_video'},{assetId:'a1',role:'reference_audio'}]},id=>assets[id],{forDispatch:true});
+ assert.equal(maxClip.payload.seconds,model.maxDuration);
  assert.deepEqual(maxClip.payload.videos,[assets.v.providerReference]);
  assert.deepEqual(maxClip.payload.audios,[assets.a1.providerReference]);
 });
@@ -177,32 +174,17 @@ test('JM defaults to 180s submit timeout while HappyWan and polling keep their l
  assert.equal(resolveSubmitTimeoutMs({ provider: '888api', model: 'seedance2.5-720p-jm', env: { DRAMASAKU_JM_SUBMIT_TIMEOUT_MS: '5000' } }), 15_000);
  assert.equal(resolveSubmitTimeoutMs({ provider: '888api', model: 'seedance2.5-720p-jm', env: { DRAMASAKU_JM_SUBMIT_TIMEOUT_MS: '9999999' } }), 600_000);
  assert.equal(resolveSubmitTimeoutMs({ provider: '888api', model: 'C3-seedance25-720-full', env: {} }), 180_000);
- assert.equal(resolveSubmitTimeoutMs({ provider: '888api', model: 'seedance2.5-720-max', env: {} }), 180_000);
 });
 
-test('888API C3-seedance25-720-full & seedance2.5-720-max specific limits (adaptive, combined 30s, max 15s video ref, audio+image pairing, conditional min 5s)', () => {
+test('888API C3-seedance25-720-full specific limits (adaptive ratio, 45.000-char prompt, combined video+audio <= 30s)', () => {
  const c3Model = profiles.find((m) => m.id === 'C3-seedance25-720-full');
- const maxModel = profiles.find((m) => m.id === 'seedance2.5-720-max');
- assert.ok(c3Model && maxModel);
+ assert.ok(c3Model);
  const map = {
-  img1: { id: 'img1', kind: 'image', sha256: 'a'.repeat(64), bytes: 500_000, providerReference: 'https://media.example/i1.jpg' },
   v16: { id: 'v16', kind: 'video', sha256: 'b'.repeat(64), bytes: 4_000_000, durationSeconds: 16, inspected: true, providerReference: 'https://media.example/v16.mp4' },
-  v14: { id: 'v14', kind: 'video', sha256: 'c'.repeat(64), bytes: 3_000_000, durationSeconds: 14, inspected: true, providerReference: 'https://media.example/v14.mp4' },
   a18: { id: 'a18', kind: 'audio', mime: 'audio/mpeg', sha256: 'd'.repeat(64), bytes: 1_000_000, durationSeconds: 18, inspected: true, providerReference: 'https://media.example/a18.mp3' },
  };
- // C3 accepts adaptive ratio, 45.000-char prompt, and rejects combined video+audio > 30s (16+18=34s)
  const c3Ok = compileVideo({ model: c3Model.id, mode: 'text_to_video', prompt: 'x'.repeat(45000), ratio: 'adaptive', resolution: '720p', duration: 30, assets: [] }, (id) => map[id], { forDispatch: true });
  assert.equal(c3Ok.payload.ratio, 'adaptive');
  assert.equal(c3Ok.payload.seconds, 30);
  assert.throws(() => compileVideo({ model: c3Model.id, mode: 'reference', prompt: 'ok', ratio: '16:9', resolution: '720p', duration: 10, assets: [{ assetId: 'v16', role: 'reference_video' }, { assetId: 'a18', role: 'reference_audio' }] }, (id) => map[id], { forDispatch: true }), { code: 'STUDIO_VIDEO_TOTAL_DURATION' });
-
- // Max accepts 4s text-to-video, uses payload.duration, rejects audio without image, rejects 4s with video ref, rejects 16s video ref (>15s), accepts 14s video + img at 5s
- const maxT2v = compileVideo({ model: maxModel.id, mode: 'text_to_video', prompt: 'ok', ratio: '16:9', resolution: '720p', duration: 4, assets: [] }, (id) => map[id], { forDispatch: true });
- assert.equal(maxT2v.payload.duration, 4);
- assert.equal(maxT2v.payload.seconds, undefined);
- assert.throws(() => compileVideo({ model: maxModel.id, mode: 'reference', prompt: 'ok', ratio: '16:9', resolution: '720p', duration: 5, assets: [{ assetId: 'a18', role: 'reference_audio' }] }, (id) => map[id], { forDispatch: true }), { code: 'VIDEO_AUDIO_REQUIRES_IMAGE' });
- assert.throws(() => compileVideo({ model: maxModel.id, mode: 'reference', prompt: 'ok', ratio: '16:9', resolution: '720p', duration: 4, assets: [{ assetId: 'v14', role: 'reference_video' }] }, (id) => map[id], { forDispatch: true }), { code: 'VIDEO_SETTINGS_UNSUPPORTED' });
- assert.throws(() => compileVideo({ model: maxModel.id, mode: 'reference', prompt: 'ok', ratio: '16:9', resolution: '720p', duration: 5, assets: [{ assetId: 'v16', role: 'reference_video' }] }, (id) => map[id], { forDispatch: true }), { code: 'VIDEO_REF_CLIP_DURATION_OUT_OF_RANGE' });
- const maxRefOk = compileVideo({ model: maxModel.id, mode: 'reference', prompt: 'ok', ratio: '9:16', resolution: '720p', duration: 5, assets: [{ assetId: 'img1', role: 'reference_image' }, { assetId: 'v14', role: 'reference_video' }] }, (id) => map[id], { forDispatch: true });
- assert.equal(maxRefOk.payload.duration, 5);
 });
