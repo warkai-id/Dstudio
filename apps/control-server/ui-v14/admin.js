@@ -92,7 +92,7 @@
       <button data-act="toggleModel:${esc(r.provider)}|${esc(m.id)}|${m.enabled ? '0' : '1'}" role="switch" aria-checked="${m.enabled}" aria-label="Izin ${esc(m.label)}"><i></i></button>
      </div>`;
     }).join('');
-    return adminPanel(r.provider.toUpperCase() + ' · ' + (r.label || ''), `<div class="routeRow headings"><span>Model video</span><span>Katalog</span><span>Status</span><span>Izin</span></div>` + rows, btn('section:keys', '', r.keyConfigured ? 'Kunci aktif' : 'Cek kunci', 'keyLink'));
+    return adminPanel(r.provider.toUpperCase() + ' · ' + (r.models || []).length + ' model', `<div class="routeRow headings"><span>Model video</span><span>Katalog</span><span>Status</span><span>Izin</span></div>` + rows, btn('section:keys', '', r.keyConfigured ? 'Kunci aktif' : 'Cek kunci', 'keyLink'));
    }).join('') + '<p class="sub">Izin berlaku per model. Studio hanya menawarkan rute dengan kunci aktif dan katalog cocok. Perpindahan provider otomatis dinonaktifkan.</p>';
   }
 
@@ -146,7 +146,7 @@
    const tb = state.teamBudget;
    const provs = tb?.providers ? Object.entries(tb.providers) : [];
    const cards = provs.map(([id, f]) => adminPanel(id.toUpperCase() + (id === '888api' ? ' (Video & Gambar)' : ' (Video)'),
-    `<strong class="amount">${rp(f.remainingIdr)}</strong><small>≈ ¥${esc(f.remainingCny)} · Kurs ¥1 = ${rp(tb.idrPerCny || 2742)}</small>`,
+    `<div class="amountRow"><strong class="amount">${rp(f.remainingIdr)}</strong><small>≈ ¥${esc(f.remainingCny)} · Kurs ¥1 = ${rp(tb.idrPerCny || 2742)}</small></div>`,
     btn('opsBudgetForm:' + id, 'pencil-line', 'Atur saldo', 'keyLink'))).join('');
    const hist = (tb?.history || []).slice(0, 20).map((h) => row(
     `${String(h.provider || '').toUpperCase()} · ${h.kind} · ${h.reason || '—'}`,

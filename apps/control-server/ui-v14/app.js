@@ -359,7 +359,7 @@
    <div class="grow"></div>
    ${langSelect}
    ${authed ? (state.page === 'admin'
-    ? btn('section:funds', 'wallet', tr('budget'), 'wallet', tr('budget'))
+    ? btn('section:funds', 'wallet', availIdr !== null ? rp(availIdr) : tr('budget'), 'wallet', tr('budget'))
     : btn('fund', 'wallet', availIdr !== null ? rp(availIdr) : tr('budget'), 'wallet', tr('budget'))) : ''}
    ${authed ? '<b class="sep"></b>' + btn('account', '', `<i class="avatar">${esc(avatarText)}</i> <span>${esc(roleText)}</span>${ico('chevron-down', 14)}`, 'account', 'Akun & keluar') : ''}
   `;
@@ -510,6 +510,7 @@
    updatedAt: j.updatedAt,
    expiresAt: j.expiresAt,
   }));
+  const activeAssets = new Set((state.assets || []).map((a) => a.id));
   const iJobs = (state.imageJobs || []).map((j) => ({
    id: j.id,
    kind: 'image',
@@ -517,8 +518,8 @@
    model: j.model,
    status: j.state,
    assetId: j.assetId,
-   mediaUrl: j.assetId ? A.assetMediaUrl(j.assetId) : null,
-   downloadUrl: j.assetId ? A.assetMediaUrl(j.assetId, true) : null,
+   mediaUrl: j.assetId && activeAssets.has(j.assetId) ? A.assetMediaUrl(j.assetId) : null,
+   downloadUrl: j.assetId && activeAssets.has(j.assetId) ? A.assetMediaUrl(j.assetId, true) : null,
    errorCode: j.errorCode,
    createdAt: j.updatedAt,
    updatedAt: j.updatedAt,
@@ -596,7 +597,9 @@
   const rows = mediaList();
   el.innerHTML = rows.length
    ? `<div class="cards">${rows.slice(0, state.viewLimit).map(cardHTML).join('')}</div>${rows.length > state.viewLimit ? btn('more', '', 'Tampilkan lagi', 'secondary') : ''}`
-   : `<div class="blank">${ico('folder-open', 32)}<h3>${state.q ? 'Tidak ada yang cocok' : state.page === 'drafts' ? 'Belum ada draf' : 'Belum ada data'}</h3>${btn('go:studio', 'plus', 'Buka studio', 'secondary')}</div>`;
+   : state.page === 'studio' && !state.q
+    ? `<div class="blank">${ico('folder-open', 32)}<h3>Belum ada hasil dalam 60 menit terakhir</h3>${btn('go:assets', 'folder-open', 'Lihat semua aset', 'secondary')}</div>`
+    : `<div class="blank">${ico('folder-open', 32)}<h3>${state.q ? 'Tidak ada yang cocok' : state.page === 'drafts' ? 'Belum ada draf' : 'Belum ada data'}</h3>${btn('go:studio', 'plus', 'Buka studio', 'secondary')}</div>`;
  }
 
  function paint() {
