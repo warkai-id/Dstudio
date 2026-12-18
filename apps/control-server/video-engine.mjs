@@ -190,9 +190,20 @@ async function channelCatalog(key,fresh=false){
    const transport=channelFetch;
    let r;
    const signal=AbortSignal.any([transfer.signal,AbortSignal.timeout(downloadTotalTimeoutMs)]);
-   if(url){
-    const rawHost=new URL(url).hostname.toLowerCase();j.resultHost=rawHost;
-    const safe=approvedVideoResultUrl(url,hosts);
+   const parseDownloadUrl=(raw)=>{
+    if(typeof raw!=='string')return null;
+    const trimmed=raw.trim();
+    if(!trimmed)return null;
+    if(trimmed.startsWith('/')&&!trimmed.startsWith('//')){
+     if(!providerOrigin)return null;
+     try{const u=new URL(trimmed,providerOrigin);return u.origin===providerOrigin?u:null;}catch{return null;}
+    }
+    try{return new URL(trimmed);}catch{return null;}
+   };
+   const parsed=parseDownloadUrl(url);
+   if(parsed){
+    const rawHost=parsed.hostname.toLowerCase();j.resultHost=rawHost;
+    const safe=approvedVideoResultUrl(parsed.href,hosts);
     // Auth header HANYA bila URL persis di origin provider resmi (tidak pernah bocor ke CDN pihak ketiga).
     const headers={accept:'video/mp4'};
     if(providerOrigin&&safe.origin===providerOrigin&&j.keyId&&/\/content(?:$|\?)/.test(safe.pathname)){
@@ -202,7 +213,7 @@ async function channelCatalog(key,fresh=false){
     r=await transport(safe.href,{method:'GET',headers,redirect:'manual',signal});
    }else{
     // Jalur resmi GET .../content dengan Task ID yang sama (tanpa re-POST; auth hanya ke origin provider).
-    if(!j.providerTaskId)throw bad('VIDEO_TASK_ID_MISSING',409);
+    if(!j.providerTaskId)throw url?bad('VIDEO_RESULT_URL_INVALID',502):bad('VIDEO_TASK_ID_MISSING',409);
     const a=await adapter(j);
     j.resultHost=providerHost;
     r=await a.content(j.providerTaskId,{signal});
@@ -216,7 +227,7 @@ async function channelCatalog(key,fresh=false){
     // Redirect TIDAK pernah membawa header Authorization ke host lain.
     r=await transport(next.href,{method:'GET',headers:{accept:'video/mp4'},redirect:'manual',signal});
    }
-   if(r.status!==200||!r.body||!['video/mp4','application/octet-stream'].includes((r.headers.get('content-type')||'').split(';')[0].toLowerCase()))throw bad('VIDEO_VIDEO_FETCH_FAILED',502);
+   if(r.status!==200||!r.body||!['video/mp4','application/octet-stream','binary/octet-stream'].includes((r.headers.get('content-type')||'').split(';')[0].toLowerCase()))throw bad('VIDEO_VIDEO_FETCH_FAILED',502);
    const length=r.headers.get('content-length');const size=length===null?null:Number(length);
    j.downloadBytes=0;j.downloadTotalBytes=Number.isSafeInteger(size)&&size>0?size:null;
    const media=await storage.ingest({stream:r.body,length:size,idleTimeoutMs:downloadIdleTimeoutMs,onProgress:({bytes,totalBytes})=>{j.downloadBytes=bytes;if(totalBytes)j.downloadTotalBytes=totalBytes;}});if(managed){try{await preparePreview(join(folder,'mp4',media.sha256+'.mp4'));j.previewError=null;}

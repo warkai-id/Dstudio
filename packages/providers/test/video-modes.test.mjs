@@ -226,3 +226,25 @@ test('LLM @-tag variants normalize per provider while protecting emails, handles
  assert.throws(() => compileVideo({ model: c3Model.id, mode: 'reference', resolution: '720p', ratio: '16:9', duration: 6, prompt: 'Pakai @image0', assets: refs }, (id) => assets[id]), { code: 'VIDEO_TAG_UNBOUND' });
  assert.throws(() => compileVideo({ model: c3Model.id, mode: 'reference', resolution: '720p', ratio: '16:9', duration: 6, prompt: 'Pakai [referensi terlepas]', assets: refs }, (id) => assets[id]), { code: 'VIDEO_TAG_UNBOUND' });
 });
+
+test('888API getStatus resolves relative /v1/videos paths and discards malformed or non-string url values', async () => {
+ const relAdapter = channelAdapter('888api', 'dummy-888-key', async () =>
+  Response.json({ status: 'completed', url: '/v1/videos/task_rel/content' }),
+ );
+ assert.equal((await relAdapter.getStatus('task_rel')).videoUrl, 'https://888api.xin/v1/videos/task_rel/content');
+
+ const badStrAdapter = channelAdapter('888api', 'dummy-888-key', async () =>
+  Response.json({ status: 'completed', url: 'not-a-valid-url' }),
+ );
+ assert.equal((await badStrAdapter.getStatus('task_bad')).videoUrl, undefined);
+
+ const objAdapter = channelAdapter('888api', 'dummy-888-key', async () =>
+  Response.json({ status: 'completed', url: { bad: true } }),
+ );
+ assert.equal((await objAdapter.getStatus('task_obj')).videoUrl, undefined);
+
+ const absAdapter = channelAdapter('888api', 'dummy-888-key', async () =>
+  Response.json({ status: 'completed', url: 'https://cdn.example.com/a.mp4' }),
+ );
+ assert.equal((await absAdapter.getStatus('task_abs')).videoUrl, 'https://cdn.example.com/a.mp4');
+});

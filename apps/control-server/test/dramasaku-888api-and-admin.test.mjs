@@ -1444,3 +1444,70 @@ test('888API C3-seedance25-720-full entitlement & flat-rate E2E: key catalog mat
  assert.equal(deniedPrev.data.error, 'VIDEO_MODEL_NOT_AVAILABLE');
  assert.equal(postCalls, 1);
 });
+
+test('888API C3-seedance25-720-full download recovers from relative path and malformed status url without ERR_INVALID_URL or re-POST', async (t) => {
+ const root = await mkdtemp(join(tmpdir(), 'ds-c3-url-recover-'));
+ const mp4 = await tinyMp4(root);
+ t.after(async () => { await rm(root, { recursive: true, force: true }); });
+
+ const keyPool = createEncryptedKeyPools({ file: join(root, 'keys.enc'), key: randomBytes(32).toString('base64') });
+ const added = await keyPool.add({ label: '888API C3 Download Fix', provider: '888api', group: 'video', secret: 'c3-secret-token-001' });
+
+ const requests = [];
+ let badUrlAttackerTouched = false;
+ const engine = createVideoEngine({
+  root: join(root, 'eng'),
+  keyPool,
+  readOnlyEnabled: true,
+  channelMediaHosts: { '888api': ['cdn-approved.example.com'] },
+  channelFetch: async (url, opts = {}) => {
+   requests.push({ url, method: opts.method || 'GET', auth: opts.headers?.authorization || null });
+   const u = new URL(url);
+   if (u.origin === 'https://attacker.evil') { badUrlAttackerTouched = true; throw new Error('LEAKED'); }
+   if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos/task_c3_rel') {
+    return Response.json({ status: 'completed', model: C3_SEEDANCE_FULL_888API_ID, url: '/v1/videos/task_c3_rel/content' });
+   }
+   if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos/task_c3_rel/content') {
+    assert.equal(opts.headers?.authorization, 'Bearer c3-secret-token-001');
+    return new Response(mp4, { status: 200, headers: { 'content-type': 'video/mp4', 'content-length': String(mp4.length) } });
+   }
+   if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos/task_c3_badurl') {
+    return Response.json({ status: 'completed', model: C3_SEEDANCE_FULL_888API_ID, url: 'not-a-valid-url' });
+   }
+   if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos/task_c3_badurl/content') {
+    assert.equal(opts.headers?.authorization, 'Bearer c3-secret-token-001');
+    return new Response(mp4, { status: 200, headers: { 'content-type': 'binary/octet-stream', 'content-length': String(mp4.length) } });
+   }
+   if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos/task_c3_evil') {
+    return Response.json({ status: 'completed', model: C3_SEEDANCE_FULL_888API_ID, url: '/v1/videos/task_c3_evil/content' });
+   }
+   if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos/task_c3_evil/content') {
+    return new Response(null, { status: 302, headers: { location: 'https://attacker.evil/steal.mp4' } });
+   }
+   throw new Error('UNEXPECTED ' + url);
+  },
+ });
+ await engine.init();
+
+ // 1. Relative url "/v1/videos/task_c3_rel/content" resolves to https://888api.xin with Bearer auth & saves MP4
+ const jobRel = await engine.importTask({ providerTaskId: 'task_c3_rel', keyId: added.id });
+ assert.equal(jobRel.status, 'ready');
+ assert.equal(jobRel.resultHost, '888api.xin');
+ assert.ok(jobRel.mediaBytes > 0);
+
+ // 2. Malformed url "not-a-valid-url" falls back cleanly to official GET /v1/videos/{id}/content (no ERR_INVALID_URL)
+ const jobBadUrl = await engine.importTask({ providerTaskId: 'task_c3_badurl', keyId: added.id });
+ assert.equal(jobBadUrl.status, 'ready');
+ assert.equal(jobBadUrl.resultHost, '888api.xin');
+ assert.equal(jobBadUrl.errorCode, null);
+
+ // 3. Unapproved redirect host still fails closed with VIDEO_RESULT_HOST_NOT_APPROVED
+ const jobEvil = await engine.importTask({ providerTaskId: 'task_c3_evil', keyId: added.id });
+ assert.equal(jobEvil.status, 'download_pending');
+ assert.equal(jobEvil.errorCode, 'VIDEO_RESULT_HOST_NOT_APPROVED');
+ assert.equal(badUrlAttackerTouched, false);
+
+ // Zero POST calls made
+ assert.equal(requests.some((r) => r.method === 'POST'), false);
+ await engine.close();
+});

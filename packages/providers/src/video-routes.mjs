@@ -565,6 +565,27 @@ export function resolveSubmitTimeoutMs({ provider = "", model = "", env = proces
   return provider === "888api" && (model === SEEDANCE_JM_888API_ID || model === C3_SEEDANCE_FULL_888API_ID) ? JM_SUBMIT_TIMEOUT_MS : SUBMIT_TIMEOUT_MS;
 }
 
+function resolveStatusVideoUrl(candidates, origin) {
+  const expectedOrigin = origin ? new URL(origin).origin : null;
+  for (const raw of candidates) {
+    if (typeof raw !== "string") continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+      if (!expectedOrigin) continue;
+      try {
+        const u = new URL(trimmed, expectedOrigin);
+        if (u.origin === expectedOrigin) return u.href;
+      } catch {}
+      continue;
+    }
+    try {
+      return new URL(trimmed).href;
+    } catch {}
+  }
+  return undefined;
+}
+
 export function channelAdapter(provider, secret, fetchImpl, options = {}) {
   const origin = origins[provider];
   if (!profiles.some((model) => model.provider === provider))
@@ -637,19 +658,23 @@ export function channelAdapter(provider, secret, fetchImpl, options = {}) {
       if (["completed", "succeeded", "success"].includes(state))
         return {
           state: "succeeded",
-          videoUrl:
+          videoUrl: resolveStatusVideoUrl(
             provider === "hubmodel"
-              ? (body.url ?? d.url ?? body.metadata?.url ?? d.metadata?.url ?? body.data?.[0]?.url ?? d.data?.[0]?.url)
-              : (body.url ??
-                d.url ??
-                body.metadata?.url ??
-                d.metadata?.url ??
-                body.result_url ??
-                body.video_url ??
-                body.data?.video_url ??
-                body.output?.video_url ??
-                body.data?.[0]?.url ??
-                d.data?.[0]?.url),
+              ? [body.url, d.url, body.metadata?.url, d.metadata?.url, body.data?.[0]?.url, d.data?.[0]?.url]
+              : [
+                  body.url,
+                  d.url,
+                  body.metadata?.url,
+                  d.metadata?.url,
+                  body.result_url,
+                  body.video_url,
+                  body.data?.video_url,
+                  body.output?.video_url,
+                  body.data?.[0]?.url,
+                  d.data?.[0]?.url,
+                ],
+            origin,
+          ),
         };
       if (["failed", "failure", "cancelled", "expired"].includes(state))
         return { state: "failed", errorCode: feedbackCode(body) };
