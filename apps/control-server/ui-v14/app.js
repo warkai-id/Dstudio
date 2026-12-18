@@ -155,12 +155,13 @@
  }
 
  function compiled(d = doc()) {
-  if (!d.dir || Object.keys(d.dir).length === 0) return String(d.prompt || '').trim();
+  const basePrompt = A.normalizePromptTags(String(d.prompt || '').trim());
+  if (!d.dir || Object.keys(d.dir).length === 0) return basePrompt;
   const instructions = Object.entries(d.dir)
    .filter(([k, v]) => v && Object.hasOwn(dirLabels, k))
    .map(([k, v]) => dirLabels[k] + ' — ' + v);
   if (d.dir.move && d.dir.end) instructions.push('Pertahankan arah dan identitas subjek sepanjang shot.');
-  return [String(d.prompt || '').trim(), instructions.join('. ')].filter(Boolean).join('\n\n');
+  return [basePrompt, instructions.join('. ')].filter(Boolean).join('\n\n');
  }
 
  function directionHints(d) {
@@ -189,10 +190,10 @@
   if ([...txt].length > maxChars) return 'Prompt melebihi batas ' + maxChars.toLocaleString('id-ID') + ' karakter untuk model ini.';
   if (String(d.prompt || '').includes('[referensi terlepas]')) return 'Ganti penanda [referensi terlepas] sebelum melanjutkan.';
   if (txt.includes('@')) {
-   const pattern = /@(image|audio|video)(\d+)\b/g;
-   let tag;
-   while ((tag = pattern.exec(txt))) {
-    if (tag[2][0] === '0' || +tag[2] > count[tag[1]]) return 'Tag @ belum memiliki lampiran. Periksa nomor referensi.';
+   for (const tag of A.extractPromptTags(txt)) {
+    if (tag.index < 1 || tag.index > (count[tag.kind] || 0)) {
+     return 'Tag @ belum memiliki lampiran. Periksa nomor referensi.';
+    }
    }
   }
   const refErr = A.checkRefs(spec, isVideo, d.refs, count);
@@ -1216,7 +1217,14 @@
     modal('Editor prompt', `<textarea id="largePrompt" aria-label="Editor prompt">${esc(d.prompt)}</textarea>${foot('saveText', 'Terapkan')}`, true);
     $('#largePrompt')?.focus();
     return;
-   case 'saveText': d.prompt = $('#largePrompt')?.value ?? d.prompt; close(); paint(); return;
+   case 'saveText': {
+    const rawText = $('#largePrompt')?.value ?? d.prompt;
+    const normalizedText = A.normalizePromptTags(rawText);
+    d.prompt = normalizedText;
+    close(); paint();
+    if (normalizedText !== rawText) toast('Tag @ referensi otomatis disesuaikan ke format studio.');
+    return;
+   }
    case 'limits':
     if (!spec) return;
     modal('Info Lampiran',
@@ -1336,6 +1344,23 @@
 
  fileInput.addEventListener('change', () => {
   handleUploadFiles(fileInput.files);
+ });
+
+ document.addEventListener('paste', (e) => {
+  const x = e.target;
+  if (x?.id !== 'prompt') return;
+  setTimeout(() => {
+   const current = x.value;
+   const normalized = A.normalizePromptTags(current);
+   if (normalized === current) return;
+   const pos = Math.min(x.selectionStart ?? normalized.length, normalized.length);
+   x.value = normalized;
+   doc().prompt = normalized;
+   state.cursor = pos;
+   try { x.setSelectionRange(pos, pos); } catch {}
+   updateForm();
+   toast('Tag @ referensi otomatis disesuaikan ke format studio.');
+  }, 0);
  });
 
  document.addEventListener('input', (e) => {

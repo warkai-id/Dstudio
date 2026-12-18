@@ -245,11 +245,46 @@ export function resolveVideoPayloadShape(options = {}) {
     `DRAMASAKU_PAYLOAD_SHAPE tidak valid: ${JSON.stringify(raw)} — harus "content" atau "legacy"`,
   );
 }
+const REF_TAG_VARIANT_RE =
+  /(?<![\w@])@(image|img|pic|picture|gambar|foto|video|vid|clip|audio|aud|sound|suara)(?:[ \t_-]|#)*(\d+)(?!\w)/gi;
+const REF_TAG_KIND_ALIAS = Object.freeze({
+  image: "image",
+  img: "image",
+  pic: "image",
+  picture: "image",
+  gambar: "image",
+  foto: "image",
+  video: "video",
+  vid: "video",
+  clip: "video",
+  audio: "audio",
+  aud: "audio",
+  sound: "audio",
+  suara: "audio",
+});
+
+export function normalizeProviderPromptTags(prompt, provider = "888api") {
+  const text = String(prompt ?? "");
+  return text.replace(REF_TAG_VARIANT_RE, (full, rawKind, rawNum) => {
+    const kind = REF_TAG_KIND_ALIAS[String(rawKind || "").toLowerCase()];
+    const num = Number(rawNum);
+    if (!kind || !Number.isInteger(num) || num < 1) return full;
+    if (provider === "hubmodel") {
+      return "@" + kind[0].toUpperCase() + kind.slice(1) + num;
+    }
+    return "@" + kind + num;
+  });
+}
+
 export function compileVideo(input, resolveAsset, options = {}) {
   const model =
     profiles.find((m) => m.id === input?.model) ??
     candidateProfiles.find((m) => m.id === input?.model);
-  if (String(input?.prompt ?? "").includes("[missing-reference:"))
+  const rawPrompt = String(input?.prompt ?? "");
+  if (
+    rawPrompt.includes("[missing-reference:") ||
+    rawPrompt.includes("[referensi terlepas]")
+  )
     throw videoError("VIDEO_TAG_UNBOUND");
   const counts = { image: 0, audio: 0, video: 0 };
   const refs = input?.assets ?? [];
@@ -258,10 +293,10 @@ export function compileVideo(input, resolveAsset, options = {}) {
     const a = resolveAsset(ref?.assetId);
     if (a) counts[a.kind]++;
   }
-  for (const m of String(input?.prompt || "").matchAll(
-    /(?<![\w@])@(image|audio|video)[ \t]*(\d+)\b/gi,
-  )) {
-    if (Number(m[2]) < 1 || Number(m[2]) > counts[m[1].toLowerCase()])
+  for (const m of rawPrompt.matchAll(REF_TAG_VARIANT_RE)) {
+    const kind = REF_TAG_KIND_ALIAS[String(m[1] || "").toLowerCase()];
+    const num = Number(m[2]);
+    if (!kind || num < 1 || num > counts[kind])
       throw videoError("VIDEO_TAG_UNBOUND");
   }
   if (!model) throw videoError("VIDEO_MODEL_NOT_DOCUMENTED");
@@ -335,16 +370,10 @@ export function compileVideo(input, resolveAsset, options = {}) {
   }
   if (options.forDispatch && missingReferences.length)
     throw videoError("VIDEO_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE");
-  // Token referensi Hubmodel dinormalisasi ke @Image1/@Audio1 (kapital, tanpa spasi).
-  // Untuk 888API (POST /v1/videos), teks prompt tidak dimodifikasi sepihak.
-  const prompt =
-    model.provider === "hubmodel"
-      ? input.prompt.replace(
-          /(?<![\w@])@(image|audio|video)[ \t]*(\d+)\b/gi,
-          (_, kind, n) =>
-            "@" + kind[0].toUpperCase() + kind.slice(1).toLowerCase() + Number(n),
-        )
-      : input.prompt;
+  // Normalisasi varian tag @ dari berbagai LLM sesuai dialek provider:
+  // - Hubmodel -> @Image1/@Video1/@Audio1 (TitleCase, tanpa spasi)
+  // - 888API   -> @image1/@video1/@audio1 (lowercase, tanpa spasi)
+  const prompt = normalizeProviderPromptTags(input.prompt, model.provider);
   const payload =
     model.provider === "888api"
       ? {

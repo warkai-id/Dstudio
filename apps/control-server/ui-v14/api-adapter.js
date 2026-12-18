@@ -53,6 +53,38 @@
   return data;
  }
 
+ const REF_TAG_RE = /(?<![\w@])@(image|img|pic|picture|gambar|foto|video|vid|clip|audio|aud|sound|suara)(?:[ \t_-]|#)*(\d+)(?!\w)/gi;
+ const TAG_KIND_ALIAS = Object.freeze({
+  image: 'image', img: 'image', pic: 'image', picture: 'image', gambar: 'image', foto: 'image',
+  video: 'video', vid: 'video', clip: 'video',
+  audio: 'audio', aud: 'audio', sound: 'audio', suara: 'audio',
+ });
+
+ function canonicalTagKind(raw) {
+  return TAG_KIND_ALIAS[String(raw || '').toLowerCase()] || null;
+ }
+
+ function normalizePromptTags(prompt) {
+  return String(prompt || '').replace(REF_TAG_RE, (full, rawKind, rawNum) => {
+   const kind = canonicalTagKind(rawKind);
+   const num = Number(rawNum);
+   if (!kind || !Number.isInteger(num) || num < 1) return full;
+   return '@' + kind + num;
+  });
+ }
+
+ function extractPromptTags(prompt) {
+  const out = [];
+  const text = String(prompt || '');
+  for (const m of text.matchAll(REF_TAG_RE)) {
+   const kind = canonicalTagKind(m[1]);
+   const num = Number(m[2]);
+   if (!kind) continue;
+   out.push({ raw: m[0], kind, index: num, canonical: num >= 1 ? ('@' + kind + num) : m[0] });
+  }
+  return out;
+ }
+
  function orderTags(refs) {
   const n = { audio: 0, video: 0, image: 0 };
   return (refs || []).map((a) => '@' + a.kind + (++n[a.kind]));
@@ -62,7 +94,13 @@
   const next = orderTags(after);
   const ids = new Map(after.map((x, i) => [x.id, next[i]]));
   const change = new Map(orderTags(before).map((k, i) => [k, ids.get(before[i].id) || '[referensi terlepas]']));
-  return String(prompt || '').replace(/@(video|audio|image)\d+\b/g, (x) => change.get(x) || x);
+  return String(prompt || '').replace(REF_TAG_RE, (full, rawKind, rawNum) => {
+   const kind = canonicalTagKind(rawKind);
+   const num = Number(rawNum);
+   if (!kind || !Number.isInteger(num) || num < 1) return full;
+   const canonical = '@' + kind + num;
+   return change.get(canonical) || canonical;
+  });
  }
 
  function moveReference(draft, from, to) {
@@ -293,6 +331,8 @@
   setCsrf(t) { csrfToken = t || null; },
   orderTags,
   remap,
+  normalizePromptTags,
+  extractPromptTags,
   moveReference,
   totals,
   activeRatiosForImage,

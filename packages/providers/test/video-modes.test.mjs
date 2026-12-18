@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {videoCatalog,validateProviderReference} from '../src/video-plan.mjs';
-import {profiles,compileVideo,channelAdapter,SUBMIT_TIMEOUT_MS,JM_SUBMIT_TIMEOUT_MS,POLL_TIMEOUT_MS,resolveSubmitTimeoutMs} from '../src/video-routes.mjs';
+import {profiles,compileVideo,normalizeProviderPromptTags,channelAdapter,SUBMIT_TIMEOUT_MS,JM_SUBMIT_TIMEOUT_MS,POLL_TIMEOUT_MS,resolveSubmitTimeoutMs} from '../src/video-routes.mjs';
 const assets={
  a:{id:'a',kind:'image',sha256:'1'.repeat(64),width:600,height:600,providerReference:'https://cdn.example.com/start.png'},
  b:{id:'b',kind:'image',sha256:'2'.repeat(64),width:600,height:600,providerReference:'https://cdn.example.com/end.png'},
@@ -187,4 +187,42 @@ test('888API C3-seedance25-720-full specific limits (adaptive ratio, 45.000-char
  assert.equal(c3Ok.payload.ratio, 'adaptive');
  assert.equal(c3Ok.payload.seconds, 30);
  assert.throws(() => compileVideo({ model: c3Model.id, mode: 'reference', prompt: 'ok', ratio: '16:9', resolution: '720p', duration: 10, assets: [{ assetId: 'v16', role: 'reference_video' }, { assetId: 'a18', role: 'reference_audio' }] }, (id) => map[id], { forDispatch: true }), { code: 'STUDIO_VIDEO_TOTAL_DURATION' });
+});
+
+test('LLM @-tag variants normalize per provider while protecting emails, handles, and rejecting unbound/zero/detached tags', () => {
+ assert.equal(
+  normalizeProviderPromptTags('Scene @Image 1 & @IMG_02 with @gambar-1, @Vid#1, @suara 01. Keep user@image1.com @dramasaku @image1080p @@image1.', '888api'),
+  'Scene @image1 & @image2 with @image1, @video1, @audio1. Keep user@image1.com @dramasaku @image1080p @@image1.',
+ );
+ assert.equal(
+  normalizeProviderPromptTags('Scene @img 1 + @video_01 + @aud-1.', 'hubmodel'),
+  'Scene @Image1 + @Video1 + @Audio1.',
+ );
+
+ const c3Model = profiles.find((m) => m.id === 'C3-seedance25-720-full');
+ const hubModel = profiles.find((m) => m.id === 'seedance2.5-S（全参考）');
+ const refs = [
+  { assetId: 'a', role: 'reference_image' },
+  { assetId: 'b', role: 'reference_image' },
+  { assetId: 'v', role: 'reference_video' },
+  { assetId: 'a1', role: 'reference_audio' },
+ ];
+ const c3Plan = compileVideo({
+  model: c3Model.id, mode: 'reference', resolution: '720p', ratio: '16:9', duration: 6,
+  prompt: 'Tokoh @Image 1 dan @gambar_02 bergerak seperti @Vid-1 dengan @suara 1 (user@image9.com aman).',
+  assets: refs,
+ }, (id) => assets[id], { forDispatch: true });
+ assert.equal(c3Plan.payload.prompt, 'Tokoh @image1 dan @image2 bergerak seperti @video1 dengan @audio1 (user@image9.com aman).');
+
+ const hubPlan = compileVideo({
+  model: hubModel.id, mode: 'reference', resolution: '720p', ratio: '16:9', duration: 6,
+  prompt: 'Tokoh @img_1 dan @foto 2 ikut @clip#1 suara @aud01.',
+  assets: refs,
+ }, (id) => assets[id], { forDispatch: true });
+ assert.equal(hubPlan.payload.prompt, 'Tokoh @Image1 dan @Image2 ikut @Video1 suara @Audio1.');
+
+ // Out-of-range alias, zero index, and detached marker must be rejected
+ assert.throws(() => compileVideo({ model: c3Model.id, mode: 'reference', resolution: '720p', ratio: '16:9', duration: 6, prompt: 'Pakai @img_9', assets: refs }, (id) => assets[id]), { code: 'VIDEO_TAG_UNBOUND' });
+ assert.throws(() => compileVideo({ model: c3Model.id, mode: 'reference', resolution: '720p', ratio: '16:9', duration: 6, prompt: 'Pakai @image0', assets: refs }, (id) => assets[id]), { code: 'VIDEO_TAG_UNBOUND' });
+ assert.throws(() => compileVideo({ model: c3Model.id, mode: 'reference', resolution: '720p', ratio: '16:9', duration: 6, prompt: 'Pakai [referensi terlepas]', assets: refs }, (id) => assets[id]), { code: 'VIDEO_TAG_UNBOUND' });
 });

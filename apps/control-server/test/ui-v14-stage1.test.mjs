@@ -682,3 +682,47 @@ test('Video poster cache extracts valid JPEG thumbnail via ffmpeg and serves cac
   await rm(dir, { recursive: true, force: true });
  }
 });
+
+test('UI V1.4 api-adapter & image-plan normalize and remap LLM @-tag variants cleanly', async () => {
+ const vm = await import('node:vm');
+ const { compileImageRequest } = await import('../../../packages/providers/src/image-plan.mjs');
+ const adapterSrc = await readFile(new URL('../ui-v14/api-adapter.js', import.meta.url), 'utf8');
+ const sandbox = { window: {}, crypto: { getRandomValues: (a) => a }, fetch: async () => { throw new Error('unused'); } };
+ vm.createContext(sandbox);
+ vm.runInContext(adapterSrc, sandbox);
+ const A = sandbox.window.DSApi;
+
+ assert.equal(
+  A.normalizePromptTags('Shot @Image 1, @IMG_02, @gambar-1, @Vid#1, @suara 01 (user@image9.com @dramasaku @image1080p)'),
+  'Shot @image1, @image2, @image1, @video1, @audio1 (user@image9.com @dramasaku @image1080p)',
+ );
+
+ // Reorder & remove still remap even when user pasted un-normalized LLM tags
+ const r1 = { id: 'a', kind: 'image', name: 'A.png' };
+ const r2 = { id: 'b', kind: 'image', name: 'B.png' };
+ const v1 = { id: 'v', kind: 'video', name: 'V.mp4' };
+ const draft = { prompt: 'Karakter @Image 1 dan @img_02 ikut @Vid 1.', refs: [r1, r2, v1] };
+ assert.equal(A.moveReference(draft, 0, 1), true);
+ assert.equal(draft.prompt, 'Karakter @image2 dan @image1 ikut @video1.');
+ assert.equal(A.remap('Hapus @Gambar 2 dan @foto_01', [r1, r2], [r1]), 'Hapus [referensi terlepas] dan @image1');
+
+ // Extract catches zero-index and out-of-range aliases
+ const tags = A.extractPromptTags('Cek @img_0 dan @gambar 5');
+ assert.deepEqual(Array.from(tags, (t) => [t.kind, t.index]), [['image', 0], ['image', 5]]);
+
+ // Image Studio backend normalizes LLM variants to "@Image N" and rejects unbound/video tags
+ const fakeAsset = { id: 'a'.repeat(24), kind: 'image', mime: 'image/png', bytes: 1024, sha256: '1'.repeat(64) };
+ const imgPlan = compileImageRequest(
+  { model: 'gpt-image-2', prompt: 'Gabungkan @img_01 dan @gambar 1 (email@image9.com)', size: '1024x1024', references: [fakeAsset.id] },
+  (id) => (id === fakeAsset.id ? fakeAsset : null),
+ );
+ assert.equal(imgPlan.input.prompt, 'Gabungkan @Image 1 dan @Image 1 (email@image9.com)');
+ assert.throws(
+  () => compileImageRequest({ model: 'gpt-image-2', prompt: 'Pakai @img_2', size: '1024x1024', references: [fakeAsset.id] }, () => fakeAsset),
+  { code: 'IMAGE_REFERENCE_TAG_UNBOUND' },
+ );
+ assert.throws(
+  () => compileImageRequest({ model: 'gpt-image-2', prompt: 'Pakai @vid 1', size: '1024x1024', references: [fakeAsset.id] }, () => fakeAsset),
+  { code: 'IMAGE_REFERENCE_TAG_UNBOUND' },
+ );
+});

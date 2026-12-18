@@ -80,16 +80,29 @@ export function compileImageRequest(input, resolve = () => null, modelSpecs = IM
   if (files.reduce((n, f) => n + f.bytes, 0) > model.maxReferenceBytes)
     bad("IMAGE_REFERENCES_MAX_20MB");
   const allowed = new Set(files.map((f, i) => "@Image " + (i + 1)));
-  for (const tag of prompt.matchAll(/@(image|audio|video)\s*(\d+)\b/gi)) {
+  const imageTagRe =
+    /(?<![\w@])@(image|img|pic|picture|gambar|foto|video|vid|clip|audio|aud|sound|suara)(?:[ \t_-]|#)*(\d+)(?!\w)/gi;
+  const imageKindAlias = new Set(["image", "img", "pic", "picture", "gambar", "foto"]);
+  if (prompt.includes("[referensi terlepas]") || prompt.includes("[missing-reference:"))
+    bad("IMAGE_REFERENCE_TAG_UNBOUND");
+  for (const tag of prompt.matchAll(imageTagRe)) {
+    const num = Number(tag[2]);
     if (
-      tag[1].toLowerCase() !== "image" ||
-      !allowed.has("@Image " + Number(tag[2]))
+      !imageKindAlias.has(tag[1].toLowerCase()) ||
+      !Number.isInteger(num) ||
+      !allowed.has("@Image " + num)
     )
       bad("IMAGE_REFERENCE_TAG_UNBOUND");
   }
+  const normalizedPrompt = prompt.replace(imageTagRe, (full, rawKind, rawNum) => {
+    const num = Number(rawNum);
+    if (!imageKindAlias.has(rawKind.toLowerCase()) || !Number.isInteger(num) || num < 1)
+      return full;
+    return "@Image " + num;
+  });
   const normalized = {
     model: model.id,
-    prompt,
+    prompt: normalizedPrompt,
     size,
     references: [...references],
   };
