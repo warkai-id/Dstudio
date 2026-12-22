@@ -15,6 +15,7 @@ import {
   HAPPYWAN_888API_ID,
   SEEDANCE_JM_888API_ID,
   C3_SEEDANCE_FULL_888API_ID,
+  MF_KLING45_888API_ID,
   compileVideo,
   channelAdapter,
   SUBMIT_TIMEOUT_MS,
@@ -65,6 +66,22 @@ function makeClient(base) {
         method,
         headers,
         body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
+      });
+      const ct = r.headers.get('content-type') || '';
+      const data = ct.includes('application/json') ? await r.json() : await r.arrayBuffer();
+      return { status: r.status, data, headers: r.headers };
+    },
+    async upload(path, binary, extraHeaders = {}) {
+      const r = await fetch(base + path, {
+        method: 'POST',
+        headers: {
+          ...(cookie ? { cookie } : {}),
+          origin: base,
+          'x-dramasaku-csrf': csrf,
+          'content-type': 'application/octet-stream',
+          ...extraHeaders,
+        },
+        body: binary,
       });
       const ct = r.headers.get('content-type') || '';
       const data = ct.includes('application/json') ? await r.json() : await r.arrayBuffer();
@@ -1670,4 +1687,159 @@ test('888API Shanghai sh-cos-v1 fallback triggers on origin 503 with stripped au
  // Verify no POSTs were ever issued
  assert.equal(seen.some((s) => s.url.endsWith('/v1/videos')), false);
  await engine.close();
+});
+
+test('888API MF-Kling4.5 entitlement, 480p vs 1080p tiered pricing, first_frame/last_frame payload, strict video-ref rejection, and fail-closed', async (t) => {
+ const dir = await mkdtemp(join(tmpdir(), 'ds-mf-kling45-'));
+ const mp4 = await tinyMp4(dir);
+ const port = 52600 + Math.floor(Math.random() * 600);
+ let keyHasKling = true;
+ let postCalls = 0;
+ let capturedPayload = null;
+
+ const mockFetch = async (url, opts = {}) => {
+  const u = new URL(url);
+  if (u.origin === 'https://888api.xin' && u.pathname === '/v1/models') {
+   return Response.json({
+    data: keyHasKling
+     ? [{ id: HAPPYWAN_888API_ID }, { id: SEEDANCE_JM_888API_ID }, { id: C3_SEEDANCE_FULL_888API_ID }, { id: MF_KLING45_888API_ID }]
+     : [{ id: HAPPYWAN_888API_ID }],
+   });
+  }
+  if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos' && opts.method === 'POST') {
+   postCalls++;
+   capturedPayload = JSON.parse(opts.body);
+   return Response.json({ id: 'task_kling45_e2e_001', status: 'queued' });
+  }
+  if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos/task_kling45_e2e_001') {
+   return Response.json({ id: 'task_kling45_e2e_001', status: 'completed' });
+  }
+  if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos/task_kling45_e2e_001/content') {
+   return new Response(mp4, { status: 200, headers: { 'content-type': 'video/mp4', 'content-length': String(mp4.length) } });
+  }
+  throw new Error('UNEXPECTED_URL ' + url);
+ };
+
+ const app = createLocalConsole({
+  port,
+  internalTeam: true,
+  managedVideo: true,
+  staging888Paid: true,
+  publicOrigin: 'https://studio-kling.example.com',
+  referenceMediaOrigin: 'https://media-kling.example.com',
+  channelMediaHosts: { '888api': ['888api.xin'] },
+  adminToken: 'admin-token-mf-kling45-test-123456',
+  vaultKey: randomBytes(32).toString('base64'),
+  vaultFile: join(dir, 'vault.enc.json'),
+  assetRoot: join(dir, 'assets'),
+  keyTestFetchImpl: mockFetch,
+  channelFetch: mockFetch,
+  videoFetchImpl: mockFetch,
+ });
+ await app.listen();
+ t.after(async () => {
+  await new Promise((r) => app.server.close(r));
+  await rm(dir, { recursive: true, force: true });
+ });
+
+ const base = `http://127.0.0.1:${port}`;
+ const admin = makeClient(base);
+ assert.equal((await admin.login('admin-token-mf-kling45-test-123456')).status, 200);
+
+ // 1. Add key + verify entitlement + add budget Rp 30.000
+ const k888 = await admin.call('/api/key-pools', 'POST', { group: 'video', provider: '888api', label: '888 Kling Key', secret: 'mock-888-kling-secret-001' });
+ assert.equal(k888.status, 201);
+ const tested = await admin.call('/api/key-pools/test', 'POST', { keyId: k888.data.key.id });
+ assert.equal(tested.status, 200);
+ assert.ok(tested.data.matchingVideoModels.includes(MF_KLING45_888API_ID));
+ assert.equal((await admin.call('/api/team-budget/allocate', 'POST', { provider: '888api', amountIdr: 30000, reason: 'Kling test budget' })).status, 200);
+
+ // 2. Strict video upload guard rejects video upload for MF-Kling4.5 (maxVideos: 0)
+ const vidRej = await admin.upload('/api/assets', mp4, {
+  'x-asset-name': 'clip.mp4',
+  'x-attachment-kind': 'video',
+  'x-video-model': MF_KLING45_888API_ID,
+ });
+ assert.equal(vidRej.status, 422);
+ assert.equal(vidRej.data.error, 'VIDEO_REFERENCE_NOT_SUPPORTED_BY_MODEL');
+
+ // 3. Upload 2 valid PNG frames
+ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7+X2kAAAAASUVORK5CYII=', 'base64');
+ const upImg = async (name) => {
+  const res = await admin.upload('/api/assets', png, {
+   'x-asset-name': name,
+   'x-attachment-kind': 'image',
+   'x-video-model': MF_KLING45_888API_ID,
+  });
+  assert.equal(res.status, 201);
+  return res.data.asset.id;
+ };
+ const img1 = await upImg('start.png');
+ const img2 = await upImg('end.png');
+
+ // 4. Preview tiered pricing: 480p 10s = ¥2.50 (Rp6.855) vs 1080p 10s = ¥5.90 (Rp16.178)
+ const prev480 = await admin.call('/api/video/preview', 'POST', {
+  model: MF_KLING45_888API_ID, mode: 'text_to_video', prompt: 'Sunrise over lake', duration: 10, ratio: '16:9', resolution: '480p', assets: [],
+ });
+ assert.equal(prev480.status, 200);
+ assert.equal(prev480.data.estimateCny, '2.50');
+ assert.equal(prev480.data.estimate, Math.round(0.25 * 10 * 2742));
+
+ const prev1080 = await admin.call('/api/video/preview', 'POST', {
+  model: MF_KLING45_888API_ID, mode: 'reference', prompt: 'Smooth transition from start to end frame', duration: 10, ratio: '16:9', resolution: '1080p',
+  assets: [{ assetId: img1, role: 'reference_image' }, { assetId: img2, role: 'reference_image' }],
+ });
+ assert.equal(prev1080.status, 200);
+ assert.equal(prev1080.data.estimateCny, '5.90');
+ assert.equal(prev1080.data.estimate, Math.round(0.59 * 10 * 2742));
+
+ // 5. Submit 1080p 10s First+Last Frame -> verify payload has first_frame & last_frame (NO images/videos/audios) + single debit ¥5.90
+ const sub = await admin.call('/api/video/submit', 'POST', {
+  input: {
+   model: MF_KLING45_888API_ID, mode: 'reference', prompt: 'Smooth transition from start to end frame', duration: 10, ratio: '16:9', resolution: '1080p',
+   assets: [{ assetId: img1, role: 'reference_image' }, { assetId: img2, role: 'reference_image' }],
+  },
+  consent: 'I_ACCEPT_PROVIDER_CHARGES',
+  actionId: 'kling45_submit_00001',
+  expectedQuote: prev1080.data.estimate,
+  expectedRequestHash: prev1080.data.requestHash,
+ });
+ assert.equal(sub.status, 201);
+ for (let i = 0; i < 60; i++) {
+  await app.videoEngine.pump();
+  const st = (await admin.call('/api/video/status')).data.jobs.find((j) => j.id === sub.data.job.id);
+  if (st?.status === 'ready') break;
+  if (st?.providerTaskId) await app.videoEngine.check(st.id).catch(() => {});
+  await new Promise((r) => setTimeout(r, 20));
+ }
+ const finalJob = (await admin.call('/api/video/status')).data.jobs.find((j) => j.id === sub.data.job.id);
+ assert.equal(finalJob.status, 'ready');
+ assert.ok(finalJob.assetId);
+ assert.equal(postCalls, 1);
+ assert.equal(capturedPayload.model, MF_KLING45_888API_ID);
+ assert.equal(capturedPayload.resolution, '1080p');
+ assert.equal(capturedPayload.seconds, 10);
+ assert.match(capturedPayload.first_frame, /^https:\/\/media-kling\.example\.com\/reference-media\//);
+ assert.match(capturedPayload.last_frame, /^https:\/\/media-kling\.example\.com\/reference-media\//);
+ assert.equal(capturedPayload.images, undefined);
+ assert.equal(capturedPayload.videos, undefined);
+ assert.equal(capturedPayload.audios, undefined);
+
+ const budgetAfter = (await admin.call('/api/team-budget')).data;
+ assert.equal(budgetAfter.providers['888api'].spentCny, '5.90');
+
+ // 6. Fail-closed entitlement when active key lacks MF-Kling4.5
+ keyHasKling = false;
+ assert.equal((await admin.call('/api/key-pools/update', 'POST', { id: k888.data.key.id, enabled: false })).status, 200);
+ const kNoKling = await admin.call('/api/key-pools', 'POST', { group: 'video', provider: '888api', label: '888 Tanpa Kling', secret: 'mock-888-no-kling-002' });
+ assert.equal(kNoKling.status, 201);
+ const retest = await admin.call('/api/key-pools/test', 'POST', { keyId: kNoKling.data.key.id });
+ assert.equal(retest.status, 200);
+ assert.ok(!retest.data.matchingVideoModels.includes(MF_KLING45_888API_ID));
+ const denied = await admin.call('/api/video/preview', 'POST', {
+  model: MF_KLING45_888API_ID, mode: 'text_to_video', prompt: 'Ditolak tanpa entitlement', duration: 5, ratio: '16:9', resolution: '480p', assets: [],
+ });
+ assert.equal(denied.status, 409);
+ assert.equal(denied.data.error, 'VIDEO_MODEL_NOT_AVAILABLE');
+ assert.equal(postCalls, 1);
 });

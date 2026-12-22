@@ -90,13 +90,13 @@ async function channelCatalog(key,fresh=false){
   }catch(e){j.assetError=e.code==='LOCAL_STORAGE_QUOTA'?e.code:'VIDEO_ASSET_SAVE_FAILED';}
   await save();
  }
- function snapshotPrice(provider,model){
+ function snapshotPrice(provider,model,resolution=null){
   // Snapshot tarif yang dipakai saat hold: dicatat di job agar settle memakai
   // versi harga yang sama, bukan harga katalog yang mungkin sudah berubah.
   // Resolver yang rusak/tidak ada -> null (bukan gagal submit).
   if(typeof priceVideo!=='function')return null;
   try{
-   const price=priceVideo({provider,model});
+   const price=priceVideo({provider,model,resolution});
    if(!price||typeof price!=='object')return null;
    const unitPrice=String(price.unitPrice||'');
    if(!/^\d{1,9}(\.\d{1,6})?$/.test(unitPrice))return null;
@@ -110,8 +110,8 @@ async function channelCatalog(key,fresh=false){
  // dengan researchPrice di operator-view.mjs); flat = tarif flat apa pun
  // durasinya. null bila model tidak punya tarif terverifikasi — pemanggil
  // jatuh kembali ke quote (plafon) seperti sebelum patch ini (D6).
- function estimateFor(provider,model,seconds,referenceVideoSeconds){
-  const price=snapshotPrice(provider,model);
+ function estimateFor(provider,model,seconds,referenceVideoSeconds,resolution=null){
+  const price=snapshotPrice(provider,model,resolution);
   if(!price)return null;
   const cny=Number(price.unitPrice);
   const hw=provider==='888api'&&model==='HappyWan-720p'?happyWanVideoQuote(seconds,referenceVideoSeconds,cny):null;
@@ -600,7 +600,7 @@ async function channelCatalog(key,fresh=false){
   // Estimasi live model+durasi (hold) dan estimasi termurah route (gate).
   // Dipakai server.mjs (videoStatus, preview) — sumber tarifnya sama
   // dengan settle (priceVideo), bukan tabel kedua.
-  estimateFor(provider,model,seconds,referenceVideoSeconds){return estimateFor(provider,model,seconds,referenceVideoSeconds);},
+  estimateFor(provider,model,seconds,referenceVideoSeconds,resolution=null){return estimateFor(provider,model,seconds,referenceVideoSeconds,resolution);},
   minEstimate(provider){return routeMinEstimate(provider);},
   async configure(input){return serial(async()=>{
    if(input.revision!==revision)throw bad('VIDEO_CONTROL_CHANGED',409);
@@ -724,7 +724,7 @@ async function channelCatalog(key,fresh=false){
     if(gated.duplicate)return pub(gated.duplicate);
     const {plan,provider,route,quote,estimate,clipKey,intentHash}=gated;
     let stagingReservedCents=null;
-    const price=snapshotPrice(provider,plan.model);
+    const price=snapshotPrice(provider,plan.model,plan.input.resolution);
     const happyWanBilling=provider==='888api'&&plan.model==='HappyWan-720p'?happyWanVideoQuote(plan.input.duration,plan.referenceVideoSeconds,price?.unitPrice):null;
     if(staging888Models){
      if(provider!=='888api'||!staging888Models.includes(plan.model))throw bad('VIDEO_MODEL_NOT_AVAILABLE',409);
@@ -744,7 +744,7 @@ async function channelCatalog(key,fresh=false){
     }
     const inputSummary={promptChars:[...plan.input.prompt].length,referenceCounts};
     const generationDetail=makeGenerationDetail(plan.input.prompt,(plan.input.assets??[]).map(({assetId,role})=>({assetId,role})));
-    const j={id:randomBytes(12).toString('hex'),ownerId,projectId,generationDetail,source,clipKey,intentHash,provider,model:plan.model,mode:plan.mode,duration:plan.input.duration,actionId,requestHash:plan.requestHash,input:plan.input,inputSummary,teamPaidPilot:usesTeamPilot,teamBudgetMode,quote:managed&&!usesTeamPilot&&!teamBudgetMode?quote:0,createdAt:now,updatedAt:now,status:'waiting'};
+    const j={id:randomBytes(12).toString('hex'),ownerId,projectId,generationDetail,source,clipKey,intentHash,provider,model:plan.model,mode:plan.mode,resolution:plan.input.resolution,duration:plan.input.duration,actionId,requestHash:plan.requestHash,input:plan.input,inputSummary,teamPaidPilot:usesTeamPilot,teamBudgetMode,quote:managed&&!usesTeamPilot&&!teamBudgetMode?quote:0,createdAt:now,updatedAt:now,status:'waiting'};
     // Dana yang ditahan = estimasi (videoCap di ledger = jumlah hold; ambang
     // overrun di settle ikut estimasi ini, bukan plafon — selisih biaya
     // aktual di atas estimasi masuk jalur approveOverrun admin yang sudah ada).

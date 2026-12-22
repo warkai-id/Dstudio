@@ -31,6 +31,7 @@ export const HT25_OFFICIAL_CHAIN_LIVE_ID = "seedance-2.5-HT（满血·官链）"
 export const HAPPYWAN_888API_ID = "HappyWan-720p";
 export const SEEDANCE_JM_888API_ID = "seedance2.5-720p-jm";
 export const C3_SEEDANCE_FULL_888API_ID = "C3-seedance25-720-full";
+export const MF_KLING45_888API_ID = "MF-Kling4.5";
 export const profiles = [
   // Batas prompt per exact model:
   // - seedance2.5-S（全参考）: TERVERIFIKASI 8.000 karakter (bukti tes Aragi:
@@ -169,6 +170,31 @@ export const profiles = [
     ratioOptions: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "adaptive"],
     referenceAudioFormats: ["audio/mpeg", "audio/wav", "audio/mp4", "audio/x-m4a"],
     note: "Dokumentasi resmi: flat ¥5,30/klip (≈ Rp14.533) · 720p · 5–30 detik · rasio 16:9/9:16/1:1/4:3/3:4/21:9/adaptive · maks 30 gambar/10 video/10 audio (maks 50 total item, gabungan video+audio maks 30 dtk) · prompt maks 45.000 karakter.",
+  },
+  // Model keempat 888API: MF-Kling4.5 (tarif per detik berdasarkan resolusi 480p/1080p).
+  // Sumber: dokumentasi resmi https://888api.xin/docs#MF-Kling4.5 (480p ¥0,25/dtk, 1080p ¥0,59/dtk,
+  // 4–45 dtk, 6 rasio, Teks ke Video / Frame Awal / Frame Awal+Akhir via first_frame & last_frame,
+  // tanpa referensi video/audio, prompt maks 22.000 karakter).
+  {
+    ...base,
+    id: MF_KLING45_888API_ID,
+    label: "MF Kling 4.5",
+    provider: "888api",
+    frameOnly: true,
+    promptMaxChars: 22000,
+    promptLimitVerified: true,
+    promptLimitSource: "provider",
+    maxImages: 2,
+    maxVideos: 0,
+    maxAudios: 0,
+    maxTotalReferences: 2,
+    minDuration: 4,
+    maxDuration: 45,
+    maxReferenceImageBytes: 30 * 1024 * 1024,
+    resolutions: ["480p", "1080p"],
+    ratioOptions: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
+    referenceAudioFormats: [],
+    note: "Dokumentasi resmi: 480p ¥0,25/dtk · 1080p ¥0,59/dtk · 4–45 detik · rasio 16:9/9:16/1:1/4:3/3:4/21:9 · Teks ke Video, Frame Awal (1 gambar), atau Frame Awal + Akhir (2 gambar) · tanpa video/audio referensi · prompt maks 22.000 karakter.",
   },
 ];
 
@@ -349,10 +375,17 @@ export function compileVideo(input, resolveAsset, options = {}) {
   const seen = new Set(),
     bindings = [],
     missingReferences = [],
-    media = { images: [], videos: [], audios: [] };
+    media = { images: [], videos: [], audios: [] },
+    frames = { first_frame: null, last_frame: null };
+  if (model.frameOnly && refs.some((r) => r?.role === "last_frame") && !refs.some((r) => r?.role === "first_frame")) {
+    throw videoError("ASSET_ROLE_MISMATCH");
+  }
   for (const ref of refs) {
     const a = resolveAsset(ref.assetId);
-    if (!a || ref.role !== "reference_" + a.kind || seen.has(a.id))
+    const validRole = model.frameOnly
+      ? (a?.kind === "image" && ["first_frame", "last_frame", "reference_image"].includes(ref.role))
+      : ref.role === "reference_" + a?.kind;
+    if (!a || !validRole || seen.has(a.id))
       throw videoError("ASSET_ROLE_MISMATCH");
     if (a.kind === "audio" && model.referenceAudioFormats && !model.referenceAudioFormats.includes(a.mime))
       throw videoError("REFERENCE_AUDIO_MP3_REQUIRED");
@@ -367,6 +400,19 @@ export function compileVideo(input, resolveAsset, options = {}) {
     if (!url) missingReferences.push(a.id);
     bindings.push({ id: a.id, sha: a.sha256, name });
     media[key].push(url);
+    if (model.frameOnly) {
+      if (ref.role === "first_frame") {
+        if (frames.first_frame) throw videoError("ASSET_ROLE_MISMATCH");
+        frames.first_frame = url;
+      } else if (ref.role === "last_frame") {
+        if (frames.last_frame) throw videoError("ASSET_ROLE_MISMATCH");
+        frames.last_frame = url;
+      } else if (!frames.first_frame) {
+        frames.first_frame = url;
+      } else if (!frames.last_frame) {
+        frames.last_frame = url;
+      }
+    }
   }
   if (options.forDispatch && missingReferences.length)
     throw videoError("VIDEO_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE");
@@ -401,7 +447,10 @@ export function compileVideo(input, resolveAsset, options = {}) {
   // array URL polos) untuk rollback tanpa deploy ulang.
   const payloadShape =
     model.provider === "hubmodel" ? resolveVideoPayloadShape(options) : "legacy";
-  if (model.provider === "hubmodel" && payloadShape === "content") {
+  if (model.frameOnly) {
+    if (frames.first_frame) payload.first_frame = frames.first_frame;
+    if (frames.last_frame) payload.last_frame = frames.last_frame;
+  } else if (model.provider === "hubmodel" && payloadShape === "content") {
     const contentKinds = {
       images: ["image_url", "reference_image"],
       videos: ["video_url", "reference_video"],

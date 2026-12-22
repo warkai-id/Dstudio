@@ -220,13 +220,15 @@
 
  function buildPayload(draft, isVideo, promptText, spec) {
   if (isVideo) {
+   const allowedRes = spec?.resolutions || ['720p'];
+   const resolution = allowedRes.includes(draft.resolution) ? draft.resolution : (allowedRes[0] || '720p');
    return {
     model: draft.model,
     mode: draft.mode,
     prompt: promptText,
     promptLanguage: draft.lang || 'id',
     ratio: draft.ratio,
-    resolution: (spec?.resolutions || ['720p'])[0] || '720p',
+    resolution,
     duration: Number(draft.duration),
     generateAudio: false,
     watermark: false,

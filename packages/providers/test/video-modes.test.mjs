@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {videoCatalog,validateProviderReference} from '../src/video-plan.mjs';
-import {profiles,compileVideo,normalizeProviderPromptTags,channelAdapter,validateShanghaiCosUrl,SUBMIT_TIMEOUT_MS,JM_SUBMIT_TIMEOUT_MS,POLL_TIMEOUT_MS,resolveSubmitTimeoutMs} from '../src/video-routes.mjs';
+import {profiles,compileVideo,normalizeProviderPromptTags,channelAdapter,validateShanghaiCosUrl,MF_KLING45_888API_ID,SUBMIT_TIMEOUT_MS,JM_SUBMIT_TIMEOUT_MS,POLL_TIMEOUT_MS,resolveSubmitTimeoutMs} from '../src/video-routes.mjs';
 const assets={
  a:{id:'a',kind:'image',sha256:'1'.repeat(64),width:600,height:600,providerReference:'https://cdn.example.com/start.png'},
  b:{id:'b',kind:'image',sha256:'2'.repeat(64),width:600,height:600,providerReference:'https://cdn.example.com/end.png'},
@@ -22,9 +22,10 @@ for(const model of profiles.filter(m=>m.provider==='hubmodel'))for(const mode of
 for(const model of profiles.filter(m=>m.provider==='888api'))for(const mode of model.modes)test(`888API contract: ${model.id} / ${mode}`,async()=>{
  const isJm=model.id==='seedance2.5-720p-jm';
  const isC3=model.id==='C3-seedance25-720-full';
- assert.ok(['HappyWan-720p','seedance2.5-720p-jm','C3-seedance25-720-full'].includes(model.id));
- assert.deepEqual(model.ratioOptions,isC3?['16:9','9:16','1:1','4:3','3:4','21:9','adaptive']:isJm?['16:9','9:16','1:1','21:9','4:3','3:4']:['16:9','9:16','1:1','4:3','3:4']);
- assert.equal(model.minDuration,isC3?5:isJm?4:2);
+ const isKling=model.id===MF_KLING45_888API_ID;
+ assert.ok(['HappyWan-720p','seedance2.5-720p-jm','C3-seedance25-720-full','MF-Kling4.5'].includes(model.id));
+ assert.deepEqual(model.ratioOptions,isC3?['16:9','9:16','1:1','4:3','3:4','21:9','adaptive']:isJm?['16:9','9:16','1:1','21:9','4:3','3:4']:isKling?['16:9','9:16','1:1','4:3','3:4','21:9']:['16:9','9:16','1:1','4:3','3:4']);
+ assert.equal(model.minDuration,isC3?5:(isJm||isKling)?4:2);
  assert.equal(model.maxDuration,(isJm||isC3)?30:45);
  const input=request(model,mode),plan=compileVideo(input,id=>assets[id],{forDispatch:true}),sent=[];
  const a=channelAdapter('888api','dummy-888api-key-123',async(url,opts)=>{sent.push({url,...opts});return Response.json({id:'api888-task-00001'});});
@@ -32,17 +33,33 @@ for(const model of profiles.filter(m=>m.provider==='888api'))for(const mode of m
  assert.equal(sent[0].headers.authorization,'Bearer dummy-888api-key-123');
  const body=JSON.parse(sent[0].body);assert.equal(body.model,model.id);assert.equal(body.prompt,input.prompt);
  assert.equal(body.seconds,input.duration);assert.equal(body.duration,undefined);
- assert.equal(body.ratio,input.ratio);assert.equal(body.resolution,'720p');
+ assert.equal(body.ratio,input.ratio);assert.equal(body.resolution,isKling?'480p':'720p');
  assert.equal(body.aspect_ratio,undefined);assert.equal(body.size,undefined);
- if(mode==='reference')assert.deepEqual(body.images,[assets.a.providerReference]);
+ if(isKling){
+  if(mode==='reference'){assert.equal(body.first_frame,assets.a.providerReference);assert.equal(body.last_frame,undefined);assert.equal(body.images,undefined);}
+  else{assert.equal(body.first_frame,undefined);assert.equal(body.last_frame,undefined);assert.equal(body.images,undefined);}
+ }else if(mode==='reference')assert.deepEqual(body.images,[assets.a.providerReference]);
  else assert.equal(body.images,undefined);
  assert.throws(()=>compileVideo({...input,model:'HappyWan-720p-XD'},id=>assets[id]),{code:'VIDEO_MODEL_NOT_DOCUMENTED'});
  assert.throws(()=>compileVideo({...input,duration:model.minDuration-1},id=>assets[id]),{code:'VIDEO_SETTINGS_UNSUPPORTED'});
  assert.throws(()=>compileVideo({...input,duration:model.maxDuration+1},id=>assets[id]),{code:'VIDEO_SETTINGS_UNSUPPORTED'});
- const maxClip=compileVideo({...input,mode:'reference',duration:model.maxDuration,assets:[{assetId:'v',role:'reference_video'},{assetId:'a1',role:'reference_audio'}]},id=>assets[id],{forDispatch:true});
- assert.equal(maxClip.payload.seconds,model.maxDuration);
- assert.deepEqual(maxClip.payload.videos,[assets.v.providerReference]);
- assert.deepEqual(maxClip.payload.audios,[assets.a1.providerReference]);
+ if(isKling){
+  const fl=compileVideo({...input,mode:'reference',resolution:'1080p',duration:45,assets:[{assetId:'a',role:'reference_image'},{assetId:'b',role:'reference_image'}]},id=>assets[id],{forDispatch:true});
+  assert.equal(fl.payload.resolution,'1080p');
+  assert.equal(fl.payload.seconds,45);
+  assert.equal(fl.payload.first_frame,assets.a.providerReference);
+  assert.equal(fl.payload.last_frame,assets.b.providerReference);
+  assert.equal(fl.payload.images,undefined);
+  assert.throws(()=>compileVideo({...input,mode:'reference',assets:[{assetId:'b',role:'last_frame'}]},id=>assets[id]),{code:'ASSET_ROLE_MISMATCH'});
+  assert.throws(()=>compileVideo({...input,mode:'reference',assets:[{assetId:'v',role:'reference_video'}]},id=>assets[id]),{code:'REF_LIMIT'});
+  assert.throws(()=>compileVideo({...input,mode:'reference',assets:[{assetId:'a1',role:'reference_audio'}]},id=>assets[id]),{code:'REF_LIMIT'});
+  assert.throws(()=>compileVideo({...input,prompt:'x'.repeat(22001)},id=>assets[id]),{code:'INVALID_PROMPT'});
+ }else{
+  const maxClip=compileVideo({...input,mode:'reference',duration:model.maxDuration,assets:[{assetId:'v',role:'reference_video'},{assetId:'a1',role:'reference_audio'}]},id=>assets[id],{forDispatch:true});
+  assert.equal(maxClip.payload.seconds,model.maxDuration);
+  assert.deepEqual(maxClip.payload.videos,[assets.v.providerReference]);
+  assert.deepEqual(maxClip.payload.audios,[assets.a1.providerReference]);
+ }
 });
 test('unsupported modes/models/flags cannot be enabled by attaching a key',()=>{
  const input=request(profiles[0],'text_to_video');

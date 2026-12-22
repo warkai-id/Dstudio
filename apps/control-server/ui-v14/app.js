@@ -144,7 +144,11 @@
   if (Number.isFinite(spec.estimateFlatIdr)) {
    return Math.round(spec.estimateFlatIdr);
   }
-  const perSec = Number.isFinite(spec.estimatePerSecondIdrExact) ? spec.estimatePerSecondIdrExact : spec.estimatePerSecondIdr;
+  const activeRes = (spec.resolutions || ['720p']).includes(d.resolution) ? d.resolution : ((spec.resolutions || ['720p'])[0] || '720p');
+  const tieredPerSec = spec.estimatePerSecondIdrExactByResolution?.[activeRes] ?? spec.estimatePerSecondIdrByResolution?.[activeRes];
+  const perSec = Number.isFinite(tieredPerSec)
+   ? tieredPerSec
+   : (Number.isFinite(spec.estimatePerSecondIdrExact) ? spec.estimatePerSecondIdrExact : spec.estimatePerSecondIdr);
   if (Number.isFinite(perSec)) {
    const extraRefSec = spec.includesReferenceVideoDurationInCost || /video referensi ikut dihitung/i.test(String(spec.shortInfo || ''))
     ? A.totals(d.refs).videoSec
@@ -350,6 +354,9 @@
    if (vs.ratioOptions?.length && !vs.ratioOptions.includes(state.docs.video.ratio)) {
     state.docs.video.ratio = vs.ratioOptions[0];
    }
+   if (vs.resolutions?.length && !vs.resolutions.includes(state.docs.video.resolution)) {
+    state.docs.video.resolution = vs.resolutions[0];
+   }
   }
   const iModels = state.imageStatus.modelSpecs || [];
   if (!state.docs.image.model || !imageSpec(state.docs.image.model)) {
@@ -535,7 +542,7 @@
   const ref = referencePanel();
   const manual = Object.values(d.dir || {}).some(Boolean);
   const estIdr = localEstimateIdr(d, v);
-  const formatText = v ? ((spec?.resolutions || ['720p'])[0] || '720p') : (A.defaultSizeForImage(spec, d.ratio, d.size) || '—').replace('x', '×');
+  const formatText = v ? ((spec?.resolutions || ['720p']).includes(d.resolution) ? d.resolution : ((spec?.resolutions || ['720p'])[0] || '720p')) : (A.defaultSizeForImage(spec, d.ratio, d.size) || '—').replace('x', '×');
   const concBadge = v && state.videoStatus.maxOpenJobs
    ? `<small id="slotCounter">Slot aktif: ${state.videoStatus.occupied ?? 0}/${state.videoStatus.maxOpenJobs}</small>`
    : '';
@@ -733,17 +740,26 @@
   const spec = currentSpec();
   if (!spec) return;
   const ratios = isV() ? (spec.ratioOptions || ['16:9', '9:16', '1:1']) : Object.keys(A.activeRatiosForImage(spec));
+  const vidResList = isV() ? (spec.resolutions || ['720p']) : [];
+  const activeVidRes = vidResList.includes(d.resolution) ? d.resolution : (vidResList[0] || '720p');
   const sizes = isV() ? [] : (A.activeRatiosForImage(spec)[d.ratio] || []);
   const buttons = ratios.map((r) => {
    const cls = 'ratioGlyph r-' + r.replace(':', '-');
-   const hint = isV() ? ((spec.resolutions || ['720p'])[0] || '720p') : (A.activeRatiosForImage(spec)[r].length > 1 ? A.activeRatiosForImage(spec)[r].length + ' ukuran' : A.activeRatiosForImage(spec)[r][0]);
+   const hint = isV() ? activeVidRes : (A.activeRatiosForImage(spec)[r].length > 1 ? A.activeRatiosForImage(spec)[r].length + ' ukuran' : A.activeRatiosForImage(spec)[r][0]);
    return btn('ratioSet:' + r, '', `<i class="${cls}"></i>${esc(r)}<small>${esc(hint)}</small>`, r === d.ratio ? 'picked' : '');
   }).join('');
-  const resList = sizes.map((sz) => {
-   const p = A.imagePriceIdrFor(spec, sz, (d.refs || []).length);
-   return option('resSet:' + sz, sz, rp(p) + ' · ' + (d.refs || []).length + ' referensi', A.defaultSizeForImage(spec, d.ratio, d.size) === sz, false, 'ratio');
-  }).join('');
-  modal('Rasio & resolusi', `<div class="ratios">${buttons}</div>${sizes.length > 1 ? '<h3>Resolusi · ' + esc(d.ratio) + '</h3>' + resList : '<p>Resolusi mengikuti model dan rasio terpilih.</p>'}`);
+  const resList = isV()
+   ? vidResList.map((res) => {
+      const rate = spec.estimatePerSecondIdrByResolution?.[res];
+      const sub = Number.isFinite(rate) ? rp(rate) + '/dtk' : 'Resolusi video';
+      return option('vidResSet:' + res, res, sub, activeVidRes === res, false, 'ratio');
+     }).join('')
+   : sizes.map((sz) => {
+      const p = A.imagePriceIdrFor(spec, sz, (d.refs || []).length);
+      return option('resSet:' + sz, sz, rp(p) + ' · ' + (d.refs || []).length + ' referensi', A.defaultSizeForImage(spec, d.ratio, d.size) === sz, false, 'ratio');
+     }).join('');
+  const hasMultiRes = isV() ? vidResList.length > 1 : sizes.length > 1;
+  modal('Rasio & resolusi', `<div class="ratios">${buttons}</div>${hasMultiRes ? '<h3>Resolusi · ' + esc(d.ratio) + '</h3>' + resList : '<p>Resolusi mengikuti model dan rasio terpilih.</p>'}`);
  }
 
  function showDuration() {
@@ -1138,15 +1154,18 @@
     if (!isV()) {
      d.size = A.defaultSizeForImage(spec, arg, d.size);
      if ((A.activeRatiosForImage(spec)[arg] || []).length > 1) { paint(); showRatios(); return; }
+    } else if ((spec?.resolutions || []).length > 1) {
+     paint(); showRatios(); return;
     }
     close(); paint(); return;
+   case 'vidResSet': d.resolution = arg; close(); paint(); return;
    case 'resSet': d.size = arg; close(); paint(); return;
    case 'duration': showDuration(); return;
    case 'secs': { const r = $('#range'); if (r) { r.value = arg; updateRangeDisplay(); } return; }
    case 'durationOK': { const r = $('#range'); if (r) d.duration = +r.value; close(); paint(); return; }
    case 'mode':
     modal('Mode video', option('modeSet:text_to_video', 'Teks ke Video', 'Hanya deskripsi adegan', d.mode === 'text_to_video', false, 'align-left')
-     + option('modeSet:reference', 'Multimodal Reference', 'Gambar, video, dan audio identitas', d.mode === 'reference', false, 'images'));
+     + option('modeSet:reference', spec?.frameOnly ? 'Frame Awal / Akhir' : 'Multimodal Reference', spec?.frameOnly ? '1 gambar Frame Awal atau 2 gambar Frame Awal + Akhir' : 'Gambar, video, dan audio identitas', d.mode === 'reference', false, 'images'));
     return;
    case 'modeSet':
     if (d.refs.length && arg === 'text_to_video') {
@@ -1166,7 +1185,9 @@
     close(); paint(); return;
    case 'attach': showAttach(); return;
    case 'upload':
-    fileInput.accept = isV() ? '.jpg,.jpeg,.png,.mp4,.mov,.wav,.mp3,.m4a' : '.jpg,.jpeg,.png,.webp';
+    fileInput.accept = isV()
+     ? (spec?.maxVideos === 0 && spec?.maxAudios === 0 ? '.jpg,.jpeg,.png' : '.jpg,.jpeg,.png,.mp4,.mov,.wav,.mp3,.m4a')
+     : '.jpg,.jpeg,.png,.webp';
     fileInput.value = '';
     fileInput.click();
     return;

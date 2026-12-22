@@ -27,6 +27,7 @@ export const STUDIO_AUDIO_MAX_SECONDS=30;
 export const HAPPYWAN_888API_MODEL='HappyWan-720p';
 export const SEEDANCE_JM_888API_MODEL='seedance2.5-720p-jm';
 export const C3_SEEDANCE_FULL_888API_MODEL='C3-seedance25-720-full';
+export const MF_KLING45_888API_MODEL='MF-Kling4.5';
 export const HAPPYWAN_888API_MIN_CLIP_SECONDS=2;
 export const HAPPYWAN_888API_MAX_CLIP_SECONDS=45;
 export const HAPPYWAN_888API_MAX_VIDEO_TOTAL_SECONDS=45;
@@ -47,6 +48,10 @@ const API888_REF_RULES=Object.freeze({
  [C3_SEEDANCE_FULL_888API_MODEL]:Object.freeze({
   minClip:2,maxClip:30,maxVideoTotal:30,maxAudioTotal:30,maxCombinedMediaTotal:30,maxTotalItems:50,
   maxImageBytes:30*1024*1024,maxVideoBytes:200*1024*1024,maxAudioBytes:15*1024*1024,
+ }),
+ [MF_KLING45_888API_MODEL]:Object.freeze({
+  minClip:0,maxClip:0,maxVideoTotal:0,maxAudioTotal:0,maxTotalItems:2,
+  maxImageBytes:30*1024*1024,maxVideoBytes:0,maxAudioBytes:0,
  }),
 });
 
@@ -85,11 +90,13 @@ export function validateStudioVideoReferences(input,resolveAsset){
    if(asset.kind==='image'){
     if(Number.isSafeInteger(asset.bytes)&&asset.bytes>rule888.maxImageBytes)fail('HAPPYWAN_IMAGE_TOO_LARGE');
    }else if(asset.kind==='video'){
+    if(rule888.maxVideoBytes===0)fail('REF_LIMIT');
     if(!asset.inspected||!Number.isFinite(asset.durationSeconds)||asset.durationSeconds<=0||!Number.isSafeInteger(asset.bytes)||asset.bytes<=0)fail('STUDIO_VIDEO_METADATA_REQUIRED');
     if(asset.bytes>rule888.maxVideoBytes)fail('STUDIO_VIDEO_TOTAL_BYTES');
     if(asset.durationSeconds<rule888.minClip||asset.durationSeconds>rule888.maxClip)fail('VIDEO_REF_CLIP_DURATION_OUT_OF_RANGE');
     videoSeconds+=asset.durationSeconds;
    }else if(asset.kind==='audio'){
+    if(rule888.maxAudioBytes===0)fail('REF_LIMIT');
     if(!Number.isFinite(asset.durationSeconds)||asset.durationSeconds<=0)fail('STUDIO_AUDIO_METADATA_REQUIRED');
     if(Number.isSafeInteger(asset.bytes)&&asset.bytes>rule888.maxAudioBytes)fail('STUDIO_AUDIO_TOO_LARGE');
     if(asset.durationSeconds<rule888.minClip||asset.durationSeconds>(rule888.maxAudioClip??rule888.maxClip))fail('AUDIO_REF_CLIP_DURATION_OUT_OF_RANGE');
