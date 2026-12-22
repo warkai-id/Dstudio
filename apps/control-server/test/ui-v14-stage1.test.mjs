@@ -99,8 +99,10 @@ function makeMockFetch(counters, { failImageTimeout = false } = {}) {
   if (u.endsWith('/v1/models')) {
    return new Response(JSON.stringify({
     data: [
-     { id: 'HappyWan-720p' },
      { id: 'seedance2.5-720p-jm' },
+     { id: 'C3-seedance25-720-full' },
+     { id: 'QD-B-Kling4.5' },
+     { id: 'QK-MAGI2' },
      { id: 'seedream-5.5-pixel' },
      { id: 'midjourney-v8.2' },
     ],
@@ -295,7 +297,8 @@ test('Stage-1 4 Pillars E2E (Multi-User RBAC, Provider Privacy, Dynamic Pricing/
   const adminBud = await admin.raw('/api/budget/summary');
   assert.equal(adminBud.status, 200);
   assert.equal(adminBud.data.models['seedream-5.5-pixel'].availableIdr, 500000);
-  assert.equal(adminBud.data.models['HappyWan-720p'].availableIdr, 500000);
+  assert.equal(adminBud.data.models['QK-MAGI2'].availableIdr, 500000);
+  assert.equal(adminBud.data.models['QD-B-Kling4.5'].availableIdr, 500000);
   assert.equal(adminBud.data.models['Seedance2.5 · 720P（全参考）'].availableIdr, 412);
 
   const uA = await admin.raw('/api/admin/users', { method: 'POST', body: { username: 'usera', email: 'usera@example.test', displayName: 'User A', password: 'Password123' } });
@@ -328,7 +331,9 @@ test('Stage-1 4 Pillars E2E (Multi-User RBAC, Provider Privacy, Dynamic Pricing/
    assert.equal(res.status, 200);
    assert.equal(LEAK_PATTERN.test(res.text), false, `User API ${label} leaked forbidden token: ${res.text}`);
   }
-  assert.ok(vCatA.data.models.some((m) => m.id === 'saku-motion' && m.label === 'Saku Motion'));
+  assert.ok(vCatA.data.models.some((m) => m.id === 'saku-cinema' && m.label === 'Saku Cinema'));
+  assert.ok(vCatA.data.models.some((m) => m.id === 'saku-magi-pro' && m.label === 'Saku Magi Pro'));
+  assert.ok(vCatA.data.models.some((m) => m.id === 'saku-frame-pro' && m.label === 'Saku Frame Pro'));
   assert.ok(iStatA.data.modelSpecs.some((m) => m.id === 'saku-visual-12' && m.label === 'Saku Visual 12'));
 
   // 3. Per-user Asset & Draft Ownership Isolation (User A vs User B)
@@ -443,21 +448,21 @@ test('Stage-1 4 Pillars E2E (Multi-User RBAC, Provider Privacy, Dynamic Pricing/
   // User B must NOT see User A's image job
   assert.equal((await clientB.raw('/api/images/jobs')).data.jobs.length, 0);
 
-  // 6. Anti-Double Generate on VIDEO: preview via publicId 'saku-motion' -> 2 concurrent submits -> 1 provider call
+  // 6. Anti-Double Generate on VIDEO: preview via publicId 'saku-cinema' -> 2 concurrent submits -> 1 provider call
   const vPrev = await clientA.raw('/api/video/preview', {
    method: 'POST',
-   body: { model: 'saku-motion', mode: 'text_to_video', prompt: 'Ocean waves at dawn', ratio: '16:9', resolution: '720p', duration: 5, generateAudio: false, watermark: false, draft: false, assets: [] },
+   body: { model: 'saku-cinema', mode: 'text_to_video', prompt: 'Ocean waves at dawn', ratio: '16:9', resolution: '720p', duration: 5, generateAudio: false, watermark: false, draft: false, assets: [] },
   });
   assert.equal(vPrev.status, 200);
   assert.equal(LEAK_PATTERN.test(vPrev.text), false);
   assert.ok(vPrev.data.quoteId);
   // Verify Fix #4: estimatePerSecondIdrExact matches server /api/video/preview to the exact Rupiah (0 Rp drift)
-  const hwCat = vCatA.data.models.find((m) => m.id === 'saku-motion');
-  assert.equal(Math.round(hwCat.estimatePerSecondIdrExact * 5), vPrev.data.estimate);
+  const jmCat = vCatA.data.models.find((m) => m.id === 'saku-cinema');
+  assert.equal(Math.round(jmCat.estimatePerSecondIdrExact * 5), vPrev.data.estimate);
 
   const vidKey = 'vid_idem_key_00000001';
   const vidBody = {
-   input: { model: 'saku-motion', mode: 'text_to_video', prompt: 'Ocean waves at dawn', ratio: '16:9', resolution: '720p', duration: 5, generateAudio: false, watermark: false, draft: false, assets: [] },
+   input: { model: 'saku-cinema', mode: 'text_to_video', prompt: 'Ocean waves at dawn', ratio: '16:9', resolution: '720p', duration: 5, generateAudio: false, watermark: false, draft: false, assets: [] },
    consent: 'I_ACCEPT_PROVIDER_CHARGES',
    quoteId: vPrev.data.quoteId,
    idempotencyKey: vidKey,

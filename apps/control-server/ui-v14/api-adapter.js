@@ -53,11 +53,11 @@
   return data;
  }
 
- const REF_TAG_RE = /(?<![\w@])@(image|img|pic|picture|gambar|foto|video|vid|clip|audio|aud|sound|suara)(?:[ \t_-]|#)*(\d+)(?!\w)/gi;
+ const REF_TAG_RE = /(?<![\w@])@(image|img|pic|picture|gambar|foto|图片|video|vid|clip|视频|audio|aud|sound|suara|音频)(?:[ \t_-]|#)*(\d+)(?!\w)/giu;
  const TAG_KIND_ALIAS = Object.freeze({
-  image: 'image', img: 'image', pic: 'image', picture: 'image', gambar: 'image', foto: 'image',
-  video: 'video', vid: 'video', clip: 'video',
-  audio: 'audio', aud: 'audio', sound: 'audio', suara: 'audio',
+  image: 'image', img: 'image', pic: 'image', picture: 'image', gambar: 'image', foto: 'image', '图片': 'image',
+  video: 'video', vid: 'video', clip: 'video', '视频': 'video',
+  audio: 'audio', aud: 'audio', sound: 'audio', suara: 'audio', '音频': 'audio',
  });
 
  function canonicalTagKind(raw) {

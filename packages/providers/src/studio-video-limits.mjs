@@ -27,7 +27,8 @@ export const STUDIO_AUDIO_MAX_SECONDS=30;
 export const HAPPYWAN_888API_MODEL='HappyWan-720p';
 export const SEEDANCE_JM_888API_MODEL='seedance2.5-720p-jm';
 export const C3_SEEDANCE_FULL_888API_MODEL='C3-seedance25-720-full';
-export const MF_KLING45_888API_MODEL='MF-Kling4.5';
+export const QD_B_KLING45_888API_MODEL='QD-B-Kling4.5';
+export const QK_MAGI2_888API_MODEL='QK-MAGI2';
 export const HAPPYWAN_888API_MIN_CLIP_SECONDS=2;
 export const HAPPYWAN_888API_MAX_CLIP_SECONDS=45;
 export const HAPPYWAN_888API_MAX_VIDEO_TOTAL_SECONDS=45;
@@ -49,9 +50,13 @@ const API888_REF_RULES=Object.freeze({
   minClip:2,maxClip:30,maxVideoTotal:30,maxAudioTotal:30,maxCombinedMediaTotal:30,maxTotalItems:50,
   maxImageBytes:30*1024*1024,maxVideoBytes:200*1024*1024,maxAudioBytes:15*1024*1024,
  }),
- [MF_KLING45_888API_MODEL]:Object.freeze({
+ [QD_B_KLING45_888API_MODEL]:Object.freeze({
   minClip:0,maxClip:0,maxVideoTotal:0,maxAudioTotal:0,maxTotalItems:2,
   maxImageBytes:30*1024*1024,maxVideoBytes:0,maxAudioBytes:0,
+ }),
+ [QK_MAGI2_888API_MODEL]:Object.freeze({
+  minClip:2,maxClip:30,maxVideoTotal:30,maxAudioTotal:30,maxTotalItems:18,
+  maxImageBytes:30*1024*1024,maxVideoBytes:200*1024*1024,maxAudioBytes:15*1024*1024,
  }),
 });
 

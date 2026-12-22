@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {videoCatalog,validateProviderReference} from '../src/video-plan.mjs';
-import {profiles,compileVideo,normalizeProviderPromptTags,channelAdapter,validateShanghaiCosUrl,MF_KLING45_888API_ID,SUBMIT_TIMEOUT_MS,JM_SUBMIT_TIMEOUT_MS,POLL_TIMEOUT_MS,resolveSubmitTimeoutMs} from '../src/video-routes.mjs';
+import {profiles,compileVideo,normalizeProviderPromptTags,channelAdapter,validateShanghaiCosUrl,QD_B_KLING45_888API_ID,QK_MAGI2_888API_ID,SUBMIT_TIMEOUT_MS,JM_SUBMIT_TIMEOUT_MS,POLL_TIMEOUT_MS,resolveSubmitTimeoutMs} from '../src/video-routes.mjs';
 const assets={
  a:{id:'a',kind:'image',sha256:'1'.repeat(64),width:600,height:600,providerReference:'https://cdn.example.com/start.png'},
  b:{id:'b',kind:'image',sha256:'2'.repeat(64),width:600,height:600,providerReference:'https://cdn.example.com/end.png'},
@@ -22,18 +22,21 @@ for(const model of profiles.filter(m=>m.provider==='hubmodel'))for(const mode of
 for(const model of profiles.filter(m=>m.provider==='888api'))for(const mode of model.modes)test(`888API contract: ${model.id} / ${mode}`,async()=>{
  const isJm=model.id==='seedance2.5-720p-jm';
  const isC3=model.id==='C3-seedance25-720-full';
- const isKling=model.id===MF_KLING45_888API_ID;
- assert.ok(['HappyWan-720p','seedance2.5-720p-jm','C3-seedance25-720-full','MF-Kling4.5'].includes(model.id));
- assert.deepEqual(model.ratioOptions,isC3?['16:9','9:16','1:1','4:3','3:4','21:9','adaptive']:isJm?['16:9','9:16','1:1','21:9','4:3','3:4']:isKling?['16:9','9:16','1:1','4:3','3:4','21:9']:['16:9','9:16','1:1','4:3','3:4']);
- assert.equal(model.minDuration,isC3?5:(isJm||isKling)?4:2);
- assert.equal(model.maxDuration,(isJm||isC3)?30:45);
+ const isKling=model.id===QD_B_KLING45_888API_ID;
+ const isMagi=model.id===QK_MAGI2_888API_ID;
+ assert.ok(['HappyWan-720p','seedance2.5-720p-jm','C3-seedance25-720-full','QD-B-Kling4.5','QK-MAGI2'].includes(model.id));
+ assert.deepEqual(model.ratioOptions,isC3?['16:9','9:16','1:1','4:3','3:4','21:9','adaptive']:isJm?['16:9','9:16','1:1','21:9','4:3','3:4']:(isKling||isMagi)?['16:9','9:16','1:1','4:3','3:4','21:9']:['16:9','9:16','1:1','4:3','3:4']);
+ assert.equal(model.minDuration,isC3?5:(isJm||isMagi)?4:isKling?3:2);
+ assert.equal(model.maxDuration,(isJm||isC3||isMagi)?30:45);
  const input=request(model,mode),plan=compileVideo(input,id=>assets[id],{forDispatch:true}),sent=[];
  const a=channelAdapter('888api','dummy-888api-key-123',async(url,opts)=>{sent.push({url,...opts});return Response.json({id:'api888-task-00001'});});
  await a.submit(plan);assert.equal(sent.length,1);assert.equal(sent[0].url,'https://888api.xin/v1/videos');assert.equal(sent[0].redirect,'manual');
  assert.equal(sent[0].headers.authorization,'Bearer dummy-888api-key-123');
  const body=JSON.parse(sent[0].body);assert.equal(body.model,model.id);assert.equal(body.prompt,input.prompt);
  assert.equal(body.seconds,input.duration);assert.equal(body.duration,undefined);
- assert.equal(body.ratio,input.ratio);assert.equal(body.resolution,isKling?'480p':'720p');
+ assert.equal(body.ratio,input.ratio);
+ if(isMagi)assert.equal(body.resolution,undefined);
+ else assert.equal(body.resolution,isKling?'1080p':'720p');
  assert.equal(body.aspect_ratio,undefined);assert.equal(body.size,undefined);
  if(isKling){
   if(mode==='reference'){assert.equal(body.first_frame,assets.a.providerReference);assert.equal(body.last_frame,undefined);assert.equal(body.images,undefined);}
@@ -50,15 +53,20 @@ for(const model of profiles.filter(m=>m.provider==='888api'))for(const mode of m
   assert.equal(fl.payload.first_frame,assets.a.providerReference);
   assert.equal(fl.payload.last_frame,assets.b.providerReference);
   assert.equal(fl.payload.images,undefined);
+  assert.throws(()=>compileVideo({...input,resolution:'480p'},id=>assets[id]),{code:'VIDEO_SETTINGS_UNSUPPORTED'});
   assert.throws(()=>compileVideo({...input,mode:'reference',assets:[{assetId:'b',role:'last_frame'}]},id=>assets[id]),{code:'ASSET_ROLE_MISMATCH'});
   assert.throws(()=>compileVideo({...input,mode:'reference',assets:[{assetId:'v',role:'reference_video'}]},id=>assets[id]),{code:'REF_LIMIT'});
   assert.throws(()=>compileVideo({...input,mode:'reference',assets:[{assetId:'a1',role:'reference_audio'}]},id=>assets[id]),{code:'REF_LIMIT'});
-  assert.throws(()=>compileVideo({...input,prompt:'x'.repeat(22001)},id=>assets[id]),{code:'INVALID_PROMPT'});
+  assert.throws(()=>compileVideo({...input,prompt:'x'.repeat(20001)},id=>assets[id]),{code:'INVALID_PROMPT'});
  }else{
   const maxClip=compileVideo({...input,mode:'reference',duration:model.maxDuration,assets:[{assetId:'v',role:'reference_video'},{assetId:'a1',role:'reference_audio'}]},id=>assets[id],{forDispatch:true});
   assert.equal(maxClip.payload.seconds,model.maxDuration);
   assert.deepEqual(maxClip.payload.videos,[assets.v.providerReference]);
   assert.deepEqual(maxClip.payload.audios,[assets.a1.providerReference]);
+  if(isMagi){
+   assert.equal(maxClip.payload.resolution,undefined);
+   assert.equal(resolveSubmitTimeoutMs({provider:'888api',model:QK_MAGI2_888API_ID,env:{}}),180_000);
+  }
  }
 });
 test('unsupported modes/models/flags cannot be enabled by attaching a key',()=>{
@@ -237,6 +245,19 @@ test('LLM @-tag variants normalize per provider while protecting emails, handles
   assets: refs,
  }, (id) => assets[id], { forDispatch: true });
  assert.equal(hubPlan.payload.prompt, 'Tokoh @Image1 dan @Image2 ikut @Video1 suara @Audio1.');
+
+ // QK-MAGI2 Chinese dialect (@图片N / @视频N / @音频N): auto-translates @imageN/@videoN/@audioN + LLM variants
+ assert.equal(
+  normalizeProviderPromptTags('Scene @Image 1 & @gambar_02 with @Vid-1 and @suara 1 (user@image1.com).', '888api', 'zh'),
+  'Scene @图片1 & @图片2 with @视频1 and @音频1 (user@image1.com).',
+ );
+ const magiPlan = compileVideo({
+  model: QK_MAGI2_888API_ID, mode: 'reference', resolution: '1080p', ratio: '16:9', duration: 6,
+  prompt: 'Tokoh @Image 1 dan @gambar_02 bergerak seperti @video1 dengan @audio1.',
+  assets: refs,
+ }, (id) => assets[id], { forDispatch: true });
+ assert.equal(magiPlan.payload.prompt, 'Tokoh @图片1 dan @图片2 bergerak seperti @视频1 dengan @音频1.');
+ assert.equal(magiPlan.payload.resolution, undefined);
 
  // Out-of-range alias, zero index, and detached marker must be rejected
  assert.throws(() => compileVideo({ model: c3Model.id, mode: 'reference', resolution: '720p', ratio: '16:9', duration: 6, prompt: 'Pakai @img_9', assets: refs }, (id) => assets[id]), { code: 'VIDEO_TAG_UNBOUND' });

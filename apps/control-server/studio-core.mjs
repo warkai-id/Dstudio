@@ -27,10 +27,11 @@ const CANONICAL_VIDEO_ALIASES = [
  ['888api', 'HappyWan-720p', 'saku-motion', 'Saku Motion', 1],
  ['888api', 'seedance2.5-720p-jm', 'saku-cinema', 'Saku Cinema', 2],
  ['888api', 'C3-seedance25-720-full', 'saku-cinema-pro', 'Saku Cinema Pro', 3],
- ['888api', 'MF-Kling4.5', 'saku-frame-pro', 'Saku Frame Pro', 4],
- ['hubmodel', 'Seedance2.5 · 720P（全参考）', 'saku-route-3', 'Saku Director', 5],
- ['hubmodel', 'seedance2.5-S（全参考）', 'saku-studio-s', 'Saku Studio S', 6],
- ['hubmodel', 'seedance-2.5-HT（满血·官链）', 'saku-ht-25', 'Saku Lite', 7],
+ ['888api', 'QD-B-Kling4.5', 'saku-frame-pro', 'Saku Frame Pro', 4],
+ ['888api', 'QK-MAGI2', 'saku-magi-pro', 'Saku Magi Pro', 5],
+ ['hubmodel', 'Seedance2.5 · 720P（全参考）', 'saku-route-3', 'Saku Director', 6],
+ ['hubmodel', 'seedance2.5-S（全参考）', 'saku-studio-s', 'Saku Studio S', 7],
+ ['hubmodel', 'seedance-2.5-HT（满血·官链）', 'saku-ht-25', 'Saku Lite', 8],
 ];
 
 const CANONICAL_IMAGE_ALIASES = [

@@ -15,7 +15,8 @@ import {
   HAPPYWAN_888API_ID,
   SEEDANCE_JM_888API_ID,
   C3_SEEDANCE_FULL_888API_ID,
-  MF_KLING45_888API_ID,
+  QD_B_KLING45_888API_ID,
+  QK_MAGI2_888API_ID,
   compileVideo,
   channelAdapter,
   SUBMIT_TIMEOUT_MS,
@@ -661,6 +662,7 @@ test('888API HappyWan-720p official docs: 45s output + 30s reference video in pa
     videoCapabilityVerified: true,
     readOnlyEnabled: true,
     staging888Paid: true,
+    staging888Models: [HAPPYWAN_888API_ID],
     referenceMediaOrigin: 'https://refs-mock.example.com',
     publicOrigin: 'https://studio-mock.example.com',
     adminToken: 'admin-45s-test-token-12345678',
@@ -1002,7 +1004,7 @@ test('888API seedance2.5-720p-jm (Seedance 720p JM): E2E POST /v1/videos -> GET 
   assert.equal((await admin.call('/api/health')).data.paidCallsEnabled,true);
   const liveStatus=(await admin.call('/api/video/status')).data;
   assert.equal(liveStatus.serialVideoSubmit,true);
-  assert.deepEqual(liveStatus.availableModels.sort(),[HAPPYWAN_888API_ID,SEEDANCE_JM_888API_ID].sort());
+  assert.deepEqual(liveStatus.availableModels.sort(),[SEEDANCE_JM_888API_ID].sort());
   assert.equal(liveStatus.paidBlockReasonByProvider.hubmodel,'HUBMODEL_WALLET_UNVERIFIED');
   assert.equal(liveStatus.pricingStatusByModel[SEEDANCE_JM_888API_ID],'ready');
   const hubTry=await admin.call('/api/video/preview','POST',{model:'seedance2.5-S（全参考）',prompt:'Not authorized by staging 888API'});
@@ -1689,32 +1691,34 @@ test('888API Shanghai sh-cos-v1 fallback triggers on origin 503 with stripped au
  await engine.close();
 });
 
-test('888API MF-Kling4.5 entitlement, 480p vs 1080p tiered pricing, first_frame/last_frame payload, strict video-ref rejection, and fail-closed', async (t) => {
- const dir = await mkdtemp(join(tmpdir(), 'ds-mf-kling45-'));
+test('888API QD-B-Kling4.5 & QK-MAGI2 E2E: entitlement, 1080p ¥0.27/s first/last frame, flat ¥5.00/klip + auto Chinese @-tags + omit resolution, HappyWan excluded from active staging, and fail-closed', async (t) => {
+ const dir = await mkdtemp(join(tmpdir(), 'ds-qdb-magi2-'));
  const mp4 = await tinyMp4(dir);
  const port = 52600 + Math.floor(Math.random() * 600);
- let keyHasKling = true;
+ let keyHasNewModels = true;
  let postCalls = 0;
- let capturedPayload = null;
+ const capturedPayloads = [];
 
  const mockFetch = async (url, opts = {}) => {
   const u = new URL(url);
   if (u.origin === 'https://888api.xin' && u.pathname === '/v1/models') {
    return Response.json({
-    data: keyHasKling
-     ? [{ id: HAPPYWAN_888API_ID }, { id: SEEDANCE_JM_888API_ID }, { id: C3_SEEDANCE_FULL_888API_ID }, { id: MF_KLING45_888API_ID }]
-     : [{ id: HAPPYWAN_888API_ID }],
+    data: keyHasNewModels
+     ? [{ id: HAPPYWAN_888API_ID }, { id: SEEDANCE_JM_888API_ID }, { id: C3_SEEDANCE_FULL_888API_ID }, { id: QD_B_KLING45_888API_ID }, { id: QK_MAGI2_888API_ID }]
+     : [{ id: SEEDANCE_JM_888API_ID }],
    });
   }
   if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos' && opts.method === 'POST') {
    postCalls++;
-   capturedPayload = JSON.parse(opts.body);
-   return Response.json({ id: 'task_kling45_e2e_001', status: 'queued' });
+   const body = JSON.parse(opts.body);
+   capturedPayloads.push(body);
+   const tid = body.model === QK_MAGI2_888API_ID ? 'task_qkmagi2_e2e_001' : 'task_qdbkling45_e2e_001';
+   return Response.json({ id: tid, status: 'queued' });
   }
-  if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos/task_kling45_e2e_001') {
-   return Response.json({ id: 'task_kling45_e2e_001', status: 'completed' });
+  if (u.origin === 'https://888api.xin' && (u.pathname === '/v1/videos/task_qdbkling45_e2e_001' || u.pathname === '/v1/videos/task_qkmagi2_e2e_001')) {
+   return Response.json({ id: u.pathname.split('/').pop(), status: 'completed' });
   }
-  if (u.origin === 'https://888api.xin' && u.pathname === '/v1/videos/task_kling45_e2e_001/content') {
+  if (u.origin === 'https://888api.xin' && (u.pathname === '/v1/videos/task_qdbkling45_e2e_001/content' || u.pathname === '/v1/videos/task_qkmagi2_e2e_001/content')) {
    return new Response(mp4, { status: 200, headers: { 'content-type': 'video/mp4', 'content-length': String(mp4.length) } });
   }
   throw new Error('UNEXPECTED_URL ' + url);
@@ -1728,7 +1732,7 @@ test('888API MF-Kling4.5 entitlement, 480p vs 1080p tiered pricing, first_frame/
   publicOrigin: 'https://studio-kling.example.com',
   referenceMediaOrigin: 'https://media-kling.example.com',
   channelMediaHosts: { '888api': ['888api.xin'] },
-  adminToken: 'admin-token-mf-kling45-test-123456',
+  adminToken: 'admin-token-qdb-magi2-test-123456',
   vaultKey: randomBytes(32).toString('base64'),
   vaultFile: join(dir, 'vault.enc.json'),
   assetRoot: join(dir, 'assets'),
@@ -1739,29 +1743,48 @@ test('888API MF-Kling4.5 entitlement, 480p vs 1080p tiered pricing, first_frame/
  await app.listen();
  t.after(async () => {
   await new Promise((r) => app.server.close(r));
+  await app.videoEngine.close();
   await rm(dir, { recursive: true, force: true });
  });
 
  const base = `http://127.0.0.1:${port}`;
  const admin = makeClient(base);
- assert.equal((await admin.login('admin-token-mf-kling45-test-123456')).status, 200);
+ assert.equal((await admin.login('admin-token-qdb-magi2-test-123456')).status, 200);
 
- // 1. Add key + verify entitlement + add budget Rp 30.000
- const k888 = await admin.call('/api/key-pools', 'POST', { group: 'video', provider: '888api', label: '888 Kling Key', secret: 'mock-888-kling-secret-001' });
+ // 1. Add key + verify entitlement + add budget Rp 40.000
+ const k888 = await admin.call('/api/key-pools', 'POST', { group: 'video', provider: '888api', label: '888 QDB+Magi Key', secret: 'mock-888-qdb-magi-001' });
  assert.equal(k888.status, 201);
  const tested = await admin.call('/api/key-pools/test', 'POST', { keyId: k888.data.key.id });
  assert.equal(tested.status, 200);
- assert.ok(tested.data.matchingVideoModels.includes(MF_KLING45_888API_ID));
- assert.equal((await admin.call('/api/team-budget/allocate', 'POST', { provider: '888api', amountIdr: 30000, reason: 'Kling test budget' })).status, 200);
+ assert.ok(tested.data.matchingVideoModels.includes(QD_B_KLING45_888API_ID));
+ assert.ok(tested.data.matchingVideoModels.includes(QK_MAGI2_888API_ID));
+ assert.equal((await admin.call('/api/team-budget/allocate', 'POST', { provider: '888api', amountIdr: 40000, reason: 'QDB+Magi test budget' })).status, 200);
 
- // 2. Strict video upload guard rejects video upload for MF-Kling4.5 (maxVideos: 0)
+ // Active staging catalog serves exact 4 models (HappyWan-720p replaced by QK-MAGI2)
+ const stBefore = (await admin.call('/api/video/status')).data;
+ assert.deepEqual(stBefore.availableModels.sort(), [SEEDANCE_JM_888API_ID, C3_SEEDANCE_FULL_888API_ID, QD_B_KLING45_888API_ID, QK_MAGI2_888API_ID].sort());
+ assert.ok(!stBefore.availableModels.includes(HAPPYWAN_888API_ID));
+ const catBefore = (await admin.call('/api/video/catalog')).data;
+ assert.ok(!catBefore.models.some((m) => m.id === HAPPYWAN_888API_ID));
+ assert.ok(catBefore.models.some((m) => m.id === QD_B_KLING45_888API_ID));
+ assert.ok(catBefore.models.some((m) => m.id === QK_MAGI2_888API_ID));
+
+ // 2. Strict video upload guard rejects video upload for QD-B-Kling4.5 (maxVideos: 0), allows for QK-MAGI2
  const vidRej = await admin.upload('/api/assets', mp4, {
   'x-asset-name': 'clip.mp4',
   'x-attachment-kind': 'video',
-  'x-video-model': MF_KLING45_888API_ID,
+  'x-video-model': QD_B_KLING45_888API_ID,
  });
  assert.equal(vidRej.status, 422);
  assert.equal(vidRej.data.error, 'VIDEO_REFERENCE_NOT_SUPPORTED_BY_MODEL');
+
+ const vidOkMagi = await admin.upload('/api/assets', mp4, {
+  'x-asset-name': 'magi-ref.mp4',
+  'x-attachment-kind': 'video',
+  'x-video-model': QK_MAGI2_888API_ID,
+ });
+ assert.equal(vidOkMagi.status, 201);
+ const refVidId = vidOkMagi.data.asset.id;
 
  // 3. Upload 2 valid PNG frames
  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7+X2kAAAAASUVORK5CYII=', 'base64');
@@ -1769,7 +1792,7 @@ test('888API MF-Kling4.5 entitlement, 480p vs 1080p tiered pricing, first_frame/
   const res = await admin.upload('/api/assets', png, {
    'x-asset-name': name,
    'x-attachment-kind': 'image',
-   'x-video-model': MF_KLING45_888API_ID,
+   'x-video-model': QD_B_KLING45_888API_ID,
   });
   assert.equal(res.status, 201);
   return res.data.asset.id;
@@ -1777,69 +1800,114 @@ test('888API MF-Kling4.5 entitlement, 480p vs 1080p tiered pricing, first_frame/
  const img1 = await upImg('start.png');
  const img2 = await upImg('end.png');
 
- // 4. Preview tiered pricing: 480p 10s = ¥2.50 (Rp6.855) vs 1080p 10s = ¥5.90 (Rp16.178)
- const prev480 = await admin.call('/api/video/preview', 'POST', {
-  model: MF_KLING45_888API_ID, mode: 'text_to_video', prompt: 'Sunrise over lake', duration: 10, ratio: '16:9', resolution: '480p', assets: [],
+ // 4. QD-B-Kling4.5: fixed 1080p ¥0.27/s (10s = ¥2.70 = Rp7.403), 480p rejected, First+Last Frame payload
+ const bad480 = await admin.call('/api/video/preview', 'POST', {
+  model: QD_B_KLING45_888API_ID, mode: 'text_to_video', prompt: 'Should reject 480p', duration: 10, ratio: '16:9', resolution: '480p', assets: [],
  });
- assert.equal(prev480.status, 200);
- assert.equal(prev480.data.estimateCny, '2.50');
- assert.equal(prev480.data.estimate, Math.round(0.25 * 10 * 2742));
+ assert.equal(bad480.status, 422);
 
- const prev1080 = await admin.call('/api/video/preview', 'POST', {
-  model: MF_KLING45_888API_ID, mode: 'reference', prompt: 'Smooth transition from start to end frame', duration: 10, ratio: '16:9', resolution: '1080p',
+ const prevKling = await admin.call('/api/video/preview', 'POST', {
+  model: QD_B_KLING45_888API_ID, mode: 'reference', prompt: 'Smooth transition from start to end frame', duration: 10, ratio: '16:9', resolution: '1080p',
   assets: [{ assetId: img1, role: 'reference_image' }, { assetId: img2, role: 'reference_image' }],
  });
- assert.equal(prev1080.status, 200);
- assert.equal(prev1080.data.estimateCny, '5.90');
- assert.equal(prev1080.data.estimate, Math.round(0.59 * 10 * 2742));
+ assert.equal(prevKling.status, 200);
+ assert.equal(prevKling.data.estimateCny, '2.70');
+ assert.equal(prevKling.data.estimate, Math.round(0.27 * 10 * 2742));
 
- // 5. Submit 1080p 10s First+Last Frame -> verify payload has first_frame & last_frame (NO images/videos/audios) + single debit ¥5.90
- const sub = await admin.call('/api/video/submit', 'POST', {
+ const subKling = await admin.call('/api/video/submit', 'POST', {
   input: {
-   model: MF_KLING45_888API_ID, mode: 'reference', prompt: 'Smooth transition from start to end frame', duration: 10, ratio: '16:9', resolution: '1080p',
+   model: QD_B_KLING45_888API_ID, mode: 'reference', prompt: 'Smooth transition from start to end frame', duration: 10, ratio: '16:9', resolution: '1080p',
    assets: [{ assetId: img1, role: 'reference_image' }, { assetId: img2, role: 'reference_image' }],
   },
   consent: 'I_ACCEPT_PROVIDER_CHARGES',
-  actionId: 'kling45_submit_00001',
-  expectedQuote: prev1080.data.estimate,
-  expectedRequestHash: prev1080.data.requestHash,
+  actionId: 'qdb_kling45_submit_00001',
+  expectedQuote: prevKling.data.estimate,
+  expectedRequestHash: prevKling.data.requestHash,
  });
- assert.equal(sub.status, 201);
+ assert.equal(subKling.status, 201);
  for (let i = 0; i < 60; i++) {
   await app.videoEngine.pump();
-  const st = (await admin.call('/api/video/status')).data.jobs.find((j) => j.id === sub.data.job.id);
+  const st = (await admin.call('/api/video/status')).data.jobs.find((j) => j.id === subKling.data.job.id);
   if (st?.status === 'ready') break;
   if (st?.providerTaskId) await app.videoEngine.check(st.id).catch(() => {});
   await new Promise((r) => setTimeout(r, 20));
  }
- const finalJob = (await admin.call('/api/video/status')).data.jobs.find((j) => j.id === sub.data.job.id);
- assert.equal(finalJob.status, 'ready');
- assert.ok(finalJob.assetId);
- assert.equal(postCalls, 1);
- assert.equal(capturedPayload.model, MF_KLING45_888API_ID);
- assert.equal(capturedPayload.resolution, '1080p');
- assert.equal(capturedPayload.seconds, 10);
- assert.match(capturedPayload.first_frame, /^https:\/\/media-kling\.example\.com\/reference-media\//);
- assert.match(capturedPayload.last_frame, /^https:\/\/media-kling\.example\.com\/reference-media\//);
- assert.equal(capturedPayload.images, undefined);
- assert.equal(capturedPayload.videos, undefined);
- assert.equal(capturedPayload.audios, undefined);
+ const finalKling = (await admin.call('/api/video/status')).data.jobs.find((j) => j.id === subKling.data.job.id);
+ assert.equal(finalKling.status, 'ready');
+ assert.ok(finalKling.assetId);
+ const klingPayload = capturedPayloads[0];
+ assert.equal(klingPayload.model, QD_B_KLING45_888API_ID);
+ assert.equal(klingPayload.resolution, '1080p');
+ assert.equal(klingPayload.seconds, 10);
+ assert.match(klingPayload.first_frame, /^https:\/\/media-kling\.example\.com\/reference-media\//);
+ assert.match(klingPayload.last_frame, /^https:\/\/media-kling\.example\.com\/reference-media\//);
+ assert.equal(klingPayload.images, undefined);
+ assert.equal(klingPayload.videos, undefined);
+ assert.equal(klingPayload.audios, undefined);
+
+ // 5. QK-MAGI2: flat ¥5.00/klip (Rp13.710) for both 4s and 30s, omits resolution, translates @image1/@video1 -> @图片1/@视频1
+ const prevMagi4 = await admin.call('/api/video/preview', 'POST', {
+  model: QK_MAGI2_888API_ID, mode: 'text_to_video', prompt: 'Magi 4s flat', duration: 4, ratio: '9:16', resolution: '1080p', assets: [],
+ });
+ assert.equal(prevMagi4.status, 200);
+ assert.equal(prevMagi4.data.estimateCny, '5.00');
+ assert.equal(prevMagi4.data.estimate, 13710);
+
+ const prevMagi30 = await admin.call('/api/video/preview', 'POST', {
+  model: QK_MAGI2_888API_ID, mode: 'reference', prompt: 'Karakter @Image 1 mengikuti gerakan @video1 secara sinematik', duration: 30, ratio: '9:16', resolution: '1080p',
+  assets: [{ assetId: img1, role: 'reference_image' }, { assetId: refVidId, role: 'reference_video' }],
+ });
+ assert.equal(prevMagi30.status, 200);
+ assert.equal(prevMagi30.data.estimateCny, '5.00');
+ assert.equal(prevMagi30.data.estimate, 13710);
+
+ const subMagi = await admin.call('/api/video/submit', 'POST', {
+  input: prevMagi30.data.input,
+  consent: 'I_ACCEPT_PROVIDER_CHARGES',
+  actionId: 'qk_magi2_submit_00001',
+  expectedQuote: prevMagi30.data.estimate,
+  expectedRequestHash: prevMagi30.data.requestHash,
+ });
+ assert.equal(subMagi.status, 201);
+ for (let i = 0; i < 60; i++) {
+  await app.videoEngine.pump();
+  const st = (await admin.call('/api/video/status')).data.jobs.find((j) => j.id === subMagi.data.job.id);
+  if (st?.status === 'ready') break;
+  if (st?.providerTaskId) await app.videoEngine.check(st.id).catch(() => {});
+  await new Promise((r) => setTimeout(r, 20));
+ }
+ const finalMagi = (await admin.call('/api/video/status')).data.jobs.find((j) => j.id === subMagi.data.job.id);
+ assert.equal(finalMagi.status, 'ready');
+ assert.ok(finalMagi.assetId);
+ const magiPayload = capturedPayloads[1];
+ assert.equal(magiPayload.model, QK_MAGI2_888API_ID);
+ assert.equal(magiPayload.resolution, undefined);
+ assert.equal(magiPayload.seconds, 30);
+ assert.equal(magiPayload.prompt, 'Karakter @图片1 mengikuti gerakan @视频1 secara sinematik');
+ assert.equal(magiPayload.images.length, 1);
+ assert.equal(magiPayload.videos.length, 1);
 
  const budgetAfter = (await admin.call('/api/team-budget')).data;
- assert.equal(budgetAfter.providers['888api'].spentCny, '5.90');
+ assert.equal(budgetAfter.providers['888api'].spentCny, '7.70');
 
- // 6. Fail-closed entitlement when active key lacks MF-Kling4.5
- keyHasKling = false;
+ // 6. Fail-closed entitlement when active key lacks QD-B-Kling4.5 & QK-MAGI2
+ keyHasNewModels = false;
  assert.equal((await admin.call('/api/key-pools/update', 'POST', { id: k888.data.key.id, enabled: false })).status, 200);
- const kNoKling = await admin.call('/api/key-pools', 'POST', { group: 'video', provider: '888api', label: '888 Tanpa Kling', secret: 'mock-888-no-kling-002' });
- assert.equal(kNoKling.status, 201);
- const retest = await admin.call('/api/key-pools/test', 'POST', { keyId: kNoKling.data.key.id });
+ const kNoNew = await admin.call('/api/key-pools', 'POST', { group: 'video', provider: '888api', label: '888 Tanpa New', secret: 'mock-888-no-new-002' });
+ assert.equal(kNoNew.status, 201);
+ const retest = await admin.call('/api/key-pools/test', 'POST', { keyId: kNoNew.data.key.id });
  assert.equal(retest.status, 200);
- assert.ok(!retest.data.matchingVideoModels.includes(MF_KLING45_888API_ID));
- const denied = await admin.call('/api/video/preview', 'POST', {
-  model: MF_KLING45_888API_ID, mode: 'text_to_video', prompt: 'Ditolak tanpa entitlement', duration: 5, ratio: '16:9', resolution: '480p', assets: [],
+ assert.ok(!retest.data.matchingVideoModels.includes(QD_B_KLING45_888API_ID));
+ assert.ok(!retest.data.matchingVideoModels.includes(QK_MAGI2_888API_ID));
+ const deniedKling = await admin.call('/api/video/preview', 'POST', {
+  model: QD_B_KLING45_888API_ID, mode: 'text_to_video', prompt: 'Ditolak tanpa entitlement', duration: 5, ratio: '16:9', resolution: '1080p', assets: [],
  });
- assert.equal(denied.status, 409);
- assert.equal(denied.data.error, 'VIDEO_MODEL_NOT_AVAILABLE');
- assert.equal(postCalls, 1);
+ assert.equal(deniedKling.status, 409);
+ assert.equal(deniedKling.data.error, 'VIDEO_MODEL_NOT_AVAILABLE');
+ const deniedMagi = await admin.call('/api/video/preview', 'POST', {
+  model: QK_MAGI2_888API_ID, mode: 'text_to_video', prompt: 'Ditolak tanpa entitlement', duration: 5, ratio: '16:9', resolution: '1080p', assets: [],
+ });
+ assert.equal(deniedMagi.status, 409);
+ assert.equal(deniedMagi.data.error, 'VIDEO_MODEL_NOT_AVAILABLE');
+ assert.equal(postCalls, 2);
 });

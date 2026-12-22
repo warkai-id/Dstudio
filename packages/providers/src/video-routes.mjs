@@ -31,7 +31,8 @@ export const HT25_OFFICIAL_CHAIN_LIVE_ID = "seedance-2.5-HT（满血·官链）"
 export const HAPPYWAN_888API_ID = "HappyWan-720p";
 export const SEEDANCE_JM_888API_ID = "seedance2.5-720p-jm";
 export const C3_SEEDANCE_FULL_888API_ID = "C3-seedance25-720-full";
-export const MF_KLING45_888API_ID = "MF-Kling4.5";
+export const QD_B_KLING45_888API_ID = "QD-B-Kling4.5";
+export const QK_MAGI2_888API_ID = "QK-MAGI2";
 export const profiles = [
   // Batas prompt per exact model:
   // - seedance2.5-S（全参考）: TERVERIFIKASI 8.000 karakter (bukti tes Aragi:
@@ -171,30 +172,63 @@ export const profiles = [
     referenceAudioFormats: ["audio/mpeg", "audio/wav", "audio/mp4", "audio/x-m4a"],
     note: "Dokumentasi resmi: flat ¥5,30/klip (≈ Rp14.533) · 720p · 5–30 detik · rasio 16:9/9:16/1:1/4:3/3:4/21:9/adaptive · maks 30 gambar/10 video/10 audio (maks 50 total item, gabungan video+audio maks 30 dtk) · prompt maks 45.000 karakter.",
   },
-  // Model keempat 888API: MF-Kling4.5 (tarif per detik berdasarkan resolusi 480p/1080p).
-  // Sumber: dokumentasi resmi https://888api.xin/docs#MF-Kling4.5 (480p ¥0,25/dtk, 1080p ¥0,59/dtk,
-  // 4–45 dtk, 6 rasio, Teks ke Video / Frame Awal / Frame Awal+Akhir via first_frame & last_frame,
-  // tanpa referensi video/audio, prompt maks 22.000 karakter).
+  // Model keempat 888API: QD-B-Kling4.5 (fixed 1080p, ¥0,27/dtk, menggantikan MF-Kling4.5).
+  // Sumber: dokumentasi resmi https://888api.xin/docs#QD-B-Kling4.5 (compat ID C4-kling4.5-1080p,
+  // 1080p tetap, 3–45 dtk, 6 rasio, Teks ke Video / Frame Awal / Frame Awal+Akhir via first_frame & last_frame,
+  // maks 2 gambar, tanpa referensi video/audio, audio bawaan).
   {
     ...base,
-    id: MF_KLING45_888API_ID,
-    label: "MF Kling 4.5",
+    id: QD_B_KLING45_888API_ID,
+    label: "QD-B Kling 4.5 1080p",
     provider: "888api",
     frameOnly: true,
-    promptMaxChars: 22000,
-    promptLimitVerified: true,
-    promptLimitSource: "provider",
+    promptMaxChars: 20000,
+    promptLimitVerified: false,
+    promptLimitSource: "app",
     maxImages: 2,
     maxVideos: 0,
     maxAudios: 0,
     maxTotalReferences: 2,
-    minDuration: 4,
+    minDuration: 3,
     maxDuration: 45,
     maxReferenceImageBytes: 30 * 1024 * 1024,
-    resolutions: ["480p", "1080p"],
+    resolutions: ["1080p"],
     ratioOptions: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
     referenceAudioFormats: [],
-    note: "Dokumentasi resmi: 480p ¥0,25/dtk · 1080p ¥0,59/dtk · 4–45 detik · rasio 16:9/9:16/1:1/4:3/3:4/21:9 · Teks ke Video, Frame Awal (1 gambar), atau Frame Awal + Akhir (2 gambar) · tanpa video/audio referensi · prompt maks 22.000 karakter.",
+    note: "Dokumentasi resmi: 1080p · ¥0,27/dtk (≈ Rp740/dtk) · 3–45 detik · rasio 16:9/9:16/1:1/4:3/3:4/21:9 · Teks ke Video, Frame Awal (1 gambar), atau Frame Awal + Akhir (2 gambar) · tanpa video/audio referensi · audio bawaan.",
+  },
+  // Model kelima 888API: QK-MAGI2 (fixed 1080p, flat ¥5,00/klip, Full Omni Reference).
+  // Sumber: dokumentasi resmi https://888api.xin/docs#QK-MAGI2 (compat ID C11-Magi-2,
+  // flat ¥5,00/klip termasuk referensi video, 1080p tetap tanpa field resolution, 4–30 dtk, 6 rasio,
+  // maks 10 gambar / 5 video / 3 audio, total maks 18 item, klip ≥2 dtk, total video ≤30 dtk, total audio ≤30 dtk,
+  // tag referensi resmi @图片1 / @视频1 / @音频1).
+  {
+    ...base,
+    id: QK_MAGI2_888API_ID,
+    label: "QK Magi 2 1080p",
+    provider: "888api",
+    omitResolution: true,
+    tagDialect: "zh",
+    promptMaxChars: 20000,
+    promptLimitVerified: false,
+    promptLimitSource: "app",
+    maxImages: 10,
+    maxVideos: 5,
+    maxAudios: 3,
+    maxTotalReferences: 18,
+    minDuration: 4,
+    maxDuration: 30,
+    minReferenceClipSeconds: 2,
+    maxReferenceClipSeconds: 30,
+    maxReferenceVideoTotalSeconds: 30,
+    maxReferenceAudioTotalSeconds: 30,
+    maxReferenceImageBytes: 30 * 1024 * 1024,
+    maxReferenceVideoBytes: 200 * 1024 * 1024,
+    maxReferenceAudioBytes: 15 * 1024 * 1024,
+    resolutions: ["1080p"],
+    ratioOptions: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
+    referenceAudioFormats: ["audio/mpeg", "audio/wav", "audio/mp4", "audio/x-m4a"],
+    note: "Dokumentasi resmi: flat ¥5,00/klip (≈ Rp13.710) · 1080p · 4–30 detik · rasio 16:9/9:16/1:1/4:3/3:4/21:9 · Full Reference maks 10 gambar/5 video/3 audio (total maks 18 item, klip min 2 dtk, total video ≤30 dtk, total audio ≤30 dtk) · tag @ otomatis disesuaikan ke @图片/@视频/@音频.",
   },
 ];
 
@@ -272,7 +306,7 @@ export function resolveVideoPayloadShape(options = {}) {
   );
 }
 const REF_TAG_VARIANT_RE =
-  /(?<![\w@])@(image|img|pic|picture|gambar|foto|video|vid|clip|audio|aud|sound|suara)(?:[ \t_-]|#)*(\d+)(?!\w)/gi;
+  /(?<![\w@])@(image|img|pic|picture|gambar|foto|图片|video|vid|clip|视频|audio|aud|sound|suara|音频)(?:[ \t_-]|#)*(\d+)(?!\w)/giu;
 const REF_TAG_KIND_ALIAS = Object.freeze({
   image: "image",
   img: "image",
@@ -280,21 +314,32 @@ const REF_TAG_KIND_ALIAS = Object.freeze({
   picture: "image",
   gambar: "image",
   foto: "image",
+  "图片": "image",
   video: "video",
   vid: "video",
   clip: "video",
+  "视频": "video",
   audio: "audio",
   aud: "audio",
   sound: "audio",
   suara: "audio",
+  "音频": "audio",
+});
+const ZH_TAG_KIND = Object.freeze({
+  image: "图片",
+  video: "视频",
+  audio: "音频",
 });
 
-export function normalizeProviderPromptTags(prompt, provider = "888api") {
+export function normalizeProviderPromptTags(prompt, provider = "888api", tagDialect = null) {
   const text = String(prompt ?? "");
   return text.replace(REF_TAG_VARIANT_RE, (full, rawKind, rawNum) => {
     const kind = REF_TAG_KIND_ALIAS[String(rawKind || "").toLowerCase()];
     const num = Number(rawNum);
     if (!kind || !Number.isInteger(num) || num < 1) return full;
+    if (tagDialect === "zh") {
+      return "@" + ZH_TAG_KIND[kind] + num;
+    }
     if (provider === "hubmodel") {
       return "@" + kind[0].toUpperCase() + kind.slice(1) + num;
     }
@@ -416,17 +461,18 @@ export function compileVideo(input, resolveAsset, options = {}) {
   }
   if (options.forDispatch && missingReferences.length)
     throw videoError("VIDEO_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE");
-  // Normalisasi varian tag @ dari berbagai LLM sesuai dialek provider:
+  // Normalisasi varian tag @ dari berbagai LLM sesuai dialek provider/model:
+  // - QK-MAGI2 (tagDialect: "zh") -> @图片1/@视频1/@音频1
   // - Hubmodel -> @Image1/@Video1/@Audio1 (TitleCase, tanpa spasi)
-  // - 888API   -> @image1/@video1/@audio1 (lowercase, tanpa spasi)
-  const prompt = normalizeProviderPromptTags(input.prompt, model.provider);
+  // - 888API lain -> @image1/@video1/@audio1 (lowercase, tanpa spasi)
+  const prompt = normalizeProviderPromptTags(input.prompt, model.provider, model.tagDialect ?? null);
   const payload =
     model.provider === "888api"
       ? {
           model: model.id,
           prompt,
           seconds: input.duration,
-          resolution: input.resolution,
+          ...(model.omitResolution ? {} : { resolution: input.resolution }),
           ratio: input.ratio,
         }
       : {
@@ -625,7 +671,7 @@ export function resolveSubmitTimeoutMs({ provider = "", model = "", env = proces
   }
   const globalEnv = parseBoundedTimeoutMs(src.DRAMASAKU_VIDEO_SUBMIT_TIMEOUT_MS);
   if (globalEnv !== null) return globalEnv;
-  return provider === "888api" && (model === SEEDANCE_JM_888API_ID || model === C3_SEEDANCE_FULL_888API_ID) ? JM_SUBMIT_TIMEOUT_MS : SUBMIT_TIMEOUT_MS;
+  return provider === "888api" && (model === SEEDANCE_JM_888API_ID || model === C3_SEEDANCE_FULL_888API_ID || model === QK_MAGI2_888API_ID) ? JM_SUBMIT_TIMEOUT_MS : SUBMIT_TIMEOUT_MS;
 }
 
 function resolveStatusVideoUrl(candidates, origin) {

@@ -65,7 +65,7 @@ function formatBudgetIdr(n){return 'Rp'+Math.round(Number(n)||0).toLocaleString(
 let latestTeamBudget=null;
 function activeVideoProvider(){
  const m=$('sd-model')?.value||'';
- return ['HappyWan-720p','seedance2.5-720p-jm','C3-seedance25-720-full','MF-Kling4.5'].includes(m)?'888api':'hubmodel';
+ return ['HappyWan-720p','seedance2.5-720p-jm','C3-seedance25-720-full','QD-B-Kling4.5','QK-MAGI2'].includes(m)?'888api':'hubmodel';
 }
 function renderTeamBudget(data){
  latestTeamBudget=data||null;
@@ -177,7 +177,7 @@ function mountVideoGatePanel(){
   getWarningEl:()=>$('sd-gate-warning'),
   getInput:()=>sdInput(),
   preview:async(input)=>{
-   if(sdLiveConfiguration?.stagingPaidOff&&['HappyWan-720p','seedance2.5-720p-jm','C3-seedance25-720-full','MF-Kling4.5'].includes(input?.model)){
+   if(sdLiveConfiguration?.stagingPaidOff&&['HappyWan-720p','seedance2.5-720p-jm','C3-seedance25-720-full','QD-B-Kling4.5','QK-MAGI2'].includes(input?.model)){
     const result=await api('/api/video/test',{method:'POST',body:input});
     return {...result.plan,estimate:result.estimate,estimateCny:result.estimateCny};
    }
@@ -330,7 +330,8 @@ const SD_ESTIMATE_RATES={
  'HappyWan-720p':{basis:'per-second',tiers:{'720p':0.28},minDuration:2,maxDuration:45},
  'seedance2.5-720p-jm':{basis:'per-second',tiers:{'720p':0.33},minDuration:4,maxDuration:30},
  'C3-seedance25-720-full':{basis:'per-submit',tiers:{'720p':5.30},minDuration:5,maxDuration:30},
- 'MF-Kling4.5':{basis:'per-second',tiers:{'480p':0.25,'1080p':0.59},minDuration:4,maxDuration:45},
+ 'QD-B-Kling4.5':{basis:'per-second',tiers:{'1080p':0.27},minDuration:3,maxDuration:45},
+ 'QK-MAGI2':{basis:'per-submit',tiers:{'1080p':5.00},minDuration:4,maxDuration:30},
  'HT-2.5（满血·官链）':{basis:'per-second',tiers:{'480p':0.30,'720p':0.45,'1080p':1.20},minDuration:4,maxDuration:30,candidateOnly:true},
  'seedance-2.5-HT（满血·官链）':{basis:'per-second',tiers:{'480p':0.30,'720p':0.45,'1080p':1.20},minDuration:4,maxDuration:30,candidateOnly:true},
 };
@@ -450,7 +451,7 @@ function sdRemoveAttachment(id){
  sdRenderAssets();sdInvalidate();
 }
 function sdUsesStudioVideoBudget(){return ['Seedance2.5 · 720P（全参考）','seedance2.5-S（全参考）','HT-2.5（满血·官链）','seedance-2.5-HT（满血·官链）','dramasaku-seedance-2.5'].includes(sdCurrent()?.id)||$('sd-model').value==='dramasaku-seedance-2.5';}
-function sdIs888Api(model=sdCurrent()){return ['HappyWan-720p','seedance2.5-720p-jm','C3-seedance25-720-full','MF-Kling4.5'].includes(model?.id);}
+function sdIs888Api(model=sdCurrent()){return ['HappyWan-720p','seedance2.5-720p-jm','C3-seedance25-720-full','QD-B-Kling4.5','QK-MAGI2'].includes(model?.id);}
 function sdIsHappyWan(model=sdCurrent()){return sdIs888Api(model);}
 function sdVideoAudioFormats(model){
  return model?.referenceAudioFormats??(model?.family==='external'?['audio/mpeg','audio/wav']:['audio/mpeg']);
