@@ -12,7 +12,8 @@ import {createReadStream} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {randomBytes,createHash} from 'node:crypto';
 import {isIP} from 'node:net';
-import {compileVideo,channelAdapter,origins,videoError,profiles} from '../../packages/providers/src/video-routes.mjs';
+import {compileVideo,channelAdapter,origins,videoError,profiles,SHANGHAI_COS_TIMEOUT_MS,SHANGHAI_TICKET_TIMEOUT_MS,SHANGHAI_EDGE_TASK_RE} from '../../packages/providers/src/video-routes.mjs';
+import {retryDelay} from '../../packages/providers/src/video-feedback.mjs';
 import {createProviderConnectionTester} from './provider-connection.mjs';
 import {IDR_PER_CNY} from './operator-view.mjs';
 import {terminal,ownerOf,providerOf,openJob,usesSlot,initialControl,settingsUpdate,routeSummary,queueInfo,modelProvider,normalizeControl,modelEnabled,enabledRouteModels,clipLimit} from './video-control.mjs';
@@ -30,7 +31,7 @@ export function approvedVideoResultUrl(value,hosts=[]){
  if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||isIP(u.hostname)||u.hostname==='localhost'||u.hostname.endsWith('.local')||u.hostname.endsWith('.internal')||!known.includes(u.hostname.toLowerCase())||!/^\/[\w%/.,~+@!$&'()*;=:-]+$/i.test(u.pathname))throw bad('VIDEO_RESULT_HOST_NOT_APPROVED',409);
  return u;
 }
-export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,prepareDeliveryAssets=null,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl,priceVideo=null,downloadIdleTimeoutMs=30000,downloadTotalTimeoutMs=900000,teamPilot=null,allowHtPilot=false,staging888Models=null,staging888Budget=null,maxOpenJobs=2,maxConcurrentSubmits=1,maxConcurrentDownloads=1,onJobReady=null}={}){
+export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,prepareDeliveryAssets=null,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl,priceVideo=null,downloadIdleTimeoutMs=60000,downloadTotalTimeoutMs=900000,shanghaiCosFallback=process.env.DRAMASAKU_888API_SHANGHAI_FALLBACK!=='0',teamPilot=null,allowHtPilot=false,staging888Models=null,staging888Budget=null,maxOpenJobs=2,maxConcurrentSubmits=1,maxConcurrentDownloads=1,onJobReady=null}={}){
  const openJobLimit=Number.isInteger(maxOpenJobs)&&maxOpenJobs>=1?Math.min(50,maxOpenJobs):2;
  const submitLimit=Number.isInteger(maxConcurrentSubmits)&&maxConcurrentSubmits>=1?Math.min(10,maxConcurrentSubmits):1;
  const downloadLimit=Number.isInteger(maxConcurrentDownloads)&&maxConcurrentDownloads>=1?Math.min(10,maxConcurrentDownloads):1;
@@ -178,6 +179,32 @@ async function channelCatalog(key,fresh=false){
   }
   await save();
  }
+ const STRONG_ETAG_RE=/^"[!#-~]{1,256}"$/;
+ const isStrongEtag=v=>typeof v==='string'&&STRONG_ETAG_RE.test(v.trim());
+ const parseContentRange=(header)=>{
+  const m=/^bytes\s+(\d+)-(\d+)\/(\d+)$/i.exec(String(header||'').trim());
+  if(!m)return null;
+  const start=Number(m[1]),end=Number(m[2]),total=Number(m[3]);
+  if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||!Number.isSafeInteger(total))return null;
+  if(start<0||end<start||end>=total||total<=0)return null;
+  return {start,end,total};
+ };
+ const assertIdentityEncoding=(res)=>{
+  const enc=String(res.headers.get('content-encoding')||'').trim().toLowerCase();
+  if(enc&&enc!=='identity')throw bad('VIDEO_CONTENT_ENCODING_UNSUPPORTED',502);
+ };
+ const isValidVideoContentType=(res)=>['video/mp4','application/octet-stream','binary/octet-stream'].includes((res.headers.get('content-type')||'').split(';')[0].trim().toLowerCase());
+ const isRetryableForShanghai=(err)=>{
+  if(closing||!err)return false;
+  if(err.permanent===true)return false;
+  if(['VIDEO_RESULT_HOST_NOT_APPROVED','VIDEO_RESULT_URL_INVALID','VIDEO_TASK_ID_MISSING','VIDEO_ACCESS','VIDEO_RESULT_EXPIRED','VIDEO_CONTENT_ENCODING_UNSUPPORTED'].includes(err.code))return false;
+  return true;
+ };
+ async function finalizeDownload(j,media,route){
+  if(managed){try{await preparePreview(join(folder,'mp4',media.sha256+'.mp4'));j.previewError=null;}
+  catch{j.previewError='VIDEO_PREVIEW_CONVERSION_FAILED';}}
+  j.status='ready';j.progress=100;j.downloadBytes=media.bytes;j.downloadTotalBytes=media.bytes;j.mediaSha256=media.sha256;j.mediaBytes=media.bytes;j.mediaDuration=media.durationSeconds;j.downloadRoute=route;j.httpStatus=null;j.errorCode=null;j.retryAt=0;
+ }
  async function download(j,url){
   if(j.status==='ready')return pub(j);
   if(closing||transfers.size>=downloadLimit)return pub(j);
@@ -188,7 +215,6 @@ async function channelCatalog(key,fresh=false){
    const providerHost=providerOrigin?new URL(providerOrigin).hostname.toLowerCase():null;
    const hosts=[...(providerHost?[providerHost]:[]),...(channelMediaHosts[provider]??[]),...mediaHosts];
    const transport=channelFetch;
-   let r;
    const signal=AbortSignal.any([transfer.signal,AbortSignal.timeout(downloadTotalTimeoutMs)]);
    const parseDownloadUrl=(raw)=>{
     if(typeof raw!=='string')return null;
@@ -200,43 +226,132 @@ async function channelCatalog(key,fresh=false){
     }
     try{return new URL(trimmed);}catch{return null;}
    };
-   const parsed=parseDownloadUrl(url);
-   if(parsed){
-    const rawHost=parsed.hostname.toLowerCase();j.resultHost=rawHost;
-    const safe=approvedVideoResultUrl(parsed.href,hosts);
-    // Auth header HANYA bila URL persis di origin provider resmi (tidak pernah bocor ke CDN pihak ketiga).
-    const headers={accept:'video/mp4'};
-    if(providerOrigin&&safe.origin===providerOrigin&&j.keyId&&/\/content(?:$|\?)/.test(safe.pathname)){
-     const secret=await keyPool.getForInternalTask(j.keyId,'video',provider);
-     headers.authorization='Bearer '+secret;
+   const attemptOrigin=async()=>{
+    const parsed=parseDownloadUrl(url);
+    const partial=typeof storage.readPartial==='function'?await storage.readPartial(j.id):null;
+    let r;
+    if(parsed){
+     const rawHost=parsed.hostname.toLowerCase();j.resultHost=rawHost;
+     const safe=approvedVideoResultUrl(parsed.href,hosts);
+     // Auth header HANYA bila URL persis di origin provider resmi (tidak pernah bocor ke CDN pihak ketiga).
+     const headers={accept:'video/mp4','accept-encoding':'identity'};
+     const isOriginContent=Boolean(providerOrigin&&safe.origin===providerOrigin&&/\/content(?:$|\?)/.test(safe.pathname));
+     if(isOriginContent&&j.keyId){
+      const secret=await keyPool.getForInternalTask(j.keyId,'video',provider);
+      headers.authorization='Bearer '+secret;
+     }
+     if(isOriginContent&&partial){
+      headers.range='bytes='+partial.offset+'-';
+      headers['if-range']=partial.etag;
+     }
+     r=await transport(safe.href,{method:'GET',headers,redirect:'manual',signal});
+    }else{
+     // Jalur resmi GET .../content dengan Task ID yang sama (tanpa re-POST; auth hanya ke origin provider).
+     if(!j.providerTaskId)throw url?bad('VIDEO_RESULT_URL_INVALID',502):bad('VIDEO_TASK_ID_MISSING',409);
+     const a=await adapter(j);
+     j.resultHost=providerHost;
+     r=await a.content(j.providerTaskId,{
+      signal,
+      ...(partial?{range:'bytes='+partial.offset+'-',ifRange:partial.etag}:{}),
+     });
     }
-    r=await transport(safe.href,{method:'GET',headers,redirect:'manual',signal});
-   }else{
-    // Jalur resmi GET .../content dengan Task ID yang sama (tanpa re-POST; auth hanya ke origin provider).
-    if(!j.providerTaskId)throw url?bad('VIDEO_RESULT_URL_INVALID',502):bad('VIDEO_TASK_ID_MISSING',409);
+    for(let redirects=0;r.status>=300&&r.status<400&&redirects<3;redirects++){
+     const location=r.headers.get('location');await r.body?.cancel();
+     if(!location)throw bad('VIDEO_RESULT_URL_INVALID',502);
+     const resolved=new URL(location,providerOrigin||undefined).href;
+     try{j.resultHost=new URL(resolved).hostname.toLowerCase();}catch{}
+     const next=approvedVideoResultUrl(resolved,hosts);
+     // Redirect TIDAK pernah membawa header Authorization ke host lain.
+     r=await transport(next.href,{method:'GET',headers:{accept:'video/mp4','accept-encoding':'identity'},redirect:'manual',signal});
+    }
+    if(r.status===429){
+     const ms=retryDelay(r.headers);await r.body?.cancel();
+     throw Object.assign(bad('VIDEO_DOWNLOAD_RATE_LIMITED',429),{httpStatus:429,retryMs:ms});
+    }
+    if(r.status===401||r.status===403){
+     await r.body?.cancel();
+     throw Object.assign(bad('VIDEO_ACCESS',r.status),{httpStatus:r.status,permanent:true});
+    }
+    if(r.status===404||r.status===410){
+     await r.body?.cancel();
+     throw Object.assign(bad('VIDEO_RESULT_EXPIRED',r.status),{httpStatus:r.status,permanent:r.status===410});
+    }
+    if((r.status!==200&&r.status!==206)||!r.body){
+     await r.body?.cancel();
+     throw Object.assign(bad('VIDEO_VIDEO_FETCH_FAILED',502),{httpStatus:r.status});
+    }
+    assertIdentityEncoding(r);
+    if(!isValidVideoContentType(r)){await r.body?.cancel();throw bad('VIDEO_VIDEO_FETCH_FAILED',502);}
+    const length=r.headers.get('content-length');const size=length===null?null:Number(length);
+    const rawEtag=(r.headers.get('etag')||'').trim();
+    const strongEtag=isStrongEtag(rawEtag)?rawEtag:null;
+    if(r.status===206){
+     const range=parseContentRange(r.headers.get('content-range'));
+     if(!partial||!range||range.start!==partial.offset||range.end!==range.total-1||range.total!==partial.totalBytes||(strongEtag&&strongEtag!==partial.etag)||(size!==null&&size!==range.total-partial.offset)){
+      await r.body?.cancel();
+      await storage.clearPartial?.(j.id);
+      throw bad('VIDEO_RESUME_MISMATCH',502);
+     }
+     j.downloadBytes=partial.offset;j.downloadTotalBytes=partial.totalBytes;
+     const media=await storage.ingest({stream:r.body,length:size,idleTimeoutMs:downloadIdleTimeoutMs,resume:partial,onProgress:({bytes,totalBytes})=>{j.downloadBytes=bytes;if(totalBytes)j.downloadTotalBytes=totalBytes;}});
+     await finalizeDownload(j,media,'origin');
+     return;
+    }
+    j.downloadBytes=0;j.downloadTotalBytes=Number.isSafeInteger(size)&&size>0?size:null;
+    const savePartial=strongEtag&&Number.isSafeInteger(size)&&size>0?{partKey:j.id,etag:strongEtag,totalBytes:size,source:'origin'}:null;
+    const media=await storage.ingest({stream:r.body,length:size,idleTimeoutMs:downloadIdleTimeoutMs,savePartial,onProgress:({bytes,totalBytes})=>{j.downloadBytes=bytes;if(totalBytes)j.downloadTotalBytes=totalBytes;}});
+    await finalizeDownload(j,media,'origin');
+   };
+   const attemptShanghaiFallback=async()=>{
     const a=await adapter(j);
-    j.resultHost=providerHost;
-    r=await a.content(j.providerTaskId,{signal});
+    if(typeof a.shanghaiCosTicket!=='function')return false;
+    const ticketSignal=AbortSignal.any([transfer.signal,AbortSignal.timeout(SHANGHAI_TICKET_TIMEOUT_MS)]);
+    const ticket=await a.shanghaiCosTicket(j.providerTaskId,{signal:ticketSignal});
+    if(!ticket?.url)return false;
+    const shRes=await transport(ticket.url,{
+     method:'GET',
+     headers:{accept:'video/mp4','accept-encoding':'identity'},
+     redirect:'manual',
+     signal,
+    });
+    if(shRes.status!==200||!shRes.body){await shRes.body?.cancel();return false;}
+    assertIdentityEncoding(shRes);
+    if(!isValidVideoContentType(shRes)){await shRes.body?.cancel();return false;}
+    const length=shRes.headers.get('content-length');const size=length===null?null:Number(length);
+    j.downloadBytes=0;j.downloadTotalBytes=Number.isSafeInteger(size)&&size>0?size:null;
+    const media=await storage.ingest({
+     stream:shRes.body,
+     length:size,
+     idleTimeoutMs:Math.max(downloadIdleTimeoutMs,SHANGHAI_COS_TIMEOUT_MS),
+     onProgress:({bytes,totalBytes})=>{j.downloadBytes=bytes;if(totalBytes)j.downloadTotalBytes=totalBytes;},
+    });
+    await storage.clearPartial?.(j.id);
+    j.resultHost='47.116.72.61';
+    await finalizeDownload(j,media,'sh-cos-v1');
+    return true;
+   };
+   try{
+    await attemptOrigin();
+   }catch(primaryErr){
+    let recovered=false;
+    if(provider==='888api'&&shanghaiCosFallback&&j.providerTaskId&&SHANGHAI_EDGE_TASK_RE.test(j.providerTaskId)&&isRetryableForShanghai(primaryErr)){
+     try{recovered=await attemptShanghaiFallback();}catch{recovered=false;}
+    }
+    if(!recovered)throw primaryErr;
    }
-   for(let redirects=0;r.status>=300&&r.status<400&&redirects<3;redirects++){
-    const location=r.headers.get('location');await r.body?.cancel();
-    if(!location)throw bad('VIDEO_RESULT_URL_INVALID',502);
-    const resolved=new URL(location,providerOrigin||undefined).href;
-    try{j.resultHost=new URL(resolved).hostname.toLowerCase();}catch{}
-    const next=approvedVideoResultUrl(resolved,hosts);
-    // Redirect TIDAK pernah membawa header Authorization ke host lain.
-    r=await transport(next.href,{method:'GET',headers:{accept:'video/mp4'},redirect:'manual',signal});
-   }
-   if(r.status!==200||!r.body||!['video/mp4','application/octet-stream','binary/octet-stream'].includes((r.headers.get('content-type')||'').split(';')[0].toLowerCase()))throw bad('VIDEO_VIDEO_FETCH_FAILED',502);
-   const length=r.headers.get('content-length');const size=length===null?null:Number(length);
-   j.downloadBytes=0;j.downloadTotalBytes=Number.isSafeInteger(size)&&size>0?size:null;
-   const media=await storage.ingest({stream:r.body,length:size,idleTimeoutMs:downloadIdleTimeoutMs,onProgress:({bytes,totalBytes})=>{j.downloadBytes=bytes;if(totalBytes)j.downloadTotalBytes=totalBytes;}});if(managed){try{await preparePreview(join(folder,'mp4',media.sha256+'.mp4'));j.previewError=null;}
-   catch{j.previewError='VIDEO_PREVIEW_CONVERSION_FAILED';}}
-   j.status='ready';j.progress=100;j.downloadBytes=media.bytes;j.downloadTotalBytes=media.bytes;j.mediaSha256=media.sha256;j.mediaBytes=media.bytes;j.mediaDuration=media.durationSeconds;j.errorCode=null;
   }catch(e){
    j.status='download_pending';
+   j.httpStatus=Number.isInteger(e.httpStatus)?e.httpStatus:null;
    j.errorCode=e.code||(e.name==='TimeoutError'||e.name==='AbortError'?'VIDEO_DOWNLOAD_TIMEOUT':'VIDEO_DOWNLOAD_FAILED');
-   j.retryAt=Date.now()+(j.errorCode==='VIDEO_RESULT_HOST_NOT_APPROVED'?300000:60000);
+   if(e.permanent===true){
+    j.retryAt=Date.now()+24*60*60*1000;
+   }else if(j.errorCode==='VIDEO_DOWNLOAD_RATE_LIMITED'){
+    j.retryAt=Date.now()+Math.max(60000,Math.min(300000,Number(e.retryMs)||0));
+   }else if(j.errorCode==='VIDEO_RESULT_HOST_NOT_APPROVED'){
+    j.retryAt=Date.now()+300000;
+   }else{
+    j.retryAt=Date.now()+60000;
+   }
   }finally{transfers.delete(j.id);}
   j.updatedAt=new Date().toISOString();await save();if(j.status==='ready'){await archive(j);await autoSettle(j);}return pub(j);
  }

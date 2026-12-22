@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1509,5 +1509,165 @@ test('888API C3-seedance25-720-full download recovers from relative path and mal
 
  // Zero POST calls made
  assert.equal(requests.some((r) => r.method === 'POST'), false);
+ await engine.close();
+});
+
+test('888API resumable download uses Range + If-Range ETag + 206 Partial Content and preserves exact MP4 SHA-256', async (t) => {
+ const root = await mkdtemp(join(tmpdir(), 'ds-resume-206-'));
+ const mp4 = await tinyMp4(root);
+ const expectedSha = createHash('sha256').update(mp4).digest('hex');
+ const split = Math.floor(mp4.length / 2);
+ t.after(async () => { await rm(root, { recursive: true, force: true }); });
+
+ const keyPool = createEncryptedKeyPools({ file: join(root, 'keys.enc'), key: randomBytes(32).toString('base64') });
+ const added = await keyPool.add({ label: '888API Resume Test', provider: '888api', group: 'video', secret: 'resume-secret-001' });
+
+ let attempt = 0;
+ const contentHeaders = [];
+ const engine = createVideoEngine({
+  root: join(root, 'eng'),
+  keyPool,
+  readOnlyEnabled: true,
+  shanghaiCosFallback: false,
+  channelFetch: async (url, opts = {}) => {
+   const u = new URL(url);
+   if (u.pathname === '/v1/videos/task_resume01') return Response.json({ status: 'completed' });
+   if (u.pathname === '/v1/videos/task_resume01/content') {
+    attempt++;
+    contentHeaders.push(opts.headers || {});
+    if (attempt === 1) {
+     const truncated = new ReadableStream({
+      start(c) {
+       c.enqueue(mp4.subarray(0, split));
+       c.close();
+      },
+     });
+     return new Response(truncated, {
+      status: 200,
+      headers: {
+       'content-type': 'video/mp4',
+       'content-length': String(mp4.length),
+       'content-encoding': 'identity',
+       etag: '"abc-etag-1"',
+      },
+     });
+    }
+    assert.equal(opts.headers?.['accept-encoding'], 'identity');
+    assert.equal(opts.headers?.range, `bytes=${split}-`);
+    assert.equal(opts.headers?.['if-range'], '"abc-etag-1"');
+    const tail = mp4.subarray(split);
+    return new Response(tail, {
+     status: 206,
+     headers: {
+      'content-type': 'video/mp4',
+      'content-length': String(tail.length),
+      'content-range': `bytes ${split}-${mp4.length - 1}/${mp4.length}`,
+      'content-encoding': 'identity',
+      etag: '"abc-etag-1"',
+     },
+    });
+   }
+   throw new Error('UNEXPECTED ' + url);
+  },
+ });
+ await engine.init();
+
+ const first = await engine.importTask({ providerTaskId: 'task_resume01', keyId: added.id });
+ assert.equal(first.status, 'download_pending');
+ assert.equal(first.errorCode, 'VIDEO_DOWNLOAD_INCOMPLETE');
+ assert.equal(contentHeaders[0]['accept-encoding'], 'identity');
+ assert.equal(contentHeaders[0].range, undefined);
+
+ const resumed = await engine.check(first.id);
+ assert.equal(resumed.status, 'ready');
+ assert.equal(resumed.mediaSha256, expectedSha);
+ assert.equal(resumed.mediaBytes, mp4.length);
+ assert.equal(attempt, 2);
+ await engine.close();
+});
+
+test('888API Shanghai sh-cos-v1 fallback triggers on origin 503 with stripped auth/no range, respects 429 Retry-After, 410 stop, and rejects gzip', async (t) => {
+ const root = await mkdtemp(join(tmpdir(), 'ds-sh-fallback-'));
+ const mp4 = await tinyMp4(root);
+ const expectedSha = createHash('sha256').update(mp4).digest('hex');
+ t.after(async () => { await rm(root, { recursive: true, force: true }); });
+
+ const keyPool = createEncryptedKeyPools({ file: join(root, 'keys.enc'), key: randomBytes(32).toString('base64') });
+ const added = await keyPool.add({ label: '888API Shanghai Test', provider: '888api', group: 'video', secret: 'sh-secret-001' });
+
+ const cosHex = 'b'.repeat(64);
+ const cosUrl = `https://47.116.72.61:8443/cos-video/task_sh01/${cosHex}`;
+ const seen = [];
+ const engine = createVideoEngine({
+  root: join(root, 'eng'),
+  keyPool,
+  readOnlyEnabled: true,
+  channelFetch: async (url, opts = {}) => {
+   seen.push({ url, headers: opts.headers || {} });
+   const u = new URL(url);
+   if (u.pathname === '/v1/videos/task_sh01') return Response.json({ status: 'completed' });
+   if (u.pathname === '/v1/videos/task_sh01/content') return new Response('busy', { status: 503 });
+   if (u.pathname === '/api/plugin/video-download/task_sh01') {
+    assert.equal(opts.headers?.['x-video-delivery'], 'sh-cos-v1');
+    assert.equal(opts.headers?.authorization, 'Bearer sh-secret-001');
+    return Response.json({ url: cosUrl });
+   }
+   if (url === cosUrl) {
+    assert.equal(opts.headers?.authorization, undefined, 'Never leak Bearer token to Shanghai edge IP');
+    assert.equal(opts.headers?.range, undefined, 'Never send Range to :8443 single-use COS ticket');
+    assert.equal(opts.headers?.['accept-encoding'], 'identity');
+    return new Response(mp4, { status: 200, headers: { 'content-type': 'video/mp4', 'content-length': String(mp4.length) } });
+   }
+   if (u.pathname === '/v1/videos/task_shbad') return Response.json({ status: 'completed' });
+   if (u.pathname === '/v1/videos/task_shbad/content') return new Response('busy', { status: 503 });
+   if (u.pathname === '/api/plugin/video-download/task_shbad') {
+    return Response.json({ url: `https://47.116.72.61:8443/cos-video/task_other/${cosHex}` });
+   }
+   if (u.pathname === '/v1/videos/task_dl429') return Response.json({ status: 'completed' });
+   if (u.pathname === '/v1/videos/task_dl429/content') return new Response('slow', { status: 429, headers: { 'retry-after': '120' } });
+   if (u.pathname === '/v1/videos/task_dl410') return Response.json({ status: 'completed' });
+   if (u.pathname === '/v1/videos/task_dl410/content') return new Response('gone', { status: 410 });
+   if (u.pathname === '/v1/videos/task_dlgzip') return Response.json({ status: 'completed' });
+   if (u.pathname === '/v1/videos/task_dlgzip/content') {
+    return new Response(mp4, { status: 200, headers: { 'content-type': 'video/mp4', 'content-encoding': 'gzip', 'content-length': String(mp4.length) } });
+   }
+   throw new Error('UNEXPECTED ' + url);
+  },
+ });
+ await engine.init();
+
+ // 1. Valid Shanghai fallback succeeds cleanly
+ const jOk = await engine.importTask({ providerTaskId: 'task_sh01', keyId: added.id });
+ assert.equal(jOk.status, 'ready');
+ assert.equal(jOk.mediaSha256, expectedSha);
+ assert.equal(jOk.resultHost, '47.116.72.61');
+
+ // 2. Mismatched task ticket is ignored (fails back to origin 503)
+ const jBad = await engine.importTask({ providerTaskId: 'task_shbad', keyId: added.id });
+ assert.equal(jBad.status, 'download_pending');
+ assert.equal(jBad.errorCode, 'VIDEO_VIDEO_FETCH_FAILED');
+ assert.equal(jBad.httpStatus, 503);
+
+ // 3. 429 respects Retry-After and excludes from immediate pendingIds()
+ const j429 = await engine.importTask({ providerTaskId: 'task_dl429', keyId: added.id });
+ assert.equal(j429.status, 'download_pending');
+ assert.equal(j429.errorCode, 'VIDEO_DOWNLOAD_RATE_LIMITED');
+ assert.equal(j429.httpStatus, 429);
+ assert.ok(!engine.pendingIds().includes(j429.id));
+
+ // 4. 410 stops auto-retry loop cleanly
+ const j410 = await engine.importTask({ providerTaskId: 'task_dl410', keyId: added.id });
+ assert.equal(j410.status, 'download_pending');
+ assert.equal(j410.errorCode, 'VIDEO_RESULT_EXPIRED');
+ assert.equal(j410.httpStatus, 410);
+ assert.ok(!engine.pendingIds().includes(j410.id));
+
+ // 5. Non-identity content-encoding rejected strictly
+ const jGzip = await engine.importTask({ providerTaskId: 'task_dlgzip', keyId: added.id });
+ assert.equal(jGzip.status, 'download_pending');
+ assert.equal(jGzip.errorCode, 'VIDEO_CONTENT_ENCODING_UNSUPPORTED');
+
+ // Verify no POSTs were ever issued
+ assert.equal(seen.some((s) => s.url.endsWith('/v1/videos')), false);
  await engine.close();
 });

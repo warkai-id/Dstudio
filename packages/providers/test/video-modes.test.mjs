@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {videoCatalog,validateProviderReference} from '../src/video-plan.mjs';
-import {profiles,compileVideo,normalizeProviderPromptTags,channelAdapter,SUBMIT_TIMEOUT_MS,JM_SUBMIT_TIMEOUT_MS,POLL_TIMEOUT_MS,resolveSubmitTimeoutMs} from '../src/video-routes.mjs';
+import {profiles,compileVideo,normalizeProviderPromptTags,channelAdapter,validateShanghaiCosUrl,SUBMIT_TIMEOUT_MS,JM_SUBMIT_TIMEOUT_MS,POLL_TIMEOUT_MS,resolveSubmitTimeoutMs} from '../src/video-routes.mjs';
 const assets={
  a:{id:'a',kind:'image',sha256:'1'.repeat(64),width:600,height:600,providerReference:'https://cdn.example.com/start.png'},
  b:{id:'b',kind:'image',sha256:'2'.repeat(64),width:600,height:600,providerReference:'https://cdn.example.com/end.png'},
@@ -247,4 +247,43 @@ test('888API getStatus resolves relative /v1/videos paths and discards malformed
   Response.json({ status: 'completed', url: 'https://cdn.example.com/a.mp4' }),
  );
  assert.equal((await absAdapter.getStatus('task_abs')).videoUrl, 'https://cdn.example.com/a.mp4');
+});
+
+test('validateShanghaiCosUrl, content() identity/range headers, and shanghaiCosTicket() enforce strict 888API contract', async () => {
+ const validHex = 'a'.repeat(64);
+ const okUrl = `https://47.116.72.61:8443/cos-video/task_abc123/${validHex}`;
+ assert.equal(validateShanghaiCosUrl(okUrl, 'task_abc123'), okUrl);
+ // Reject mismatched task, wrong host/port, http, query string, legacy /plugin-video/, or traversal
+ for (const bad of [
+  `https://47.116.72.61:8443/cos-video/task_other/${validHex}`,
+  `https://47.116.72.62:8443/cos-video/task_abc123/${validHex}`,
+  `https://47.116.72.61/cos-video/task_abc123/${validHex}`,
+  `http://47.116.72.61:8443/cos-video/task_abc123/${validHex}`,
+  `https://47.116.72.61:8443/cos-video/task_abc123/${validHex}?x=1`,
+  `https://47.116.72.61/plugin-video/task_abc123/12345/${validHex}`,
+  `https://47.116.72.61:8443/cos-video/task_abc123/../../evil`,
+ ]) {
+  assert.equal(validateShanghaiCosUrl(bad, 'task_abc123'), null, bad);
+ }
+
+ const seen = [];
+ const adapter = channelAdapter('888api', 'secret-888-test', async (url, opts = {}) => {
+  seen.push({ url, headers: opts.headers, redirect: opts.redirect });
+  if (url.endsWith('/content')) return new Response(null, { status: 206 });
+  if (url.includes('/api/plugin/video-download/task_abc123')) return Response.json({ url: okUrl });
+  return Response.json({ url: 'https://evil.example/x.mp4' });
+ });
+ await adapter.content('task_abc123', { range: 'bytes=100-', ifRange: '"etag-1"' });
+ assert.equal(seen[0].headers['accept-encoding'], 'identity');
+ assert.equal(seen[0].headers.range, 'bytes=100-');
+ assert.equal(seen[0].headers['if-range'], '"etag-1"');
+ assert.equal(seen[0].redirect, 'manual');
+
+ const ticket = await adapter.shanghaiCosTicket('task_abc123');
+ assert.deepEqual(ticket, { url: okUrl });
+ assert.equal(seen[1].url, 'https://888api.xin/api/plugin/video-download/task_abc123');
+ assert.equal(seen[1].headers['x-video-delivery'], 'sh-cos-v1');
+ assert.equal(seen[1].headers.authorization, 'Bearer secret-888-test');
+ assert.equal(seen[1].headers['accept-encoding'], 'identity');
+ assert.equal(await adapter.shanghaiCosTicket('task_badhost'), null);
 });

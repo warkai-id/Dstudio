@@ -529,6 +529,20 @@ export const MIN_SUBMIT_TIMEOUT_MS = 15_000;
 export const MAX_SUBMIT_TIMEOUT_MS = 600_000;
 export const POLL_TIMEOUT_MS = 30_000;
 export const CONTENT_TIMEOUT_MS = 120_000;
+export const SHANGHAI_COS_TIMEOUT_MS = 120_000;
+export const SHANGHAI_TICKET_TIMEOUT_MS = 10_000;
+export const SHANGHAI_EDGE_TASK_RE = /^task_[A-Za-z0-9]{1,100}$/;
+export const SHANGHAI_COS_URL_RE =
+  /^https:\/\/47\.116\.72\.61:8443\/cos-video\/(task_[A-Za-z0-9]{1,100})\/[a-f0-9]{64}$/;
+
+export function validateShanghaiCosUrl(raw, expectedTaskId = null) {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  const match = SHANGHAI_COS_URL_RE.exec(trimmed);
+  if (!match) return null;
+  if (expectedTaskId && match[1] !== expectedTaskId) return null;
+  return trimmed;
+}
 
 function parseBoundedTimeoutMs(raw) {
   if (raw === undefined || raw === null || raw === "") return null;
@@ -709,7 +723,13 @@ export function channelAdapter(provider, secret, fetchImpl, options = {}) {
         throw videoError("VIDEO_RESULT_HOST_NOT_APPROVED", 409);
       const reqOpts = {
         method: "GET",
-        headers: { authorization: "Bearer " + secret, accept: "video/mp4" },
+        headers: {
+          authorization: "Bearer " + secret,
+          accept: "video/mp4",
+          "accept-encoding": "identity",
+          ...(opts.range ? { range: opts.range } : {}),
+          ...(opts.ifRange ? { "if-range": opts.ifRange } : {}),
+        },
         redirect: "manual",
         signal: opts.signal ?? AbortSignal.timeout(contentTimeoutMs),
       };
@@ -720,6 +740,65 @@ export function channelAdapter(provider, secret, fetchImpl, options = {}) {
       if (new URL(alt).origin !== expectedOrigin)
         throw videoError("VIDEO_RESULT_HOST_NOT_APPROVED", 409);
       return call(alt, reqOpts);
+    },
+    shanghaiCosTicket: async (id, opts = {}) => {
+      if (provider !== "888api" || !SHANGHAI_EDGE_TASK_RE.test(String(id || "")))
+        return null;
+      const expectedOrigin = new URL(origin).origin;
+      const ticketUrl = `${origin}/api/plugin/video-download/${encodeURIComponent(id)}`;
+      if (new URL(ticketUrl).origin !== expectedOrigin)
+        throw videoError("VIDEO_RESULT_HOST_NOT_APPROVED", 409);
+      const res = await call(ticketUrl, {
+        method: "GET",
+        headers: {
+          authorization: "Bearer " + secret,
+          accept: "application/json",
+          "accept-encoding": "identity",
+          "x-video-delivery": "sh-cos-v1",
+        },
+        redirect: "manual",
+        signal: opts.signal ?? AbortSignal.timeout(SHANGHAI_TICKET_TIMEOUT_MS),
+      });
+      if (!res.ok) {
+        await res.body?.cancel();
+        throw Object.assign(videoError("VIDEO_SHANGHAI_TICKET_FAILED", res.status), {
+          httpStatus: res.status,
+          retryMs: retryDelay(res.headers),
+        });
+      }
+      let rawText = "";
+      if (res.body?.getReader) {
+        const reader = res.body.getReader();
+        const chunks = [];
+        let total = 0;
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const buf = Buffer.from(value);
+            total += buf.length;
+            if (total > 2048) {
+              await reader.cancel().catch(() => {});
+              return null;
+            }
+            chunks.push(buf);
+          }
+        } finally {
+          reader.releaseLock();
+        }
+        rawText = Buffer.concat(chunks).toString("utf8");
+      } else {
+        rawText = await res.text();
+        if (Buffer.byteLength(rawText, "utf8") > 2048) return null;
+      }
+      let data = null;
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        return null;
+      }
+      const validUrl = validateShanghaiCosUrl(data?.url, id);
+      return validUrl ? { url: validUrl } : null;
     },
   };
 }
