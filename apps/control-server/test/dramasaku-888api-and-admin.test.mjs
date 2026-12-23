@@ -15,6 +15,7 @@ import {
   HAPPYWAN_888API_ID,
   SEEDANCE_JM_888API_ID,
   C3_SEEDANCE_FULL_888API_ID,
+  QD_KLING45_480_888API_ID,
   QD_B_KLING45_888API_ID,
   QK_MAGI2_888API_ID,
   compileVideo,
@@ -1703,8 +1704,9 @@ test('888API QD-B-Kling4.5 & QK-MAGI2 E2E: entitlement, 1080p ¥0.27/s first/las
   const u = new URL(url);
   if (u.origin === 'https://888api.xin' && u.pathname === '/v1/models') {
    return Response.json({
+    // Simulate real 888API /v1/models returning Legacy/Compat IDs (C4-kling4.5-1080p, C4-kling4.5-480p, C11-Magi-2)
     data: keyHasNewModels
-     ? [{ id: HAPPYWAN_888API_ID }, { id: SEEDANCE_JM_888API_ID }, { id: C3_SEEDANCE_FULL_888API_ID }, { id: QD_B_KLING45_888API_ID }, { id: QK_MAGI2_888API_ID }]
+     ? [{ id: HAPPYWAN_888API_ID }, { id: SEEDANCE_JM_888API_ID }, { id: C3_SEEDANCE_FULL_888API_ID }, { id: 'C4-kling4.5-1080p' }, { id: 'C4-kling4.5-480p' }, { id: 'C11-Magi-2' }]
      : [{ id: SEEDANCE_JM_888API_ID }],
    });
   }
@@ -1712,13 +1714,17 @@ test('888API QD-B-Kling4.5 & QK-MAGI2 E2E: entitlement, 1080p ¥0.27/s first/las
    postCalls++;
    const body = JSON.parse(opts.body);
    capturedPayloads.push(body);
-   const tid = body.model === QK_MAGI2_888API_ID ? 'task_qkmagi2_e2e_001' : 'task_qdbkling45_e2e_001';
+   const tid = body.model === QK_MAGI2_888API_ID
+    ? 'task_qkmagi2_e2e_001'
+    : body.model === QD_KLING45_480_888API_ID
+     ? 'task_qdkling45_480_001'
+     : 'task_qdbkling45_e2e_001';
    return Response.json({ id: tid, status: 'queued' });
   }
-  if (u.origin === 'https://888api.xin' && (u.pathname === '/v1/videos/task_qdbkling45_e2e_001' || u.pathname === '/v1/videos/task_qkmagi2_e2e_001')) {
+  if (u.origin === 'https://888api.xin' && (u.pathname === '/v1/videos/task_qdbkling45_e2e_001' || u.pathname === '/v1/videos/task_qdkling45_480_001' || u.pathname === '/v1/videos/task_qkmagi2_e2e_001')) {
    return Response.json({ id: u.pathname.split('/').pop(), status: 'completed' });
   }
-  if (u.origin === 'https://888api.xin' && (u.pathname === '/v1/videos/task_qdbkling45_e2e_001/content' || u.pathname === '/v1/videos/task_qkmagi2_e2e_001/content')) {
+  if (u.origin === 'https://888api.xin' && (u.pathname === '/v1/videos/task_qdbkling45_e2e_001/content' || u.pathname === '/v1/videos/task_qdkling45_480_001/content' || u.pathname === '/v1/videos/task_qkmagi2_e2e_001/content')) {
    return new Response(mp4, { status: 200, headers: { 'content-type': 'video/mp4', 'content-length': String(mp4.length) } });
   }
   throw new Error('UNEXPECTED_URL ' + url);
@@ -1800,11 +1806,38 @@ test('888API QD-B-Kling4.5 & QK-MAGI2 E2E: entitlement, 1080p ¥0.27/s first/las
  const img1 = await upImg('start.png');
  const img2 = await upImg('end.png');
 
- // 4. QD-B-Kling4.5: fixed 1080p ¥0.27/s (10s = ¥2.70 = Rp7.403), 480p rejected, First+Last Frame payload
- const bad480 = await admin.call('/api/video/preview', 'POST', {
-  model: QD_B_KLING45_888API_ID, mode: 'text_to_video', prompt: 'Should reject 480p', duration: 10, ratio: '16:9', resolution: '480p', assets: [],
+ // 4. Unified QD Kling 4.5: 480p ¥0.095/s (dispatches QD-Kling4.5) & 1080p ¥0.27/s (dispatches QD-B-Kling4.5), 720p rejected
+ const bad720 = await admin.call('/api/video/preview', 'POST', {
+  model: QD_B_KLING45_888API_ID, mode: 'text_to_video', prompt: 'Should reject 720p', duration: 10, ratio: '16:9', resolution: '720p', assets: [],
  });
- assert.equal(bad480.status, 422);
+ assert.equal(bad720.status, 422);
+
+ const prevKling480 = await admin.call('/api/video/preview', 'POST', {
+  model: QD_B_KLING45_888API_ID, mode: 'text_to_video', prompt: 'Kling 480p ekonomis', duration: 10, ratio: '16:9', resolution: '480p', assets: [],
+ });
+ assert.equal(prevKling480.status, 200);
+ assert.equal(prevKling480.data.estimateCny, '0.95');
+ assert.equal(prevKling480.data.estimate, Math.round(0.095 * 10 * 2742));
+
+ const subKling480 = await admin.call('/api/video/submit', 'POST', {
+  input: prevKling480.data.input,
+  consent: 'I_ACCEPT_PROVIDER_CHARGES',
+  actionId: 'qd_kling45_480_submit_00001',
+  expectedQuote: prevKling480.data.estimate,
+  expectedRequestHash: prevKling480.data.requestHash,
+ });
+ assert.equal(subKling480.status, 201);
+ for (let i = 0; i < 60; i++) {
+  await app.videoEngine.pump();
+  const st = (await admin.call('/api/video/status')).data.jobs.find((j) => j.id === subKling480.data.job.id);
+  if (st?.status === 'ready') break;
+  if (st?.providerTaskId) await app.videoEngine.check(st.id).catch(() => {});
+  await new Promise((r) => setTimeout(r, 20));
+ }
+ const kling480Payload = capturedPayloads[0];
+ assert.equal(kling480Payload.model, QD_KLING45_480_888API_ID);
+ assert.equal(kling480Payload.resolution, '480p');
+ assert.equal(kling480Payload.seconds, 10);
 
  const prevKling = await admin.call('/api/video/preview', 'POST', {
   model: QD_B_KLING45_888API_ID, mode: 'reference', prompt: 'Smooth transition from start to end frame', duration: 10, ratio: '16:9', resolution: '1080p',
@@ -1835,7 +1868,7 @@ test('888API QD-B-Kling4.5 & QK-MAGI2 E2E: entitlement, 1080p ¥0.27/s first/las
  const finalKling = (await admin.call('/api/video/status')).data.jobs.find((j) => j.id === subKling.data.job.id);
  assert.equal(finalKling.status, 'ready');
  assert.ok(finalKling.assetId);
- const klingPayload = capturedPayloads[0];
+ const klingPayload = capturedPayloads[1];
  assert.equal(klingPayload.model, QD_B_KLING45_888API_ID);
  assert.equal(klingPayload.resolution, '1080p');
  assert.equal(klingPayload.seconds, 10);
@@ -1879,7 +1912,7 @@ test('888API QD-B-Kling4.5 & QK-MAGI2 E2E: entitlement, 1080p ¥0.27/s first/las
  const finalMagi = (await admin.call('/api/video/status')).data.jobs.find((j) => j.id === subMagi.data.job.id);
  assert.equal(finalMagi.status, 'ready');
  assert.ok(finalMagi.assetId);
- const magiPayload = capturedPayloads[1];
+ const magiPayload = capturedPayloads[2];
  assert.equal(magiPayload.model, QK_MAGI2_888API_ID);
  assert.equal(magiPayload.resolution, undefined);
  assert.equal(magiPayload.seconds, 30);
@@ -1888,7 +1921,7 @@ test('888API QD-B-Kling4.5 & QK-MAGI2 E2E: entitlement, 1080p ¥0.27/s first/las
  assert.equal(magiPayload.videos.length, 1);
 
  const budgetAfter = (await admin.call('/api/team-budget')).data;
- assert.equal(budgetAfter.providers['888api'].spentCny, '7.70');
+ assert.equal(budgetAfter.providers['888api'].spentCny, '8.65');
 
  // 6. Fail-closed entitlement when active key lacks QD-B-Kling4.5 & QK-MAGI2
  keyHasNewModels = false;
@@ -1909,5 +1942,5 @@ test('888API QD-B-Kling4.5 & QK-MAGI2 E2E: entitlement, 1080p ¥0.27/s first/las
  });
  assert.equal(deniedMagi.status, 409);
  assert.equal(deniedMagi.data.error, 'VIDEO_MODEL_NOT_AVAILABLE');
- assert.equal(postCalls, 2);
+ assert.equal(postCalls, 3);
 });

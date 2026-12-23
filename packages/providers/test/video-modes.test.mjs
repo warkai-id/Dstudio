@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {videoCatalog,validateProviderReference} from '../src/video-plan.mjs';
-import {profiles,compileVideo,normalizeProviderPromptTags,channelAdapter,validateShanghaiCosUrl,QD_B_KLING45_888API_ID,QK_MAGI2_888API_ID,SUBMIT_TIMEOUT_MS,JM_SUBMIT_TIMEOUT_MS,POLL_TIMEOUT_MS,resolveSubmitTimeoutMs} from '../src/video-routes.mjs';
+import {profiles,compileVideo,normalizeProviderPromptTags,channelAdapter,validateShanghaiCosUrl,QD_KLING45_480_888API_ID,QD_B_KLING45_888API_ID,QK_MAGI2_888API_ID,SUBMIT_TIMEOUT_MS,JM_SUBMIT_TIMEOUT_MS,POLL_TIMEOUT_MS,resolveSubmitTimeoutMs} from '../src/video-routes.mjs';
 const assets={
  a:{id:'a',kind:'image',sha256:'1'.repeat(64),width:600,height:600,providerReference:'https://cdn.example.com/start.png'},
  b:{id:'b',kind:'image',sha256:'2'.repeat(64),width:600,height:600,providerReference:'https://cdn.example.com/end.png'},
@@ -32,11 +32,11 @@ for(const model of profiles.filter(m=>m.provider==='888api'))for(const mode of m
  const a=channelAdapter('888api','dummy-888api-key-123',async(url,opts)=>{sent.push({url,...opts});return Response.json({id:'api888-task-00001'});});
  await a.submit(plan);assert.equal(sent.length,1);assert.equal(sent[0].url,'https://888api.xin/v1/videos');assert.equal(sent[0].redirect,'manual');
  assert.equal(sent[0].headers.authorization,'Bearer dummy-888api-key-123');
- const body=JSON.parse(sent[0].body);assert.equal(body.model,model.id);assert.equal(body.prompt,input.prompt);
+ const body=JSON.parse(sent[0].body);assert.equal(body.model,isKling?QD_KLING45_480_888API_ID:model.id);assert.equal(body.prompt,input.prompt);
  assert.equal(body.seconds,input.duration);assert.equal(body.duration,undefined);
  assert.equal(body.ratio,input.ratio);
  if(isMagi)assert.equal(body.resolution,undefined);
- else assert.equal(body.resolution,isKling?'1080p':'720p');
+ else assert.equal(body.resolution,isKling?'480p':'720p');
  assert.equal(body.aspect_ratio,undefined);assert.equal(body.size,undefined);
  if(isKling){
   if(mode==='reference'){assert.equal(body.first_frame,assets.a.providerReference);assert.equal(body.last_frame,undefined);assert.equal(body.images,undefined);}
@@ -47,13 +47,18 @@ for(const model of profiles.filter(m=>m.provider==='888api'))for(const mode of m
  assert.throws(()=>compileVideo({...input,duration:model.minDuration-1},id=>assets[id]),{code:'VIDEO_SETTINGS_UNSUPPORTED'});
  assert.throws(()=>compileVideo({...input,duration:model.maxDuration+1},id=>assets[id]),{code:'VIDEO_SETTINGS_UNSUPPORTED'});
  if(isKling){
+  const fl480=compileVideo({...input,mode:'reference',resolution:'480p',duration:10,assets:[{assetId:'a',role:'reference_image'}]},id=>assets[id],{forDispatch:true});
+  assert.equal(fl480.payload.model,QD_KLING45_480_888API_ID);
+  assert.equal(fl480.payload.resolution,'480p');
+  assert.equal(fl480.payload.first_frame,assets.a.providerReference);
   const fl=compileVideo({...input,mode:'reference',resolution:'1080p',duration:45,assets:[{assetId:'a',role:'reference_image'},{assetId:'b',role:'reference_image'}]},id=>assets[id],{forDispatch:true});
+  assert.equal(fl.payload.model,QD_B_KLING45_888API_ID);
   assert.equal(fl.payload.resolution,'1080p');
   assert.equal(fl.payload.seconds,45);
   assert.equal(fl.payload.first_frame,assets.a.providerReference);
   assert.equal(fl.payload.last_frame,assets.b.providerReference);
   assert.equal(fl.payload.images,undefined);
-  assert.throws(()=>compileVideo({...input,resolution:'480p'},id=>assets[id]),{code:'VIDEO_SETTINGS_UNSUPPORTED'});
+  assert.throws(()=>compileVideo({...input,resolution:'720p'},id=>assets[id]),{code:'VIDEO_SETTINGS_UNSUPPORTED'});
   assert.throws(()=>compileVideo({...input,mode:'reference',assets:[{assetId:'b',role:'last_frame'}]},id=>assets[id]),{code:'ASSET_ROLE_MISMATCH'});
   assert.throws(()=>compileVideo({...input,mode:'reference',assets:[{assetId:'v',role:'reference_video'}]},id=>assets[id]),{code:'REF_LIMIT'});
   assert.throws(()=>compileVideo({...input,mode:'reference',assets:[{assetId:'a1',role:'reference_audio'}]},id=>assets[id]),{code:'REF_LIMIT'});

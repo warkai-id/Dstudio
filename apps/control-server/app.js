@@ -330,7 +330,7 @@ const SD_ESTIMATE_RATES={
  'HappyWan-720p':{basis:'per-second',tiers:{'720p':0.28},minDuration:2,maxDuration:45},
  'seedance2.5-720p-jm':{basis:'per-second',tiers:{'720p':0.33},minDuration:4,maxDuration:30},
  'C3-seedance25-720-full':{basis:'per-submit',tiers:{'720p':5.30},minDuration:5,maxDuration:30},
- 'QD-B-Kling4.5':{basis:'per-second',tiers:{'1080p':0.27},minDuration:3,maxDuration:45},
+ 'QD-B-Kling4.5':{basis:'per-second',tiers:{'480p':0.095,'1080p':0.27},minDuration:3,maxDuration:45},
  'QK-MAGI2':{basis:'per-submit',tiers:{'1080p':5.00},minDuration:4,maxDuration:30},
  'HT-2.5（满血·官链）':{basis:'per-second',tiers:{'480p':0.30,'720p':0.45,'1080p':1.20},minDuration:4,maxDuration:30,candidateOnly:true},
  'seedance-2.5-HT（满血·官链）':{basis:'per-second',tiers:{'480p':0.30,'720p':0.45,'1080p':1.20},minDuration:4,maxDuration:30,candidateOnly:true},

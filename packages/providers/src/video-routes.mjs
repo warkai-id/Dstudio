@@ -31,6 +31,7 @@ export const HT25_OFFICIAL_CHAIN_LIVE_ID = "seedance-2.5-HT（满血·官链）"
 export const HAPPYWAN_888API_ID = "HappyWan-720p";
 export const SEEDANCE_JM_888API_ID = "seedance2.5-720p-jm";
 export const C3_SEEDANCE_FULL_888API_ID = "C3-seedance25-720-full";
+export const QD_KLING45_480_888API_ID = "QD-Kling4.5";
 export const QD_B_KLING45_888API_ID = "QD-B-Kling4.5";
 export const QK_MAGI2_888API_ID = "QK-MAGI2";
 export const profiles = [
@@ -172,16 +173,22 @@ export const profiles = [
     referenceAudioFormats: ["audio/mpeg", "audio/wav", "audio/mp4", "audio/x-m4a"],
     note: "Dokumentasi resmi: flat ¥5,30/klip (≈ Rp14.533) · 720p · 5–30 detik · rasio 16:9/9:16/1:1/4:3/3:4/21:9/adaptive · maks 30 gambar/10 video/10 audio (maks 50 total item, gabungan video+audio maks 30 dtk) · prompt maks 45.000 karakter.",
   },
-  // Model keempat 888API: QD-B-Kling4.5 (fixed 1080p, ¥0,27/dtk, menggantikan MF-Kling4.5).
-  // Sumber: dokumentasi resmi https://888api.xin/docs#QD-B-Kling4.5 (compat ID C4-kling4.5-1080p,
-  // 1080p tetap, 3–45 dtk, 6 rasio, Teks ke Video / Frame Awal / Frame Awal+Akhir via first_frame & last_frame,
-  // maks 2 gambar, tanpa referensi video/audio, audio bawaan).
+  // Model keempat 888API: QD Kling 4.5 terpadu (480p -> QD-Kling4.5 ¥0,095/dtk, 1080p -> QD-B-Kling4.5 ¥0,27/dtk).
+  // Sumber: dokumentasi resmi https://888api.xin/docs#QD-Kling4.5 (compat C4-kling4.5-480p)
+  // dan https://888api.xin/docs#QD-B-Kling4.5 (compat C4-kling4.5-1080p).
+  // 3–45 dtk, 6 rasio, Teks ke Video / Frame Awal / Frame Awal+Akhir via first_frame & last_frame,
+  // maks 2 gambar, tanpa referensi video/audio, audio bawaan.
   {
     ...base,
     id: QD_B_KLING45_888API_ID,
-    label: "QD-B Kling 4.5 1080p",
+    label: "QD Kling 4.5 (480p / 1080p)",
     provider: "888api",
     frameOnly: true,
+    resolutionDispatchModels: {
+      "480p": QD_KLING45_480_888API_ID,
+      "1080p": QD_B_KLING45_888API_ID,
+    },
+    catalogAliases: ["C4-kling4.5-1080p", QD_KLING45_480_888API_ID, "C4-kling4.5-480p"],
     promptMaxChars: 20000,
     promptLimitVerified: false,
     promptLimitSource: "app",
@@ -192,10 +199,10 @@ export const profiles = [
     minDuration: 3,
     maxDuration: 45,
     maxReferenceImageBytes: 30 * 1024 * 1024,
-    resolutions: ["1080p"],
+    resolutions: ["480p", "1080p"],
     ratioOptions: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
     referenceAudioFormats: [],
-    note: "Dokumentasi resmi: 1080p · ¥0,27/dtk (≈ Rp740/dtk) · 3–45 detik · rasio 16:9/9:16/1:1/4:3/3:4/21:9 · Teks ke Video, Frame Awal (1 gambar), atau Frame Awal + Akhir (2 gambar) · tanpa video/audio referensi · audio bawaan.",
+    note: "Dokumentasi resmi: 480p ¥0,095/dtk (≈ Rp260/dtk · QD-Kling4.5) · 1080p ¥0,27/dtk (≈ Rp740/dtk · QD-B-Kling4.5) · 3–45 detik · rasio 16:9/9:16/1:1/4:3/3:4/21:9 · Teks ke Video, Frame Awal (1 gambar), atau Frame Awal + Akhir (2 gambar) · tanpa video/audio referensi · audio bawaan.",
   },
   // Model kelima 888API: QK-MAGI2 (fixed 1080p, flat ¥5,00/klip, Full Omni Reference).
   // Sumber: dokumentasi resmi https://888api.xin/docs#QK-MAGI2 (compat ID C11-Magi-2,
@@ -209,6 +216,7 @@ export const profiles = [
     provider: "888api",
     omitResolution: true,
     tagDialect: "zh",
+    catalogAliases: ["C11-Magi-2"],
     promptMaxChars: 20000,
     promptLimitVerified: false,
     promptLimitSource: "app",
@@ -466,10 +474,11 @@ export function compileVideo(input, resolveAsset, options = {}) {
   // - Hubmodel -> @Image1/@Video1/@Audio1 (TitleCase, tanpa spasi)
   // - 888API lain -> @image1/@video1/@audio1 (lowercase, tanpa spasi)
   const prompt = normalizeProviderPromptTags(input.prompt, model.provider, model.tagDialect ?? null);
+  const dispatchModelId = model.resolutionDispatchModels?.[input.resolution] || model.id;
   const payload =
     model.provider === "888api"
       ? {
-          model: model.id,
+          model: dispatchModelId,
           prompt,
           seconds: input.duration,
           ...(model.omitResolution ? {} : { resolution: input.resolution }),
