@@ -134,6 +134,10 @@ export async function ensureStagingDataDir(dataDir){
  }
 }
 
+// Locks held by this process. In a container every run is PID 1, so a lock left by a
+// killed container carries our own PID and must count as stale unless we hold it.
+const heldLocks=new Set();
+
 export async function acquireInstanceLock(dataDir){
  const lockFile=join(dataDir,'.console.lock');
  const payload=JSON.stringify({pid:process.pid,startedAt:new Date().toISOString()});
@@ -141,6 +145,7 @@ export async function acquireInstanceLock(dataDir){
   try{
    const fh=await open(lockFile,'wx',0o600);
    try{await fh.writeFile(payload);await fh.sync();}finally{await fh.close();}
+   heldLocks.add(lockFile);
    let released=false;
    return {
     lockFile,
@@ -148,13 +153,14 @@ export async function acquireInstanceLock(dataDir){
      if(released)return;
      released=true;
      await rm(lockFile,{force:true});
+     heldLocks.delete(lockFile);
     },
    };
   }catch(e){
    if(e.code!=='EEXIST')throw e;
    let existing=null;
    try{existing=JSON.parse(await readFile(lockFile,'utf8'));}catch{}
-   if(existing&&isPidAlive(existing.pid)){
+   if(existing&&(existing.pid===process.pid?heldLocks.has(lockFile):isPidAlive(existing.pid))){
     throw Object.assign(Error(`STAGING_INSTANCE_LOCKED: data directory is already locked by active PID ${existing.pid}`),{code:'STAGING_INSTANCE_LOCKED'});
    }
    if(attempt===1)throw Object.assign(Error('STAGING_INSTANCE_LOCKED: could not acquire exclusive data directory lock'),{code:'STAGING_INSTANCE_LOCKED'});
@@ -223,7 +229,9 @@ export async function startStagingConsole({env=process.env,keyTestFetchImpl}={})
   const close=async()=>{
    if(closed)return;
    closed=true;
+   const force=setTimeout(()=>app.server.closeAllConnections(),5000);
    await new Promise(r=>app.server.close(r));
+   clearTimeout(force);
    await app.videoEngine.close();
    await lock.release();
   };

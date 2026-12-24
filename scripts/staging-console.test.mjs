@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import vm from 'node:vm';
 import {createServer as createNetServer} from 'node:net';
-import {lstat,mkdtemp,readFile,rm} from 'node:fs/promises';
+import {lstat,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
@@ -544,5 +544,28 @@ test('Staging entrypoint (Coolify): exact 5-model readiness (Route 3, Seedance S
  }finally{
   await instPartial.close();
   await rm(dirPartial,{recursive:true,force:true});
+ }
+});
+
+test('stale .console.lock carrying our own PID (killed Docker PID 1) is reclaimed on startup, while an actively held lock is still rejected',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'ds-staging-stale-pid-'));
+ const port=await freePort();
+ const lockFile=join(dir,'.console.lock');
+ try{
+  // Simulate a killed container leaving behind .console.lock with our own PID (e.g. PID 1 in Docker)
+  await writeFile(lockFile,JSON.stringify({pid:process.pid,startedAt:'2026-12-22T10:27:00.000Z'}),{mode:0o600});
+  const inst=await startStagingConsole({env:baseEnv(dir,port)});
+  try{
+   const health=await httpCall({port,path:'/api/health',host:`127.0.0.1:${port}`});
+   assert.equal(health.status,200);
+   assert.equal(health.json.ok,true);
+   // While this process holds the lock, a second start on the same data dir must still be rejected
+   const port2=await freePort();
+   await assert.rejects(()=>startStagingConsole({env:baseEnv(dir,port2)}),/STAGING_INSTANCE_LOCKED/);
+  }finally{
+   await inst.close();
+  }
+ }finally{
+  await rm(dir,{recursive:true,force:true});
  }
 });
